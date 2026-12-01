@@ -24,9 +24,9 @@ jobs:
       - name: Dry-run the release packaging
         run: ci/package-release.sh "${{ steps.ghidra.outputs.install-dir }}" dist
   source-quality:
-    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@ce05e1ab3124112fcd04a34d0b365a880ebed4bd # main
+    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@a8aced33d59dcddd17d36215c53c8aca5e09c131 # main
   renovate-config:
-    uses: codeandsolder/ci-workflows/.github/workflows/renovate-config.yml@cef9ed17f08f76279ca9faa66faee1ceccc50a97 # main
+    uses: codeandsolder/ci-workflows/.github/workflows/renovate-config.yml@a8aced33d59dcddd17d36215c53c8aca5e09c131 # main
   cli:
     strategy:
       fail-fast: false
@@ -55,7 +55,7 @@ jobs:
     name: Ghidra build merge gate
     needs: [extensions, source-quality, renovate-config, cli]
     if: ${{ always() }}
-    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@d6ee0df0ca3448ca7e21a2db7689b03b6d41210b # main
+    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@a8aced33d59dcddd17d36215c53c8aca5e09c131 # main
     with:
       needs-json: ${{ toJSON(needs) }}
       expected-results: |
