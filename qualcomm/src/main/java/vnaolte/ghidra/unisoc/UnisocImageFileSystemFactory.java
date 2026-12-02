@@ -11,7 +11,7 @@ import ghidra.formats.gfilesystem.factory.GFileSystemProbeBytesOnly;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
-/** Recognizes DHTB version 1 and SCI1 firmware containers. */
+/** Recognizes DHTB v1, SCI1 and SPRD device tree containers. */
 public final class UnisocImageFileSystemFactory
         implements GFileSystemFactoryByteProvider<UnisocImageFileSystem>,
         GFileSystemProbeBytesOnly {

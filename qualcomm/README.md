@@ -162,3 +162,7 @@ or infer the instruction set or load address. The format is based on the
 SC9820E G4E stock image and publicly documented DHTB/SCI1 fields:
 [spreadtrum_flash](https://github.com/ilyakurdyukov/spreadtrum_flash)
 and [UniFlash-Core](https://github.com/Evarentha/UniFlash-Core).
+
+SPRD v1 device tree tables are also supported: header and chipset/platform/revision
+entries, FDT-sized payloads, per-entry padding and shared identical extents.
+Reference format: https://github.com/Evarentha/unpack-sprd-dtb-python3.

@@ -21,7 +21,7 @@ import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
 /** Firmware image browser exposing source-backed regions, without modifying firmware. */
-@FileSystemInfo(type = "unisocimage", description = "Unisoc DHTB / SCI1 firmware",
+@FileSystemInfo(type = "unisocimage", description = "Unisoc DHTB / SCI1 / SPRD device tree",
     factory = UnisocImageFileSystemFactory.class)
 public final class UnisocImageFileSystem implements GFileSystem {
     private final FSRLRoot fsFSRL;

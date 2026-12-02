@@ -86,6 +86,49 @@ final class UnisocImageLayoutTest {
         assertCoverage(image);
     }
 
+    @Test
+    void sprdPreservesFdtPaddingAndExactDuplicateReferences() throws Exception {
+        byte[] image = sprd();
+        assertEquals(List.of("directory.bin", "unclaimed-34.bin", "dtb-80.dtb",
+            "dtb-80.padding.bin", "unclaimed-c0.bin"), names(image));
+        assertTrue(parse(image).get(2).description().contains("entry 1:"));
+        assertCoverage(image);
+    }
+
+    @Test
+    void sprdRejectsBadFdtSizeMagicAndDirectoryOverlap() {
+        byte[] image = sprd();
+        put(image, 0x84, 0x80000000);
+        assertThrows(java.io.IOException.class, () -> parse(image));
+        byte[] badMagic = sprd();
+        put(badMagic, 0x80, 0);
+        assertThrows(java.io.IOException.class, () -> parse(badMagic));
+        byte[] overlap = sprd();
+        put(overlap, 24, 0x20);
+        assertThrows(java.io.IOException.class, () -> parse(overlap));
+        byte[] badCount = sprd();
+        put(badCount, 8, -1);
+        assertThrows(java.io.IOException.class, () -> parse(badCount));
+    }
+
+    @Test
+    void sprdRejectsPartiallyOverlappingEntries() {
+        byte[] image = sprd();
+        put(image, 44, 0x90, 0x40);
+        ByteBuffer.wrap(image).order(ByteOrder.BIG_ENDIAN).putInt(0x90, 0xd00dfeed)
+            .putInt(0x94, 40);
+        assertThrows(java.io.IOException.class, () -> parse(image));
+    }
+
+    private static byte[] sprd() {
+        byte[] image = new byte[0xe0];
+        put(image, 0, 0x44525053, 1, 2, 0x265c, 1, 0x20000, 0x80, 0x40,
+            0x265c, 1, 0x30000, 0x80, 0x40);
+        ByteBuffer.wrap(image).order(ByteOrder.BIG_ENDIAN).putInt(0x80, 0xd00dfeed)
+            .putInt(0x84, 40);
+        return image;
+    }
+
     private static byte[] dhtb(int payload, int trailer) {
         byte[] image = new byte[0x200 + payload + trailer];
         put(image, 0, 0x42544844, 1);

@@ -6,16 +6,22 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
-/** Read-only, byte-preserving views of Unisoc DHTB and SCI1 containers. */
+/** Read-only, byte-preserving views of Unisoc DHTB, SCI1 and SPRD device tree containers. */
 public final class UnisocImageLayout {
     private static final int DHTB = 0x42544844;
     private static final int SCI1 = 0x31494353;
+    private static final int SPRD = 0x44525053;
+    private static final int SPRD_HEADER = 12;
+    private static final int SPRD_ENTRY = 20;
+    private static final int FDT_HEADER = 40;
     private static final int DHTB_HEADER = 0x200;
     private static final int SIGN_HEADER = 0x60;
     private static final int SCI_ROW = 12;
@@ -32,7 +38,7 @@ public final class UnisocImageLayout {
             return false;
         }
         long magic = u32(bytes, 0);
-        return magic == SCI1 || (magic == DHTB && u32(bytes, 4) == 1);
+        return magic == SCI1 || ((magic == DHTB || magic == SPRD) && u32(bytes, 4) == 1);
     }
 
     public static List<Region> parse(ByteProvider provider, TaskMonitor monitor)
@@ -50,8 +56,11 @@ public final class UnisocImageLayout {
         if (u32(start, 0) == DHTB) {
             parseDhtb(provider, length, regions);
         }
-        else {
+        else if (u32(start, 0) == SCI1) {
             parseSci(provider, length, regions, monitor);
+        }
+        else {
+            parseSprdDt(provider, length, regions, monitor);
         }
         return coverUnclaimed(regions, length);
     }
@@ -162,6 +171,53 @@ public final class UnisocImageLayout {
             throw new IOException("SCI1 directory lacks end marker");
         }
         regions.add(new Region("directory.bin", 0, cursor, "SCI1 image directory"));
+    }
+
+    private record Extent(long offset, long size) {}
+
+    private static void parseSprdDt(ByteProvider provider, long length, List<Region> regions,
+            TaskMonitor monitor) throws IOException, CancelledException {
+        if (length < SPRD_HEADER) {
+            throw new IOException("Truncated SPRD device tree header");
+        }
+        long count = u32(provider.readBytes(0, SPRD_HEADER), 8);
+        long tableEnd = SPRD_HEADER + count * SPRD_ENTRY;
+        if (count == 0 || tableEnd > length) {
+            throw new IOException("SPRD device tree table exceeds image bounds or is empty");
+        }
+        regions.add(new Region("directory.bin", 0, tableEnd, "SPRD v1 device tree directory"));
+        Map<Extent, List<String>> entries = new LinkedHashMap<>();
+        for (long index = 0; index < count; index++) {
+            monitor.checkCancelled();
+            byte[] row = provider.readBytes(SPRD_HEADER + index * SPRD_ENTRY, SPRD_ENTRY);
+            long offset = u32(row, 12);
+            long size = u32(row, 16);
+            requireRange(offset, size, length, "SPRD device tree entry");
+            if (offset < tableEnd || size < FDT_HEADER) {
+                throw new IOException("SPRD device tree entry overlaps directory or is truncated");
+            }
+            String board = String.format(Locale.ROOT, "entry %d: chipset 0x%x, platform 0x%x, revision 0x%x",
+                index, u32(row, 0), u32(row, 4), u32(row, 8));
+            entries.computeIfAbsent(new Extent(offset, size), ignored -> new ArrayList<>()).add(board);
+        }
+        for (Map.Entry<Extent, List<String>> entry : entries.entrySet()) {
+            monitor.checkCancelled();
+            Extent extent = entry.getKey();
+            byte[] fdt = provider.readBytes(extent.offset(), FDT_HEADER);
+            ByteBuffer header = ByteBuffer.wrap(fdt).order(ByteOrder.BIG_ENDIAN);
+            long magic = Integer.toUnsignedLong(header.getInt());
+            long size = Integer.toUnsignedLong(header.getInt());
+            if (magic != 0xd00dfeedL || size < FDT_HEADER || size > extent.size()) {
+                throw new IOException("Invalid FDT header in SPRD device tree entry");
+            }
+            String stem = "dtb-" + Long.toHexString(extent.offset());
+            regions.add(new Region(stem + ".dtb", extent.offset(), size,
+                String.join("; ", entry.getValue())));
+            if (size < extent.size()) {
+                regions.add(new Region(stem + ".padding.bin", extent.offset() + size,
+                    extent.size() - size, "Bytes beyond FDT totalsize within declared SPRD entry"));
+            }
+        }
     }
 
     private static List<Region> coverUnclaimed(List<Region> regions, long length)
