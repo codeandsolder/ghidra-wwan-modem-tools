@@ -49,7 +49,10 @@ by log ID and validates every declared entry against the pointed-to source
 filename, source line and complete NUL-terminated format. Argument-count words
 are recorded independently of dictionary type strings. The report links
 validated descriptor addresses to direct instruction references and containing
-functions without inventing symbols. The dictionary SHA-256 accompanies its
+functions without inventing symbols. It also recovers exact decoded 32-bit
+immediate candidates corroborated by COPY p-code (e.g. Hexagon extended
+immediates with no Ghidra reference). The reference_kind column distinguishes
+these candidates from existing Ghidra references; neither proves a log call. The dictionary SHA-256 accompanies its
 version because different radios can ship different dictionaries with the
 same version.
 
