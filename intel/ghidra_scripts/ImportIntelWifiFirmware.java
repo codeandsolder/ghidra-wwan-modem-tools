@@ -55,8 +55,8 @@ public class ImportIntelWifiFirmware extends GhidraScript {
             var section = sections.get(tlv.headerOffset());
             String description = String.format(Locale.ROOT, "TLV type=0x%x size=0x%x", tlv.type(), tlv.size());
             if (section != null) {
-                description += String.format(Locale.ROOT, "; %s %s download=0x%08x data=0x%x",
-                    section.image(), section.region(), section.address(), section.size());
+                description = String.format(Locale.ROOT, "%s; %s %s download=0x%08x data=0x%x",
+                    description, section.image(), section.region(), section.address(), section.size());
             }
             createLabel(address, "iwl_tlv_" + tlv.headerOffset(), true);
             currentProgram.getListing().setComment(address, CommentType.PLATE, description);
@@ -71,7 +71,7 @@ public class ImportIntelWifiFirmware extends GhidraScript {
         println("Annotated " + image.tlvs().size() + " TLVs and " + image.pcRegisters().size() + " PC registers");
     }
 
-    private void mapSections(MemoryBlock raw, byte[] bytes, IntelWifiFirmware.Image image, String[] args)
+    private void mapSections(MemoryBlock raw, byte[] bytes, IntelWifiFirmware.Image image, String... args)
             throws Exception {
         var imageKind = IntelWifiFirmware.ImageKind.valueOf(args[0]);
         var regionKind = IntelWifiFirmware.RegionKind.valueOf(args[1]);
