@@ -30,7 +30,7 @@ public class AnnotateRtw89Firmware extends GhidraScript {
         if (selected < -1 || selected >= image.suits().size()) {
             throw new IllegalArgumentException("Invalid suit index");
         }
-        if (selected >= 0 && !currentProgram.getLanguageID().toString().equals("RISCV:LE:32:default")) {
+        if (selected >= 0 && !"RISCV:LE:32:default".equals(currentProgram.getLanguageID().toString())) {
             throw new IllegalArgumentException("Select RV32 little-endian for executable mapping");
         }
         original.setExecute(false);
@@ -72,7 +72,7 @@ public class AnnotateRtw89Firmware extends GhidraScript {
                 "Element ID " + element.id() + "; payload bytes " + element.size() + "; version " + element.version());
         }
         println("Imported " + image.suits().size() + " suits and " + image.elements().size() + " elements");
-        if (selected >= 0 && args.length > 1 && args[1].equals("analyze")) {
+        if (selected >= 0 && args.length > 1 && "analyze".equals(args[1])) {
             analyzeAll(currentProgram);
             println("Analysis: " + currentProgram.getFunctionManager().getFunctionCount()
                 + " functions; " + currentProgram.getListing().getNumInstructions() + " instructions");

@@ -106,8 +106,7 @@ public final class Rtw89Firmware {
                     // This is a separate formatted metadata pool, not mapped code.
                     int pool = p + payload + checksum;
                     check(pool, 32, end);
-                    require(new String(b.array(), pool, 8, StandardCharsets.US_ASCII)
-                        .equals("MSSKPOOL"), "Missing formatted security metadata");
+                    require("MSSKPOOL".equals(new String(b.array(), pool, 8, StandardCharsets.US_ASCII)), "Missing formatted security metadata");
                     int rawOffset = length(b, pool + 12);
                     require(rawOffset >= 32, "Invalid formatted metadata offset");
                     check(pool, rawOffset, end);
@@ -119,7 +118,7 @@ public final class Rtw89Firmware {
                     if (hv == 1 && (u8(b, offset + 27) & 1) != 0) {
                         signLength += 8;
                     }
-                    long extra = (long) rawOffset + (long) u16(b, pool + 22) * signLength;
+                    long extra = rawOffset + (long) u16(b, pool + 22) * signLength;
                     require(extra <= end - pool, "Truncated formatted metadata");
                     trailer += (int) extra;
                 } else {
