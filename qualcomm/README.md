@@ -67,6 +67,15 @@ analyzeHeadless /path/to/projects wifi -process radio.elf -noanalysis \
   -postScript ImportQualcommWlanDebug.java /path/to/Data.msc /path/to/report.tsv
 ```
 
+When the external dictionary is unavailable, pass `--embedded` instead of its
+path. This mode requires a complete file-backed read-only range of 16-byte
+records, with independently mapped UTF-8 source and format strings, plausible
+line/argument-count words and multiple distinct source files. It reports
+structural evidence and array ordinals, not externally verified IDs. Dictionary
+version, SHA-256 and argument-type strings remain empty. Both modes retain the
+evidence kind in the report.
+
+
 Append `--report-only` to avoid adding comments. The report retains multiple fully validated table copies and unresolved references. Use the dictionary shipped with the exact
 firmware image; a shared version number alone does not identify it.
 

@@ -54,7 +54,7 @@ final class WlanDebugDictionaryTest {
         assertEquals(BASE + TABLE + 3 * 16, second.address());
         assertEquals(7, second.argumentCount());
         assertEquals(BASE + SECOND_FORMAT, second.formatPointer());
-        assertEquals(3, second.entry().id());
+        assertEquals(3, second.ordinal());
     }
 
     @Test
@@ -75,6 +75,48 @@ final class WlanDebugDictionaryTest {
         byte[] image = image();
         System.arraycopy(image, TABLE, image, TABLE + 0x80, 4 * 16);
         assertEquals(2, WlanDescriptorTable.locate(dictionary(), new TestMemory(image)).size());
+    }
+
+    @Test
+    void discoversCompleteEmbeddedTableWithoutInventingDictionaryEvidence() throws IOException {
+        byte[] image = embeddedImage();
+        var range = new WlanDescriptorTable.Range(BASE + TABLE, 64 * 16);
+        var tables = WlanDescriptorTable.locateEmbedded(new TestMemory(image), List.of(range));
+        assertEquals(1, tables.size());
+        var last = tables.getFirst().descriptors().getLast();
+        assertEquals(63, last.ordinal());
+        assertEquals("module3.c", last.source());
+        assertEquals(64, last.sourceLine());
+        assertTrue(last.argumentTypes().isEmpty());
+    }
+
+    @Test
+    void rejectsIncompleteOrCorruptedEmbeddedTables() throws IOException {
+        byte[] image = embeddedImage();
+        var range = new WlanDescriptorTable.Range(BASE + TABLE, 64 * 16);
+        assertTrue(WlanDescriptorTable.locateEmbedded(new TestMemory(image),
+            List.of(new WlanDescriptorTable.Range(BASE + TABLE, 65 * 16))).isEmpty());
+        assertTrue(WlanDescriptorTable.locateEmbedded(new TestMemory(image),
+            List.of(new WlanDescriptorTable.Range(BASE + TABLE, 63 * 16))).isEmpty());
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(TABLE + 63 * 16 + 8, 0);
+        assertTrue(WlanDescriptorTable.locateEmbedded(new TestMemory(image), List.of(range)).isEmpty());
+    }
+
+    private static byte[] embeddedImage() {
+        byte[] image = new byte[0x1000];
+        ByteBuffer data = ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 4; i++) {
+            putString(image, 0x600 + i * 16, "module" + i + ".c");
+        }
+        putString(image, 0x700, "packet %d");
+        for (int i = 0; i < 64; i++) {
+            int offset = TABLE + i * 16;
+            data.putInt(offset, (int) (BASE + 0x700));
+            data.putInt(offset + 4, 1);
+            data.putInt(offset + 8, (int) (BASE + 0x600 + i % 4 * 16));
+            data.putInt(offset + 12, i + 1);
+        }
+        return image;
     }
 
     private static WlanDebugDictionary dictionary() throws IOException {

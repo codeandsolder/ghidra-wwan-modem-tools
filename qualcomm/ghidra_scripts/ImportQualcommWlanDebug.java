@@ -1,4 +1,4 @@
-// Import source and line evidence from a Qualcomm WLAN Data.msc dictionary.
+// Import source and line evidence from a Qualcomm WLAN descriptor table.
 // @category VNAOLTE
 
 import java.io.IOException;
@@ -38,42 +38,53 @@ public class ImportQualcommWlanDebug extends GhidraScript {
 
     private record ReferenceEvidence(Address from, String kind) {}
 
+    private record TableEvidence(String kind, String version, String digest) {}
+
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         if (currentProgram == null || args.length < 2 || args.length > 3
                 || args.length == 3 && !"--report-only".equals(args[2])) {
             throw new IllegalArgumentException(
-                "Usage: ImportQualcommWlanDebug.java Data.msc output.tsv [--report-only]");
+                "Usage: ImportQualcommWlanDebug.java Data.msc|--embedded output.tsv [--report-only]");
         }
         if (currentProgram.getLanguage().isBigEndian()
                 || currentProgram.getAddressFactory().getDefaultAddressSpace().getSize() != 32) {
             throw new IllegalArgumentException("Expected 32-bit little-endian WLAN program");
         }
         boolean annotate = args.length == 2;
-        MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        WlanDebugDictionary dictionary;
-        try (var input = new DigestInputStream(Files.newInputStream(Path.of(args[0])), sha256);
-                var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())) {
-            dictionary = WlanDebugDictionary.read(reader);
+        ProgramMemory memory = new ProgramMemory();
+        List<WlanDescriptorTable.Table> tables;
+        TableEvidence evidence;
+        if ("--embedded".equals(args[0])) {
+            tables = WlanDescriptorTable.locateEmbedded(memory, memory.fileBackedReadOnlyRanges());
+            evidence = new TableEvidence("structural-file-backed", "", "");
+        } else {
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            WlanDebugDictionary dictionary;
+            try (var input = new DigestInputStream(Files.newInputStream(Path.of(args[0])), sha256);
+                    var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())) {
+                dictionary = WlanDebugDictionary.read(reader);
+            }
+            String digest = HexFormat.of().formatHex(sha256.digest());
+            tables = WlanDescriptorTable.locate(dictionary, memory);
+            evidence = new TableEvidence("dictionary-validated",
+                Long.toString(dictionary.version()), digest);
         }
-        String digest = HexFormat.of().formatHex(sha256.digest());
-        List<WlanDescriptorTable.Table> tables =
-            WlanDescriptorTable.locate(dictionary, new ProgramMemory());
         if (tables.isEmpty()) {
-            throw new IOException("No complete WLAN descriptor table matches this dictionary");
+            throw new IOException("No complete WLAN descriptor table matches the selected evidence");
         }
         Map<Long, Set<Address>> immediateMatches = findImmediateCandidates(tables);
         long descriptors = 0;
         try (PrintWriter output = new PrintWriter(Files.newBufferedWriter(
                 Path.of(args[1]), StandardCharsets.UTF_8))) {
-            output.println("table\tdescriptor\tdictionary_version\tdictionary_sha256\tid\t"
+            output.println("table\tdescriptor\tdictionary_version\tdictionary_sha256\tordinal\t"
                 + "source\tline\tformat_pointer\tsource_pointer\targument_count\t"
-                + "argument_types\tformat\treference\tfunction_entry\tfunction_name\treference_kind");
+                + "argument_types\tformat\treference\tfunction_entry\tfunction_name\treference_kind\ttable_evidence");
             for (WlanDescriptorTable.Table table : tables) {
                 for (WlanDescriptorTable.Descriptor descriptor : table.descriptors()) {
                     monitor.checkCancelled();
-                    record(table.base(), descriptor, dictionary.version(), digest, annotate, output,
+                    record(table.base(), descriptor, evidence, annotate, output,
                         immediateMatches.getOrDefault(descriptor.address(), Set.of()));
                     descriptors++;
                 }
@@ -82,9 +93,9 @@ public class ImportQualcommWlanDebug extends GhidraScript {
                 throw new IOException("Could not write WLAN debug report");
             }
         }
-        println("WLAN_DEBUG_VERSION=" + dictionary.version()
-            + " DICTIONARY_SHA256=" + digest + " DICTIONARY_ENTRIES=" + dictionary.entries().size()
-            + " VALIDATED_TABLES=" + tables.size() + " DESCRIPTORS=" + descriptors
+        println("WLAN_TABLE_EVIDENCE=" + evidence.kind() + " WLAN_DEBUG_VERSION=" + evidence.version()
+            + " DICTIONARY_SHA256=" + evidence.digest()
+            + " TABLES=" + tables.size() + " DESCRIPTORS=" + descriptors
             + " CODE_XREFS=" + codeReferences + " IMMEDIATE_CANDIDATES=" + immediateCandidates);
     }
 
@@ -159,6 +170,24 @@ public class ImportQualcommWlanDebug extends GhidraScript {
             return List.copyOf(ranges);
         }
 
+        List<WlanDescriptorTable.Range> fileBackedReadOnlyRanges() {
+            List<WlanDescriptorTable.Range> ranges = new ArrayList<>();
+            for (MemoryBlock block : currentProgram.getMemory().getBlocks()) {
+                if (block.isLoaded() && block.isInitialized() && !block.isOverlay()
+                        && block.isRead() && !block.isWrite() && !block.isExecute()
+                        && block.getStart().getAddressSpace().equals(
+                            currentProgram.getAddressFactory().getDefaultAddressSpace())) {
+                    for (var source : block.getSourceInfos()) {
+                        if (source.getFileBytes().isPresent()) {
+                            ranges.add(new WlanDescriptorTable.Range(
+                                source.getMinAddress().getOffset(), source.getLength()));
+                        }
+                    }
+                }
+            }
+            return List.copyOf(ranges);
+        }
+
         @Override
         public void read(long address, byte[] bytes, int length) throws IOException {
             if (monitor.isCancelled()) {
@@ -176,7 +205,7 @@ public class ImportQualcommWlanDebug extends GhidraScript {
     }
 
     private void record(long table, WlanDescriptorTable.Descriptor descriptor,
-            long version, String digest, boolean annotate, PrintWriter output,
+            TableEvidence evidence, boolean annotate, PrintWriter output,
             Set<Address> immediates) {
         Address address = toAddr(descriptor.address());
         Map<Address, ReferenceEvidence> refs = new LinkedHashMap<>();
@@ -195,22 +224,23 @@ public class ImportQualcommWlanDebug extends GhidraScript {
                 immediateCandidates++;
             }
         }
-        WlanDebugDictionary.Entry entry = descriptor.entry();
         if (refs.isEmpty()) {
-            row(output, table, descriptor, version, digest, null);
+            row(output, table, descriptor, evidence, null);
         } else {
             for (ReferenceEvidence ref : refs.values()) {
-                row(output, table, descriptor, version, digest, ref);
+                row(output, table, descriptor, evidence, ref);
                 if (annotate && "immediate-candidate".equals(ref.kind())) {
                     appendComment(ref.from(), "WLAN descriptor immediate candidate "
-                        + address + " ID " + entry.id() + ' ' + entry.source() + ':' + entry.line());
+                        + address + " ordinal " + descriptor.ordinal() + ' ' + descriptor.source() + ':' + descriptor.sourceLine());
                 }
             }
         }
         if (annotate) {
-            appendComment(address, "WLAN Data.msc v" + version + " SHA-256 " + digest
-                + "\nID " + entry.id() + ' ' + entry.source() + ':' + entry.line()
-                + "\n" + entry.format());
+            String provenance = evidence.version().isEmpty() ? evidence.kind()
+                : "Data.msc v" + evidence.version() + " SHA-256 " + evidence.digest();
+            appendComment(address, "WLAN " + provenance
+                + "\nOrdinal " + descriptor.ordinal() + ' ' + descriptor.source()
+                + ':' + descriptor.sourceLine() + "\n" + descriptor.format());
         }
     }
 
@@ -225,19 +255,18 @@ public class ImportQualcommWlanDebug extends GhidraScript {
     }
 
     private void row(PrintWriter output, long table, WlanDescriptorTable.Descriptor descriptor,
-            long version, String digest, ReferenceEvidence reference) {
-        WlanDebugDictionary.Entry entry = descriptor.entry();
+            TableEvidence evidence, ReferenceEvidence reference) {
         Address from = reference == null ? null : reference.from();
         Function function = from == null ? null
             : currentProgram.getFunctionManager().getFunctionContaining(from);
-        output.printf("%08x\t%08x\t%d\t%s\t%d\t%s\t%d\t%08x\t%08x\t%d\t%s\t%s\t%s\t%s\t%s\t%s%n",
-            table, descriptor.address(), version, digest, entry.id(), escape(entry.source()),
-            entry.line(), descriptor.formatPointer(), descriptor.sourcePointer(),
-            descriptor.argumentCount(), escape(entry.argumentTypes()), escape(entry.format()),
+        output.printf("%08x\t%08x\t%s\t%s\t%d\t%s\t%d\t%08x\t%08x\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s%n",
+            table, descriptor.address(), evidence.version(), evidence.digest(), descriptor.ordinal(), escape(descriptor.source()),
+            descriptor.sourceLine(), descriptor.formatPointer(), descriptor.sourcePointer(),
+            descriptor.argumentCount(), escape(descriptor.argumentTypes().orElse("")), escape(descriptor.format()),
             from == null ? "" : from.toString(),
             function == null ? "" : function.getEntryPoint().toString(),
             function == null ? "" : escape(function.getName()),
-            reference == null ? "" : reference.kind());
+            reference == null ? "" : reference.kind(), evidence.kind());
     }
 
     private static String escape(String text) {
