@@ -34,6 +34,8 @@ for required in \
   vnaolte/ghidra/qcom/WlanDebugDictionary.class \
   vnaolte/ghidra/qcom/WlanDescriptorTable.class \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
+  vnaolte/ghidra/unisoc/UnisocImageLayout.class \
+  vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
   vnaolte/ghidra/qcom/FunctionOwnership.class; do
   grep -Fxq "$required" <<<"$jar_members" || {
     echo "missing jar member: $required" >&2
