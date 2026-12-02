@@ -16,3 +16,5 @@ from https://github.com/aleph-void/ghidra-arcompact (ARC600/700, not ARCv2).
 
 Source of the TLV format: Linux iwlwifi fw/file.h and iwl-drv.c.
 The module does not interpret opaque payloads or infer radio count from CPU count.
+
+Radio metadata: CONTAINER also annotates debug-region descriptors and embedded PNVM SKU groups. For a raw standalone PNVM file use the PNVM script argument. PHY peripheral addresses include the descriptor's offset; other region configuration words remain uninterpreted. The processor module is separate: older UMACs may use ARCompact, whereas recent LMAC and auxiliary processors decode substantially better using [Sony ARCv2](https://github.com/sony/arcv2_ghidra). Select the ISA independently per processor.
