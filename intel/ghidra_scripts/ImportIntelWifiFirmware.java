@@ -13,6 +13,7 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.mem.MemoryBlock;
 import iwlwifi.IntelWifiFirmware;
+import iwlwifi.IntelWifiRadioMetadata;
 
 public class ImportIntelWifiFirmware extends GhidraScript {
     @Override
@@ -27,11 +28,17 @@ public class ImportIntelWifiFirmware extends GhidraScript {
         if (currentProgram.getMemory().getBytes(raw.getStart(), bytes) != bytes.length) {
             throw new IllegalArgumentException("Incomplete firmware read");
         }
-        var image = IntelWifiFirmware.parse(bytes);
         String[] args = getScriptArgs();
+        if (args.length > 0 && "PNVM".equals(args[0])) {
+            raw.setExecute(false);
+            annotatePnvm(raw.getStart(), IntelWifiRadioMetadata.parsePnvm(bytes));
+            return;
+        }
+        var image = IntelWifiFirmware.parse(bytes);
         println("Intel Wi-Fi: " + image.description() + "; loading CPU count: " + image.loadCpuCount() + "; PC registers: " + image.pcRegisters().size());
         if (args.length == 0 || "CONTAINER".equals(args[0])) {
             annotateContainer(raw, image);
+            annotateRadioMetadata(raw.getStart(), IntelWifiRadioMetadata.parse(bytes));
             return;
         }
         if (args.length < 2) {
@@ -69,6 +76,42 @@ public class ImportIntelWifiFirmware extends GhidraScript {
                 String.format(Locale.ROOT, "%s: debug PC register 0x%08x", pc.name(), pc.registerAddress()));
         }
         println("Annotated " + image.tlvs().size() + " TLVs and " + image.pcRegisters().size() + " PC registers");
+    }
+
+    private void annotateRadioMetadata(Address base, IntelWifiRadioMetadata.Metadata metadata) throws Exception {
+        for (var region : metadata.regions()) {
+            monitor.checkCancelled();
+            Address address = base.add(region.tlv().payloadOffset());
+            createLabel(address, "iwl_debug_region_" + region.tlv().headerOffset(), true);
+            String description = String.format(Locale.ROOT, "%s; type=%d; domain=0x%x; version=%d; config=%s",
+                region.name(), region.type(), region.domain(), region.version(), region.config());
+            if (region.phyPeriphery()) {
+                description = String.format(Locale.ROOT, "%s; PHY offset=0x%x; register entries=%d",
+                    description, region.config().get(1), region.phyRegisterAddresses().size());
+            }
+            currentProgram.getListing().setComment(address, CommentType.PLATE, description);
+        }
+        for (var pnvm : metadata.embeddedPnvm()) {
+            annotatePnvm(base, pnvm);
+        }
+        println("Annotated " + metadata.regions().size() + " debug regions");
+    }
+
+    private void annotatePnvm(Address base, IntelWifiRadioMetadata.PnvmPackage pnvm) throws Exception {
+        for (var tlv : pnvm.tlvs()) {
+            monitor.checkCancelled();
+            Address address = base.add(tlv.headerOffset());
+            createLabel(address, "iwl_pnvm_tlv_" + tlv.headerOffset(), true);
+            currentProgram.getListing().setComment(address, CommentType.PLATE,
+                String.format(Locale.ROOT, "PNVM TLV type=%d; size=0x%x", tlv.type(), tlv.size()));
+        }
+        for (var sku : pnvm.skus()) {
+            monitor.checkCancelled();
+            currentProgram.getListing().setComment(base.add(sku.tlv().payloadOffset()), CommentType.PLATE,
+                String.format(Locale.ROOT, "PNVM SKU %s; hardware=%s; versions=%s",
+                    sku.skuId(), sku.hardwareTypes(), sku.versions()));
+        }
+        println("Annotated PNVM: " + pnvm.skus().size() + " SKU groups; " + pnvm.tlvs().size() + " TLVs");
     }
 
     private void mapSections(MemoryBlock raw, byte[] bytes, IntelWifiFirmware.Image image, String... args)
