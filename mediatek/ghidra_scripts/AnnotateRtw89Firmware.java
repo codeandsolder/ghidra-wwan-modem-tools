@@ -48,8 +48,8 @@ public class AnnotateRtw89Firmware extends GhidraScript {
             throw new IllegalArgumentException("Invalid suit index");
         }
         String language = currentProgram.getLanguageID().toString();
-        if (selected >= 0 && !language.equals("RISCV:LE:32:default")
-            && !language.equals("MIPS:LE:32:default") && !language.equals("MIPS:LE:32:16e")) {
+        if (selected >= 0 && !"RISCV:LE:32:default".equals(language)
+            && !"MIPS:LE:32:default".equals(language) && !"MIPS:LE:32:16e".equals(language)) {
             throw new IllegalArgumentException("Select the confirmed little-endian WLAN CPU language");
         }
         original.setExecute(false);

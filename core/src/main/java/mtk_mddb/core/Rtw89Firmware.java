@@ -106,7 +106,8 @@ public final class Rtw89Firmware {
         return List.copyOf(boards);
     }
 
-    private static List<Element> parseElements(ByteBuffer b, long next, int end) {
+    private static List<Element> parseElements(ByteBuffer b, long start, int end) {
+        long next = start;
         var elements = new ArrayList<Element>();
         while (next < end) {
             int offset = (int) next;
