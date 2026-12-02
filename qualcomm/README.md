@@ -128,6 +128,29 @@ are counted separately. Reported load-table spans retain base, element width
 and element count from the decompiler. Use `--function <hex-entry>` for focused
 analysis. No guessed table lengths or executable pointer sweeps are used.
 
+Address-taken entries can be recovered after the switch pass:
+
+```sh
+analyzeHeadless /path/to/projects wifi -process radio.elf -noanalysis \
+  -postScript RecoverQualcommHexagonEntries.java /path/to/entries.tsv --apply \
+  -postScript RecoverQualcommHexagonFlows.java /path/to/ownership.tsv --apply
+```
+
+This seeds previously unowned decoded packet starts with an actual
+`allocframe` instruction and aligned file-backed non-executable pointer
+evidence. Known incoming flow targets and overlapping bodies are excluded.
+The optional `--frame-entries` also accepts decoded frame packets immediately
+following a decoded unconditional terminal or jump, without incoming flow;
+these weaker candidates have a separate evidence label. With `--recover-packets`
+and `--apply`, the pass first decodes fully undefined candidate packets whose
+raw normal/duplex frame-allocation encoding agrees with the native decoder.
+The optional `--code-addresses` also seeds frame packets referenced by
+decoded absolute or PC-relative register materializations, corroborated against
+packet p-code (including predicated writes committed at the packet end).
+Comparison operands and direct branch destinations alone are not materializations.
+The TSV records the evidence location and its kind for each entry.
+No mode replaces existing function bodies. Omit `--apply` to report without mutation.
+
 Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 
 ## Utility scripts
