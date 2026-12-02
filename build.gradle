@@ -4,7 +4,8 @@ version = providers.gradleProperty('releaseVersion').get()
 
 def licenseFiles = files('LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md')
 
-def extensions = subprojects.findAll { it.name in ['VnaolteFirmware', 'mtk-mddb-tools'] }
+def extensions = providers.gradleProperty('ghidraInstallDir').isPresent() ?
+    subprojects.findAll { it.name in ['VnaolteFirmware', 'mtk-mddb-tools', 'IntelWifiFirmware'] } : []
 
 configure(extensions) {
     def ghidraBuild = file(providers.gradleProperty('ghidraInstallDir').get() + '/support/buildExtension.gradle').canonicalFile

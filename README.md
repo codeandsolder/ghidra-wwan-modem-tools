@@ -57,3 +57,7 @@ Review the changed checksums against Maven Central and run the release dry run:
 ```sh
 ci/package-release.sh /path/to/ghidra /path/to/empty/output
 ```
+
+### Intel Wi-Fi
+
+See [Intel Wi-Fi firmware extension](intel/README.md) for TLV container inspection and mapping.
