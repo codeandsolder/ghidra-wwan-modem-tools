@@ -11,7 +11,8 @@ for required in \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
   VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java \
-  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java; do
+  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java \
+  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonSwitches.java; do
   grep -Fxq "$required" <<<"$members" || {
     echo "missing package member: $required" >&2
     exit 1
