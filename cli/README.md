@@ -25,3 +25,11 @@ The ZIP contains all runtime libraries; Java 25 is required.
 
 See [MediaTek extension documentation](../mediatek/README.md) for format notes,
 database schema, and firmware analysis workflows.
+
+## MediaTek connectivity firmware
+
+Inspect uncompressed mt76 Wi-Fi RAM, Wi-Fi ROM patch, or Bluetooth patch
+containers with `mtk-mddb connac ram firmware.bin`, `mtk-mddb connac wifi-patch
+firmware.bin`, or `mtk-mddb connac bt-patch firmware.bin`. JSON reports the
+original file offsets, load addresses, raw flags and section sizes. These
+formats are independent of MDDB. Encrypted payloads are not decoded.

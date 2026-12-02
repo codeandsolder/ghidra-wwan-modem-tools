@@ -220,3 +220,22 @@ Build the Ghidra extension against an installed Ghidra 12.2:
 ```
 
 Select `linux64`, `win64`, or `osx` with the Gradle property (default: host platform). Invoke the same task separately for each release platform; Gradle synchronizes the generated `lib/` directory and verifies the exact output in `dist/`. No manual clean or archive renaming is required. The Ghidra distribution is selected through the explicit `-PghidraInstallDir` property.
+
+## CONNAC connectivity firmware
+
+Import a complete, uncompressed firmware binary as a raw program at file offset
+zero, with auto-analysis disabled. Run `AnnotateConnacFirmware.java` using
+`RAM`, `WIFI_PATCH`, or `BT_PATCH`. The script labels the region descriptors,
+payloads and RAM metadata; it disables execution on the raw container block so
+ciphertext is not mistaken for CPU instructions. Load addresses and flags are
+preserved in comments. CPU architecture, cryptographic transforms and code/data
+permissions must be established separately before creating an executable image.
+
+The shared parser follows the packed layouts in Linux `mt76_connac_mcu.h`
+and `btmtk.c`: RAM trailers/regions and Bluetooth patch headers are little-endian;
+Wi-Fi patch headers are big-endian. The standalone CLI exposes the same parser.
+
+Bluetooth descriptors additionally retain the section kind, download-mode/CRC
+flags and section CRC. MT6639's upstream Bluetooth driver selects only sections
+with nonzero download length and low download-mode byte equal to one; other
+sections remain visible for offline inspection, not identified as BT code.
