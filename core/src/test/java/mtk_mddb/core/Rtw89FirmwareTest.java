@@ -65,8 +65,35 @@ class Rtw89FirmwareTest {
         assertEquals("OK", message.format());
         assertEquals(1, image.suits().getLast().messages().size());
         assertEquals(28, image.elements().getFirst().id());
+        assertEquals("DIAG_MAC", image.elements().getFirst().name());
+        assertEquals(0, image.elements().getFirst().aid());
         b.putInt(36, 99);
         assertThrows(IllegalArgumentException.class, () -> Rtw89Firmware.parse(bytes));
+    }
+
+    @Test
+    void boardEntriesAndEmbeddedBbmcuKeepAbsoluteOffsets() {
+        byte[] fw = standalone(1, false);
+        byte[] bytes = new byte[48 + 32 + fw.length];
+        var b = littleEndian(bytes);
+        b.put(0, (byte) 254).putShort(14, (short) 2);
+        b.putInt(24, -1).putInt(28, -1);
+        b.putInt(40, 48).putInt(44, 32 + fw.length);
+        b.putInt(52, fw.length).putShort(60, (short) 0x7102).put(72, (byte) 3);
+        b.position(80).put(fw);
+        var board = Rtw89Firmware.parseBoards(bytes).getFirst();
+        assertEquals(1, board.index());
+        var element = board.elements().getFirst();
+        assertEquals("BBMCU0", element.name());
+        assertEquals(0x7102, element.aid());
+        assertEquals(80, element.payloadOffset());
+        var suit = element.embeddedSuit().orElseThrow();
+        assertEquals(64, suit.type());
+        assertEquals(3, suit.cut());
+        assertEquals(80, suit.offset());
+        assertEquals(bytes.length - 4, suit.sections().getFirst().offset());
+        assertThrows(IllegalArgumentException.class,
+            () -> Rtw89Firmware.parseBoards(Arrays.copyOf(bytes, bytes.length - 1)));
     }
 
     @Test

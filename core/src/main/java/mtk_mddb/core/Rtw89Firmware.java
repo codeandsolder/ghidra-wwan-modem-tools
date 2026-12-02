@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /** Realtek rtw89 MFW and AX/BE download-container metadata. */
 public final class Rtw89Firmware {
@@ -27,7 +28,30 @@ public final class Rtw89Firmware {
                        int mp, String version, int headerVersion, int headerSize,
                        List<Section> sections, List<LogMessage> messages) {}
 
-    public record Element(int offset, long id, int size, String version) {}
+    /** The selector is the first byte of the element-specific eight-byte header. */
+    public record Element(int offset, long id, int size, String version, int aid,
+                          int selector, Optional<Suit> embeddedSuit) {
+        public int payloadOffset() { return offset + ELEMENT_HEADER; }
+
+        public String name() {
+            if (id >= ELEMENT_NAMES.size()) {
+                return "UNKNOWN";
+            }
+            return ELEMENT_NAMES.get((int) id);
+        }
+    }
+
+    private static final List<String> ELEMENT_NAMES = List.of(
+        "BBMCU0", "BBMCU1", "BB_REG", "BB_GAIN", "RADIO_A", "RADIO_B",
+        "RADIO_C", "RADIO_D", "RF_NCTL", "TXPWR_BYRATE", "TXPWR_LMT_2GHZ",
+        "TXPWR_LMT_5GHZ", "TXPWR_LMT_6GHZ", "TXPWR_LMT_RU_2GHZ",
+        "TXPWR_LMT_RU_5GHZ", "TXPWR_LMT_RU_6GHZ", "TX_SHAPE_LMT",
+        "TX_SHAPE_LMT_RU", "TXPWR_TRK", "RFKLOG_FMT", "REGD",
+        "TXPWR_DA_LMT_2GHZ", "TXPWR_DA_LMT_5GHZ", "TXPWR_DA_LMT_6GHZ",
+        "TXPWR_DA_LMT_RU_2GHZ", "TXPWR_DA_LMT_RU_5GHZ", "TXPWR_DA_LMT_RU_6GHZ",
+        "AFE_PWR_SEQ", "DIAG_MAC", "TX_COMP");
+
+    public record Board(int index, int offset, int size, List<Element> elements) {}
 
     public record Image(List<Suit> suits, List<Element> elements) {}
 
@@ -55,16 +79,52 @@ public final class Rtw89Firmware {
             suits.add(parseSuit(b, d, offset, size, u8(b, d), u8(b, d + 1), u8(b, d + 2)));
             lastEnd = offset + size;
         }
-        long next = align(lastEnd);
-        while (next < b.limit()) {
-            int offset = (int) next;
-            check(offset, ELEMENT_HEADER, b.limit());
-            int size = length(b, offset + 4);
-            check(offset + ELEMENT_HEADER, size, b.limit());
-            elements.add(new Element(offset, u32(b, offset), size, version(b, offset + 8)));
-            next = align((long) offset + ELEMENT_HEADER + size);
-        }
+        elements.addAll(parseElements(b, align(lastEnd), b.limit()));
         return new Image(List.copyOf(suits), List.copyOf(elements));
+    }
+
+    /** Parse a separate 0xfe board-element package, omitting absent entries. */
+    public static List<Board> parseBoards(byte[] bytes) {
+        var b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        check(0, MFW_HEADER, b.limit());
+        require(u8(b, 0) == 254, "Not a board-element package");
+        int count = u16(b, 14);
+        int tableEnd = MFW_HEADER + count * DESCRIPTOR;
+        check(0, tableEnd, b.limit());
+        var boards = new ArrayList<Board>();
+        for (int i = 0; i < count; i++) {
+            int d = MFW_HEADER + i * DESCRIPTOR;
+            if (u32(b, d + 8) == 0xffffffffL && u32(b, d + 12) == 0xffffffffL) {
+                continue;
+            }
+            int offset = length(b, d + 8);
+            int size = length(b, d + 12);
+            check(offset, size, b.limit());
+            require(offset >= tableEnd, "Board overlaps descriptor table");
+            boards.add(new Board(i, offset, size, parseElements(b, offset, offset + size)));
+        }
+        return List.copyOf(boards);
+    }
+
+    private static List<Element> parseElements(ByteBuffer b, long next, int end) {
+        var elements = new ArrayList<Element>();
+        while (next < end) {
+            int offset = (int) next;
+            check(offset, ELEMENT_HEADER, end);
+            int size = length(b, offset + 4);
+            int payload = offset + ELEMENT_HEADER;
+            check(payload, size, end);
+            long id = u32(b, offset);
+            int selector = u8(b, offset + 24);
+            Optional<Suit> embedded = Optional.empty();
+            if (id == 0 || id == 1) {
+                embedded = Optional.of(parseSuit(b, offset, payload, size, selector, (int) id + 64, -1));
+            }
+            elements.add(new Element(offset, id, size, version(b, offset + 8), u16(b, offset + 12),
+                selector, embedded));
+            next = align((long) payload + size);
+        }
+        return List.copyOf(elements);
     }
 
     private static Suit parseSuit(ByteBuffer b, int descriptor, int offset, int size,
