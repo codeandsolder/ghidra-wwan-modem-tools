@@ -10,7 +10,8 @@ for required in \
   VnaolteFirmware/lib/VnaolteFirmware.jar \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
-  VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java; do
+  VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java \
+  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java; do
   grep -Fxq "$required" <<<"$members" || {
     echo "missing package member: $required" >&2
     exit 1
@@ -31,7 +32,9 @@ for required in \
   vnaolte/ghidra/qcom/QualcommCladeMappingAnalyzer.class \
   vnaolte/ghidra/qcom/QualcommZlibDebugOverlayAnalyzer.class \
   vnaolte/ghidra/qcom/WlanDebugDictionary.class \
-  vnaolte/ghidra/qcom/WlanDescriptorTable.class; do
+  vnaolte/ghidra/qcom/WlanDescriptorTable.class \
+  vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
+  vnaolte/ghidra/qcom/FunctionOwnership.class; do
   grep -Fxq "$required" <<<"$jar_members" || {
     echo "missing jar member: $required" >&2
     exit 1
