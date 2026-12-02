@@ -40,6 +40,45 @@ The exact cross-vendor expectations and fixture hashes are recorded in [`docs/PA
 
 Current topics include FBRx, VSWR/S11, IQ/sample capture, couplers/RFFE, XPT/DPD, WTR3925, and FTM RF-test code.
 
+## WLAN diagnostic dictionaries
+
+`ImportQualcommWlanDebug.java` reads Qualcomm WLAN UTF-8 `Data.msc` (version,
+numeric log ID, argument types, source file, line, and format), including
+multiline records. It locates 16-byte little-endian descriptor arrays indexed
+by log ID and validates every declared entry against the pointed-to source
+filename, source line and complete NUL-terminated format. Argument-count words
+are recorded independently of dictionary type strings. The report links
+validated descriptor addresses to direct instruction references and containing
+functions without inventing symbols. It also recovers exact decoded 32-bit
+immediate candidates corroborated by COPY p-code (e.g. Hexagon extended
+immediates with no Ghidra reference). The reference_kind column distinguishes
+these candidates from existing Ghidra references; neither proves a log call. The dictionary SHA-256 accompanies its
+version because different radios can ship different dictionaries with the
+same version.
+
+For nested signed WLAN UserPD ELFs, import the complete inner ELF with the
+native Ghidra ELF loader; this preserves virtual addresses and segment
+permissions. Do not treat the outer MDT wrapper as executable code.
+
+After ordinary analysis, run:
+
+```sh
+analyzeHeadless /path/to/projects wifi -process radio.elf -noanalysis \
+  -postScript ImportQualcommWlanDebug.java /path/to/Data.msc /path/to/report.tsv
+```
+
+When the external dictionary is unavailable, pass `--embedded` instead of its
+path. This mode requires a complete file-backed read-only range of 16-byte
+records, with independently mapped UTF-8 source and format strings, plausible
+line/argument-count words and multiple distinct source files. It reports
+structural evidence and array ordinals, not externally verified IDs. Dictionary
+version, SHA-256 and argument-type strings remain empty. Both modes retain the
+evidence kind in the report.
+
+
+Append `--report-only` to avoid adding comments. The report retains multiple fully validated table copies and unresolved references. Use the dictionary shipped with the exact
+firmware image; a shared version number alone does not identify it.
+
 ## Utility scripts
 
 - `ListCweTree.java` — recursively verifies container/filesystem recognition.
