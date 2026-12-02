@@ -239,3 +239,26 @@ Bluetooth descriptors additionally retain the section kind, download-mode/CRC
 flags and section CRC. MT6639's upstream Bluetooth driver selects only sections
 with nonzero download length and low download-mode byte equal to one; other
 sections remain visible for offline inspection, not identified as BT code.
+
+### MediaTek television PKG (0x170 record chain)
+
+The read-only `mtktvpkg` filesystem indexes the newer MediaTek TV package
+variant observed in a Changhong Android 9 / m5621 service image. It preserves
+the 0x170-byte opaque package header, each original record (including flags
+and 48-byte opaque prefix), and clear payloads with bounded iMtK metadata.
+An encrypted record remains a raw record; no signature validation or
+authentication is performed. For the segmented clear payload variant, the
+initial 1 MiB and LZ4/zero blocks can be reconstructed lazily as
+`decoded.img`. Unknown compression variants remain raw. The 32-bit block
+check word is retained as metadata; its integrity algorithm is not established.
+Raw LZ4 blocks above 64 MiB are not decoded by the in-memory block decoder.
+Detection validates the complete record chain rather than relying on a filename.
+
+The same parser is available in the CLI via `tv-pkg` (JSON record index) and
+`tv-extract` (zero-based clear record index, new output file). Example:
+`mtk-mddb tv-extract firmware.pkg 17 vendor.img` for the tested Kogan image.
+
+Format evidence: public Kogan service image (KALED32RH9210STA / KALED40RF9220STA /
+KALED40RF9210STA), SHA-256
+`0c473b28382cf9a42ec80b1251943190151a829d0320e0c55b42da80f479d56f`.
+The original package is not distributed with the project.
