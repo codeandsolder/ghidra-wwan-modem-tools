@@ -76,8 +76,41 @@ version, SHA-256 and argument-type strings remain empty. Both modes retain the
 evidence kind in the report.
 
 
-Append `--report-only` to avoid adding comments. The report retains multiple fully validated table copies and unresolved references. Use the dictionary shipped with the exact
-firmware image; a shared version number alone does not identify it.
+Default annotation creates the 16-byte `/Qualcomm/WLAN/wlan_diagnostic_descriptor`
+structure at previously undefined descriptor locations, and defines complete UTF-8
+strings at their validated pointers, leaving existing code/data intact. Corroborated
+immediates receive analysis data references on previously unreferenced operands;
+the TSV still identifies them as immediate candidates on reruns. Functions containing diagnostic references receive source-candidate tags;
+the tags identify evidence from source files, not recovered compiler symbols.
+Hexagon predicated assignments are corroborated against packet-ending p-code.
+
+Append `--recover-code` to additionally disassemble previously undefined,
+complete Hexagon packets containing an immediate extender compatible with
+a validated descriptor address. Only decoded scalar operands corroborated by
+p-code are reported as immediate candidates. This is a targeted code-recovery
+heuristic, not a complete control-flow analysis; it does not invent function
+boundaries or replace existing instructions/data.
+
+Append `--report-only` for a non-mutating TSV export (no disassembly, typing,
+comments or tags). The report retains multiple fully validated table copies
+and unresolved references. Use the dictionary shipped with the exact firmware
+image; a shared version number alone does not identify it.
+
+For deeper Hexagon function recovery, run the companion script after
+ordinary analysis and diagnostic packet recovery:
+
+```sh
+analyzeHeadless /path/to/projects wifi -process radio.elf -noanalysis \
+  -postScript RecoverQualcommHexagonFlows.java /path/to/ownership.tsv --apply
+```
+
+It disassembles undefined destinations of known decoded flows and seeds missing
+direct-call entries. A multi-source graph propagation over decoded non-call
+edges extends existing functions only into uniquely attributable instructions;
+shared or unreachable blocks are reported separately. Existing function bodies
+are fixed seeds and are never removed or merged. Omit `--apply` to report
+ownership on the current decoded graph without modifying the program.
+Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 
 ## Utility scripts
 
