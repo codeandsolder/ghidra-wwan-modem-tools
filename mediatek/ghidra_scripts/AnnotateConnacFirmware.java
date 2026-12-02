@@ -35,20 +35,20 @@ public class AnnotateConnacFirmware extends GhidraScript {
         }
         for (var region : image.regions()) {
             monitor.checkCancelled();
-            String description = String.format(Locale.ROOT,
+            StringBuilder description = new StringBuilder(String.format(Locale.ROOT,
                 "Region %d: address=0x%08x size=0x%x flags=0x%x type=0x%x downloadable=%s protection=%s entry=%s",
                 region.index(), region.address(), region.size(), region.flags(), region.type(),
-                region.downloadable(), region.protection(), region.entryPoint());
+                region.downloadable(), region.protection(), region.entryPoint()));
             if (region.bluetooth() != null) {
-                description += String.format(Locale.ROOT, " BT kind=0x%x mode=0x%x CRC=0x%x MT6639-BT=%s",
+                description.append(String.format(Locale.ROOT, " BT kind=0x%x mode=0x%x CRC=0x%x MT6639-BT=%s",
                     region.bluetooth().sectionKind(), region.bluetooth().downloadModeCrcType(),
-                    region.bluetooth().crc(), region.downloadable() && region.bluetooth().selectedForMt6639Bluetooth());
+                    region.bluetooth().crc(), region.downloadable() && region.bluetooth().selectedForMt6639Bluetooth()));
             }
-            annotate(base.add(region.headerOffset()), "connac_header_" + region.index(), description);
+            annotate(base.add(region.headerOffset()), "connac_header_" + region.index(), description.toString());
             if (region.size() != 0) {
-                annotate(base.add(region.fileOffset()), "connac_payload_" + region.index(), description);
+                annotate(base.add(region.fileOffset()), "connac_payload_" + region.index(), description.toString());
             }
-            println(description);
+            println(description.toString());
         }
     }
 
