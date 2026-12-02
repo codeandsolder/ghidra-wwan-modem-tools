@@ -37,7 +37,8 @@ public final class UnisocImageFileSystem implements GFileSystem {
         long id = 1;
         for (UnisocImageLayout.Region region : UnisocImageLayout.parse(provider, monitor)) {
             monitor.checkCancelled();
-            index.storeFile(region.name(), id++, false, region.size(), region);
+            index.storeFile(region.name(), id, false, region.size(), region);
+            id++;
         }
     }
 
