@@ -110,6 +110,24 @@ edges extends existing functions only into uniquely attributable instructions;
 shared or unreachable blocks are reported separately. Existing function bodies
 are fixed seeds and are never removed or merged. Omit `--apply` to report
 ownership on the current decoded graph without modifying the program.
+For computed jumps, run the switch recovery pass before rerunning flow
+ownership:
+
+```sh
+analyzeHeadless /path/to/projects wifi -process radio.elf -noanalysis \
+  -postScript RecoverQualcommHexagonSwitches.java /path/to/switches.tsv --apply \
+  -postScript RecoverQualcommHexagonFlows.java /path/to/ownership.tsv --apply
+```
+
+The switch pass decompiles functions containing unresolved computed jumps,
+uses recovered case labels and destinations, and accepts only complete tables
+with mapped executable packet-start targets. Existing definitions and flow
+references are left intact; new edges use ANALYSIS provenance. Omit
+`--apply` for a non-mutating report. Computed jumps outside known functions
+are counted separately. Reported load-table spans retain base, element width
+and element count from the decompiler. Use `--function <hex-entry>` for focused
+analysis. No guessed table lengths or executable pointer sweeps are used.
+
 Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 
 ## Utility scripts
