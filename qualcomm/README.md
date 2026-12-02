@@ -144,8 +144,12 @@ following a decoded unconditional terminal or jump, without incoming flow;
 these weaker candidates have a separate evidence label. With `--recover-packets`
 and `--apply`, the pass first decodes fully undefined candidate packets whose
 raw normal/duplex frame-allocation encoding agrees with the native decoder.
-Neither mode replaces
-existing function bodies. Omit `--apply` to report without mutation.
+The optional `--code-addresses` also seeds frame packets referenced by
+decoded absolute or PC-relative register materializations, corroborated against
+packet p-code (including predicated writes committed at the packet end).
+Comparison operands and direct branch destinations alone are not materializations.
+The TSV records the evidence location and its kind for each entry.
+No mode replaces existing function bodies. Omit `--apply` to report without mutation.
 
 Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 

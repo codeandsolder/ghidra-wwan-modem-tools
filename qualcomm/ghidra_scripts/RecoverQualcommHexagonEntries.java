@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -18,6 +20,9 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.lang.Register;
+import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.scalar.Scalar;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.SourceType;
 import vnaolte.ghidra.qcom.HexagonFramePackets;
@@ -27,18 +32,21 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
     private static final int WORD = 4;
     private static final int MAX_PACKET_WORDS = 4;
 
-    private record Entry(Address target, Address end, List<Address> pointers, String evidence) {}
+    private record Evidence(Address location, String kind) {}
+    private record Entry(Address target, Address end, List<Evidence> evidence) {}
+    private record Materialization(Address target, boolean relative) {}
 
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         if (currentProgram == null || args.length < 1) {
             throw new IllegalArgumentException(
-                "Usage: RecoverQualcommHexagonEntries.java output.tsv [--apply] [--frame-entries] [--recover-packets]");
+                "Usage: RecoverQualcommHexagonEntries.java output.tsv [--apply] [--frame-entries] [--recover-packets] [--code-addresses]");
         }
         boolean apply = false;
         boolean frames = false;
         boolean recoverPackets = false;
+        boolean codeAddresses = false;
         for (int i = 1; i < args.length; i++) {
             if ("--apply".equals(args[i]) && !apply) {
                 apply = true;
@@ -46,6 +54,8 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
                 frames = true;
             } else if ("--recover-packets".equals(args[i]) && !recoverPackets) {
                 recoverPackets = true;
+            } else if ("--code-addresses".equals(args[i]) && !codeAddresses) {
+                codeAddresses = true;
             } else {
                 throw new IllegalArgumentException("Unexpected option: " + args[i]);
             }
@@ -62,6 +72,9 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
         }
         var incoming = knownIncoming(executable);
         var pointers = collectPointers(executable, recoverPackets);
+        if (codeAddresses) {
+            collectCodePointers(executable, incoming, recoverPackets, pointers);
+        }
         if (recoverPackets) {
             decodeFramePackets(executable, incoming, pointers, frames);
             incoming = knownIncoming(executable);
@@ -86,7 +99,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
             }
             var body = new AddressSet(target, end);
             if (!functions.getFunctionsOverlapping(body).hasNext()) {
-                entries.add(new Entry(target, end, candidate.getValue(), "file-pointer-frame"));
+                entries.add(new Entry(target, end, candidate.getValue()));
             }
         }
         long addressTaken = entries.size();
@@ -101,7 +114,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
     }
 
     private void collectAdjacentFrameEntries(AddressSetView executable, AddressSetView incoming,
-            Map<Address, List<Address>> pointers, List<Entry> entries) throws Exception {
+            Map<Address, List<Evidence>> pointers, List<Entry> entries) throws Exception {
         var listing = currentProgram.getListing();
         var functions = currentProgram.getFunctionManager();
         var instructions = listing.getInstructions(executable, true);
@@ -117,7 +130,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
                 Address end = framePacketEnd(target, executable);
                 if (end != null && !functions.getFunctionsOverlapping(
                         new AddressSet(target, end)).hasNext()) {
-                    entries.add(new Entry(target, end, List.of(), "adjacent-terminal-frame"));
+                    entries.add(new Entry(target, end, List.of(new Evidence(previous.getAddress(), "adjacent-terminal-frame"))));
                 }
             }
             previous = instruction;
@@ -143,8 +156,8 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
         return result;
     }
 
-    private Map<Address, List<Address>> collectPointers(AddressSetView executable, boolean recoverPackets) throws Exception {
-        Map<Address, List<Address>> pointers = new TreeMap<>();
+    private Map<Address, List<Evidence>> collectPointers(AddressSetView executable, boolean recoverPackets) throws Exception {
+        Map<Address, List<Evidence>> pointers = new TreeMap<>();
         var memory = currentProgram.getMemory();
         var listing = currentProgram.getListing();
         byte[] bytes = new byte[64 * 1024];
@@ -180,7 +193,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
                         if (executable.contains(target) && (listing.getInstructionAt(target) != null
                                 || recoverPackets && rawFramePacketEnd(target, executable) != null)) {
                             pointers.computeIfAbsent(target, ignored -> new ArrayList<>())
-                                .add(start.add(offset + i));
+                                .add(new Evidence(start.add(offset + i), "file-pointer-frame"));
                         }
                     }
                     offset += count;
@@ -188,6 +201,142 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
             }
         }
         return pointers;
+    }
+
+    /**
+     * Decoded register materializations complement static data pointers.
+     * Exact scalar operands and the corresponding packet p-code are both
+     * required. Comparisons, extender prefixes and direct branches alone
+     * do not establish address materialization.
+     */
+    private void collectCodePointers(AddressSetView executable, AddressSetView incoming,
+            boolean recoverPackets, Map<Address, List<Evidence>> pointers) throws Exception {
+        var listing = currentProgram.getListing();
+        var functions = currentProgram.getFunctionManager();
+        var instructions = listing.getInstructions(executable, true);
+        long absolute = 0;
+        long relative = 0;
+        while (instructions.hasNext()) {
+            monitor.checkCancelled();
+            Instruction instruction = instructions.next();
+            if ("immext".equalsIgnoreCase(instruction.getMnemonicString())) {
+                continue;
+            }
+            List<Scalar> scalars = new ArrayList<>();
+            boolean pc = false;
+            for (int operand = 0; operand < instruction.getNumOperands(); operand++) {
+                for (Object object : instruction.getOpObjects(operand)) {
+                    if (object instanceof Scalar scalar) {
+                        scalars.add(scalar);
+                    } else if (object instanceof Register register && "PC".equals(register.getName())) {
+                        pc = true;
+                    }
+                }
+            }
+            if (scalars.isEmpty()) {
+                continue;
+            }
+            Address start = pc ? packetStart(instruction.getAddress()) : null;
+            Set<Materialization> candidates = new HashSet<>();
+            for (Scalar scalar : scalars) {
+                if (scalar.bitLength() == 32) {
+                    candidates.add(new Materialization(toAddr(scalar.getUnsignedValue()), false));
+                }
+                if (start != null) {
+                    long target = (start.getOffset() + scalar.getUnsignedValue()) & 0xffffffffL;
+                    candidates.add(new Materialization(toAddr(target), true));
+                }
+            }
+            for (Materialization candidate : candidates) {
+                Address target = candidate.target();
+                if (!executable.contains(target) || incoming.contains(target)
+                        || functions.getFunctionContaining(target) != null
+                        || framePacketEnd(target, executable) == null
+                            && (!recoverPackets || rawFramePacketEnd(target, executable) == null)) {
+                    continue;
+                }
+                if (!corroborates(instruction, candidate, start)) {
+                    Instruction end = decodedPacketEnd(instruction);
+                    if (end == null || end.equals(instruction) || !corroborates(end, candidate, start)) {
+                        continue;
+                    }
+                }
+                pointers.computeIfAbsent(target, ignored -> new ArrayList<>())
+                    .add(new Evidence(instruction.getAddress(), candidate.relative()
+                        ? "code-pc-relative-frame" : "code-absolute-frame"));
+                if (candidate.relative()) {
+                    relative++;
+                } else {
+                    absolute++;
+                }
+            }
+        }
+        println("HEXAGON_CODE_ADDRESS_ABSOLUTE=" + absolute + " PC_RELATIVE=" + relative);
+    }
+
+    private Address packetStart(Address address) throws Exception {
+        MemoryBlock block = currentProgram.getMemory().getBlock(address);
+        Address cursor = address;
+        for (int i = 0; i < MAX_PACKET_WORDS; i++) {
+            if (cursor.equals(block.getStart())) {
+                return cursor;
+            }
+            if (cursor.subtract(block.getStart()) < WORD) {
+                return null;
+            }
+            Address previous = cursor.subtract(WORD);
+            if (HexagonFramePackets.terminates(currentProgram.getMemory().getInt(previous))) {
+                return cursor;
+            }
+            cursor = previous;
+        }
+        return null;
+    }
+
+    private Instruction decodedPacketEnd(Instruction instruction) throws Exception {
+        Instruction cursor = instruction;
+        for (int i = 0; i < MAX_PACKET_WORDS; i++) {
+            if (cursor == null || cursor.getLength() != WORD) {
+                return null;
+            }
+            if (HexagonFramePackets.terminates(currentProgram.getMemory().getInt(cursor.getAddress()))) {
+                return cursor;
+            }
+            Address next = cursor.getMaxAddress().next();
+            if (next == null) {
+                return null;
+            }
+            cursor = currentProgram.getListing().getInstructionAt(next);
+        }
+        return null;
+    }
+
+    private static boolean corroborates(Instruction instruction, Materialization candidate,
+            Address packetStart) {
+        long target = candidate.target().getOffset();
+        for (PcodeOp op : instruction.getPcode()) {
+            if (op.getOutput() == null || !op.getOutput().isRegister() && !op.getOutput().isUnique()) {
+                continue;
+            }
+            if (candidate.relative()) {
+                if (op.getOpcode() == PcodeOp.INT_ADD && op.getNumInputs() == 2
+                        && op.getInput(0).isConstant() && op.getInput(1).isConstant()
+                        && op.getInput(0).getSize() == WORD && op.getInput(1).getSize() == WORD
+                        && op.getInput(0).getOffset() == packetStart.getOffset()
+                        && ((op.getInput(0).getOffset() + op.getInput(1).getOffset())
+                            & 0xffffffffL) == target) {
+                    return true;
+                }
+            } else if (op.getOpcode() == PcodeOp.COPY || op.getOpcode() == PcodeOp.PIECE) {
+                for (var input : op.getInputs()) {
+                    if (input.isConstant() && input.getSize() == WORD
+                            && input.getOffset() == target) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private Address framePacketEnd(Address start, AddressSetView executable) throws Exception {
@@ -248,7 +397,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
     }
 
     private void decodeFramePackets(AddressSetView executable, AddressSetView incoming,
-            Map<Address, List<Address>> pointers, boolean frames) throws Exception {
+            Map<Address, List<Evidence>> pointers, boolean frames) throws Exception {
         var listing = currentProgram.getListing();
         var undefined = listing.getUndefinedRanges(executable, false, monitor);
         AddressSet starts = new AddressSet();
@@ -305,7 +454,7 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
         var functions = currentProgram.getFunctionManager();
         long created = 0;
         try (var output = new PrintWriter(Files.newBufferedWriter(path, StandardCharsets.UTF_8))) {
-            output.println("entry\tpacket_end\tpointer_location\tstatus\tevidence");
+            output.println("entry\tpacket_end\tevidence_location\tstatus\tevidence");
             for (Entry entry : entries) {
                 monitor.checkCancelled();
                 String status = "candidate";
@@ -324,14 +473,9 @@ public class RecoverQualcommHexagonEntries extends GhidraScript {
                         }
                     }
                 }
-                if (entry.pointers().isEmpty()) {
-                    output.printf("%s\t%s\t\t%s\t%s%n", entry.target(), entry.end(),
-                        status, entry.evidence());
-                } else {
-                    for (Address pointer : entry.pointers()) {
-                        output.printf("%s\t%s\t%s\t%s\t%s%n", entry.target(), entry.end(),
-                            pointer, status, entry.evidence());
-                    }
+                for (Evidence evidence : entry.evidence()) {
+                    output.printf("%s\t%s\t%s\t%s\t%s%n", entry.target(), entry.end(),
+                        evidence.location(), status, evidence.kind());
                 }
             }
             if (output.checkError()) {
