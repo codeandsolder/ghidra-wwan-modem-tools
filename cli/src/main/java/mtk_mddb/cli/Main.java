@@ -11,6 +11,7 @@ import java.util.Locale;
 
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
+import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.MddbSearchResult;
@@ -21,6 +22,7 @@ public final class Main {
     private static final String USAGE = """
         Usage:
           mtk-mddb extract <input.EDB> -o <new-output-directory> [--keep-datai]
+          mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
           mtk-mddb query <input.EDB|extracted-db> <text> [--cf <name>]... [--limit N] [--context N]
         """;
 
@@ -42,6 +44,7 @@ public final class Main {
             return switch (args[0]) {
                 case "extract" -> extract(args, out);
                 case "query" -> query(args, out);
+                case "connac" -> connac(args, out);
                 default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
             };
         } catch (IllegalArgumentException e) {
@@ -52,6 +55,17 @@ public final class Main {
             err.println(e.getMessage());
             return 1;
         }
+    }
+
+    private static int connac(String[] args, PrintStream out) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("Expected format and firmware path");
+        }
+        var format = ConnacFirmware.Format.valueOf(args[1].replace('-', '_').toUpperCase(Locale.ROOT));
+        var image = ConnacFirmware.parse(Files.readAllBytes(Path.of(args[2])), format);
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(image));
+        return 0;
     }
 
     private static int extract(String[] args, PrintStream out) throws IOException {
