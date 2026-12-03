@@ -41,18 +41,20 @@ public final class Rtw89NctlMetadata {
         var b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         int end = start + size;
         var result = new ArrayList<Program>();
-        for (int p = start; p <= end - (CONTROL_RECORDS * 2 + 1) * RECORD_BYTES; p += RECORD_BYTES) {
+        int p = start;
+        while (p <= end - (CONTROL_RECORDS * 2 + 1) * RECORD_BYTES) {
             int control = b.getInt(p) - 0x88;
-            if (!isStart(b, p, control)) {
-                continue;
+            if (isStart(b, p, control)) {
+                int first = p + CONTROL_RECORDS * RECORD_BYTES;
+                int stop = contiguousEnd(b, first, end);
+                if (isEnd(b, stop, end, control)) {
+                    result.add(new Program(first, Integer.toUnsignedLong(b.getInt(first)),
+                        (stop - first) / RECORD_BYTES, trailingFill(b, first, stop)));
+                    p = stop + CONTROL_RECORDS * RECORD_BYTES;
+                    continue;
+                }
             }
-            int first = p + CONTROL_RECORDS * RECORD_BYTES;
-            int stop = contiguousEnd(b, first, end);
-            if (isEnd(b, stop, end, control)) {
-                result.add(new Program(first, Integer.toUnsignedLong(b.getInt(first)),
-                    (stop - first) / RECORD_BYTES, trailingFill(b, first, stop)));
-                p = stop + (CONTROL_RECORDS - 1) * RECORD_BYTES;
-            }
+            p += RECORD_BYTES;
         }
         return List.copyOf(result);
     }
