@@ -1,0 +1,29 @@
+--- riscv.table.sinc
++++ riscv.table.sinc
+@@ -750,10 +750,10 @@
+ crs1: zero is cr0711 & zero & cop0711=0 { export 0:$(XLEN); }
+ 
+ crdNoSp: cd0711NoSp is cd0711NoSp { export cd0711NoSp; }
+-crdNoSp: zero is zero & cop0711=0 { export 0:$(XLEN); }
++crdNoSp: zero is zero & cop0711=0 { local tmp:$(XLEN) = 0; export tmp; }
+ 
+ crd: cd0711 is cd0711 { export cd0711; }
+-crd: zero is zero & cop0711=0 { export 0:$(XLEN); }
++crd: zero is zero & cop0711=0 { local tmp:$(XLEN) = 0; export tmp; }
+ 
+ crs2: cr0206 is cr0206 { export cr0206; }
+ crs2: zero is cr0206 & zero & cop0206=0 { export 0:$(XLEN); }
+--- riscv.rvc.sinc
++++ riscv.rvc.sinc
+@@ -226,9 +226,9 @@
+ }
+ 
+ # c.lui d,Cu 00006001 0000e003 SIMPLE (0, 0) 
+-:c.lui cd0711NoSp,cbigimm is cd0711NoSp & cbigimm & cop0001=0x1 & cop1315=0x3
++:c.lui crdNoSp,cbigimm is crdNoSp & cbigimm & cop0001=0x1 & cop1315=0x3
+ {
+-	cd0711NoSp = cbigimm;
++	crdNoSp = cbigimm;
+ }
+ 
+ # c.lw Ct,Ck(Cs) 00004000 0000e003 DWORD|DREF (0, 4) 
