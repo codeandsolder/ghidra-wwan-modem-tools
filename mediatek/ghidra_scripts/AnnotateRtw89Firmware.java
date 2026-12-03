@@ -9,6 +9,7 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.mem.MemoryBlock;
 import mtk_mddb.core.Rtw89Firmware;
+import mtk_mddb.core.Rtw89PhyMetadata;
 
 public class AnnotateRtw89Firmware extends GhidraScript {
     @Override
@@ -36,7 +37,7 @@ public class AnnotateRtw89Firmware extends GhidraScript {
                 annotate(base.add(16L + 16L * board.index()), "rtw_board_" + board.index(),
                     "Board " + board.index() + "; size=" + board.size());
                 for (var element : board.elements()) {
-                    annotateElement(base, element);
+                    annotateElement(bytes, base, element);
                 }
             }
             println("Imported " + boards.size() + " board-element sets");
@@ -87,7 +88,7 @@ public class AnnotateRtw89Firmware extends GhidraScript {
             }
         }
         for (var element : image.elements()) {
-            annotateElement(base, element);
+            annotateElement(bytes, base, element);
         }
         println("Imported " + image.suits().size() + " suits and " + image.elements().size() + " elements");
         if (selected >= 0 && args.length > 1 && "analyze".equals(args[1])) {
@@ -97,12 +98,31 @@ public class AnnotateRtw89Firmware extends GhidraScript {
         }
     }
 
-    private void annotateElement(Address base, Rtw89Firmware.Element element) throws Exception {
+    private void annotateElement(byte[] bytes, Address base, Rtw89Firmware.Element element) throws Exception {
         monitor.checkCancelled();
         String name = "rtw_element_" + element.name() + "_" + element.offset();
         annotate(base.add(element.offset()), name, String.format(Locale.ROOT,
             "%s (ID %d); payload bytes=%d; version=%s; AID=0x%04x; selector=%d",
             element.name(), element.id(), element.size(), element.version(), element.aid(), element.selector()));
+        if (element.id() >= 2 && element.id() <= 8) {
+            var summary = Rtw89PhyMetadata.summarizeTable(bytes, element);
+            annotate(base.add(element.payloadOffset()), name + "_table",
+                "PHY table: " + summary.recordCount() + " records, " + summary.profiles().size() + " profiles");
+            for (var profile : summary.profiles()) {
+                if (profile.offset() >= 0) {
+                    annotate(base.add(profile.offset()), name + "_profile_" + profile.offset(),
+                        String.format(Locale.ROOT, "RFE=0x%02x package=0x%02x revision=0x%02x; %d selected records; %d distinct addresses",
+                            profile.rfe(), profile.packageId(), profile.revision(), profile.selectedRecords(),
+                            profile.distinctAddresses()));
+                }
+            }
+        } else if (element.id() == 19) {
+            var dictionary = Rtw89PhyMetadata.calibrationDictionary(bytes, element);
+            for (var message : dictionary.messages()) {
+                annotate(base.add(element.payloadOffset() + 2L * message.index()), name + "_fmt_" + message.index(),
+                    "RF calibration function " + dictionary.function() + " index " + message.index() + ": " + message.format());
+            }
+        }
         if (element.embeddedSuit().isPresent()) {
             var suit = element.embeddedSuit().orElseThrow();
             annotate(base.add(suit.offset()), name + "_download", "Embedded BBMCU firmware cut " + suit.cut()

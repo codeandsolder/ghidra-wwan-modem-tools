@@ -264,3 +264,9 @@ binary with analysis disabled. Run `MapRtw89Bbmcu.java` before analysis.
 The BwfR header describes CPU-local text and packed initialized data, distinct
 from the outer download address. The importer maps those regions separately;
 it does not infer a BSS extent, peripheral map, or ROM contents.
+
+Realtek PHY element annotations include declared RFE/package/revision profiles,
+selected record counts and distinct address counts, plus sparse RF calibration
+format dictionaries. These are offline analysis summaries, with no register
+programming or hardware access. A sequence digest preserves record order and
+repeated addresses for comparisons between firmware revisions.
