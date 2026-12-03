@@ -32,7 +32,7 @@ for width in 32 64; do
     support/analyzeHeadless "$SCRATCH" "ZbsTest$width" \
         -import "$SCRATCH/zeros.bin" -loader BinaryLoader \
         -processor "RISCV:LE:$width:default" -noanalysis \
-        -scriptPath "$PATCH_DIR" -postScript TestRiscvZbs.java
+        -scriptPath "$PATCH_DIR" -postScript VerifyRiscvZbs.java
 done
 ```
 

@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 import ghidra.app.emulator.EmulatorHelper;
 import ghidra.app.script.GhidraScript;
 
-public class TestRiscvZbs extends GhidraScript {
+public class VerifyRiscvZbs extends GhidraScript {
     private static final String[] NAMES = {"bclr", "bext", "binv", "bset"};
     private static final int[] FUNCT7 = {0x24, 0x24, 0x34, 0x14};
 
@@ -31,7 +31,8 @@ public class TestRiscvZbs extends GhidraScript {
                         int field = immediate ? (FUNCT7[op] << 5) | index : (FUNCT7[op] << 5) | 12;
                         int word = (field << 20) | (11 << 15) | ((op == 1 ? 5 : 1) << 12)
                             | (dest << 7) | (immediate ? 0x13 : 0x33);
-                        var addr = start.add(4L * count++);
+                        var addr = start.add(4L * count);
+                        count++;
                         currentProgram.getMemory().setBytes(addr,
                             ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(word).array());
                         disassemble(addr);
