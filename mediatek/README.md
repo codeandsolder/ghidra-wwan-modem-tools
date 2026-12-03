@@ -257,3 +257,10 @@ A second argument, `analyze`, starts Ghidra analysis after mapping.
 Standalone firmware does not encode the outer MFW cut or image category.
 Checksums, security sections and trailers are retained in the raw image,
 not mapped into runtime memory. Security records can share download addresses. This parser does not verify signatures.
+
+For the RTL8922A BBMCU0 type-10 payload, extract the 32768-byte BwfR image
+from its enclosing download suit and import it as a raw RV32 little-endian
+binary with analysis disabled. Run `MapRtw89Bbmcu.java` before analysis.
+The BwfR header describes CPU-local text and packed initialized data, distinct
+from the outer download address. The importer maps those regions separately;
+it does not infer a BSS extent, peripheral map, or ROM contents.
