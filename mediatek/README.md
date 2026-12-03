@@ -270,3 +270,8 @@ selected record counts and distinct address counts, plus sparse RF calibration
 format dictionaries. These are offline analysis summaries, with no register
 programming or hardware access. A sequence digest preserves record order and
 repeated addresses for comparisons between firmware revisions.
+
+NCTL calibration program windows are recognized using matched transfer
+delimiters, not by guessing an ISA or assuming all contiguous register tables
+are code. The annotations distinguish uploaded words from trailing repeated
+0x3000 halfwords. Host upload addresses are not asserted to be CPU addresses.
