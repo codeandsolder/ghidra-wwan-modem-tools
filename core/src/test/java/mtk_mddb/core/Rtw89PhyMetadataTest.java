@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class Rtw89PhyMetadataTest {
     private static Rtw89Firmware.Element element(int type, byte[] bytes) {
-        return new Rtw89Firmware.Element(0, type, bytes.length - 32, "0.0.0.0", 0, 0,
+        return new Rtw89Firmware.Element(0, type, bytes.length - 32, "fixture", 0, 0,
             Optional.empty());
     }
 
