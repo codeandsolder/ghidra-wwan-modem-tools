@@ -10,6 +10,7 @@ import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.mem.MemoryBlock;
 import mtk_mddb.core.Rtw89Firmware;
 import mtk_mddb.core.Rtw89PhyMetadata;
+import mtk_mddb.core.Rtw89NctlMetadata;
 
 public class AnnotateRtw89Firmware extends GhidraScript {
     @Override
@@ -121,6 +122,14 @@ public class AnnotateRtw89Firmware extends GhidraScript {
             for (var message : dictionary.messages()) {
                 annotate(base.add(element.payloadOffset() + 2L * message.index()), name + "_fmt_" + message.index(),
                     "RF calibration function " + dictionary.function() + " index " + message.index() + ": " + message.format());
+            }
+        }
+        if (element.id() == 8) {
+            for (var program : Rtw89NctlMetadata.inspect(bytes, element)) {
+                annotate(base.add(program.offset()), name + "_nctl_" + program.offset(),
+                    String.format(Locale.ROOT,
+                        "NCTL upload window 0x%x: %d words; %d trailing 0x3000 halfwords; ISA unverified",
+                        program.address(), program.words(), program.trailingFillHalfwords()));
             }
         }
         if (element.embeddedSuit().isPresent()) {
