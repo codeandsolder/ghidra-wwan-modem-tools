@@ -239,3 +239,21 @@ Bluetooth descriptors additionally retain the section kind, download-mode/CRC
 flags and section CRC. MT6639's upstream Bluetooth driver selects only sections
 with nonzero download length and low download-mode byte equal to one; other
 sections remain visible for offline inspection, not identified as BT code.
+
+### Realtek WLAN firmware containers
+
+Import an rtw89 MFW container or standalone vendor download image as a raw binary
+with auto-analysis disabled. Run `AnnotateRtw89Firmware.java` to annotate the
+container, section descriptors, diagnostic dictionaries and named auxiliary elements.
+Element annotations include analog-die ID (AID), element-specific selector and
+embedded BBMCU download sections. Separate board-element packages (signature
+0xfe) are supported in annotation-only mode. Embedded BBMCU payloads are not
+assumed to use the host WLAN CPU's instruction set.
+An optional zero-based suit index maps its payloads at the firmware CPU addresses;
+select the confirmed CPU language first (RV32 little endian for RTL8852C and
+RTL8922A/D/DS; MIPS32 little endian for RTL8851B/RTL8852B/BT; MIPS16e
+little endian for RTL8852A). Do not apply a WLAN CPU language to BBMCU data.
+A second argument, `analyze`, starts Ghidra analysis after mapping.
+Standalone firmware does not encode the outer MFW cut or image category.
+Checksums, security sections and trailers are retained in the raw image,
+not mapped into runtime memory. Security records can share download addresses. This parser does not verify signatures.
