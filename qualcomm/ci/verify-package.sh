@@ -12,7 +12,8 @@ for required in \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
   VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java \
-  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonSwitches.java; do
+  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonSwitches.java \
+  VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonEntries.java; do
   grep -Fxq "$required" <<<"$members" || {
     echo "missing package member: $required" >&2
     exit 1
@@ -35,7 +36,10 @@ for required in \
   vnaolte/ghidra/qcom/WlanDebugDictionary.class \
   vnaolte/ghidra/qcom/WlanDescriptorTable.class \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
-  vnaolte/ghidra/qcom/FunctionOwnership.class; do
+  vnaolte/ghidra/unisoc/UnisocImageLayout.class \
+  vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
+  vnaolte/ghidra/qcom/FunctionOwnership.class \
+  vnaolte/ghidra/qcom/HexagonFramePackets.class; do
   grep -Fxq "$required" <<<"$jar_members" || {
     echo "missing jar member: $required" >&2
     exit 1
