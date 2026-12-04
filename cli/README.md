@@ -33,3 +33,8 @@ containers with `mtk-mddb connac ram firmware.bin`, `mtk-mddb connac wifi-patch
 firmware.bin`, or `mtk-mddb connac bt-patch firmware.bin`. JSON reports the
 original file offsets, load addresses, raw flags and section sizes. These
 formats are independent of MDDB. Encrypted payloads are not decoded.
+
+- `tv-pkg <firmware.pkg>`: index a structurally valid new MediaTek television PKG.
+- `tv-extract <firmware.pkg> <entry-index> <new-output-file>`: extract a
+  clear payload, including the supported segmented LZ4/zero layout; encrypted
+  and unsupported compression records are not decoded.

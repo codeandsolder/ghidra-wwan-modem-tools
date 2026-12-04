@@ -2,9 +2,11 @@ package mtk_mddb.cli;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +17,7 @@ import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.MddbSearchResult;
+import mtk_mddb.core.MtkTvPackage;
 import org.rocksdb.RocksDBException;
 
 /** Standalone entry point for the same decoder and database used by Ghidra. */
@@ -22,6 +25,8 @@ public final class Main {
     private static final String USAGE = """
         Usage:
           mtk-mddb extract <input.EDB> -o <new-output-directory> [--keep-datai]
+          mtk-mddb tv-pkg <firmware.pkg>
+          mtk-mddb tv-extract <firmware.pkg> <entry-index> <new-output-file>
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
           mtk-mddb query <input.EDB|extracted-db> <text> [--cf <name>]... [--limit N] [--context N]
         """;
@@ -45,6 +50,8 @@ public final class Main {
                 case "extract" -> extract(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "tv-pkg" -> tvPkg(args, out);
+                case "tv-extract" -> tvExtract(args, out);
                 default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
             };
         } catch (IllegalArgumentException e) {
@@ -55,6 +62,73 @@ public final class Main {
             err.println(e.getMessage());
             return 1;
         }
+    }
+
+    private static MtkTvPackage.Reader tvReader(RandomAccessFile file) {
+        return (offset, length) -> {
+            byte[] data = new byte[length];
+            file.seek(offset);
+            file.readFully(data);
+            return data;
+        };
+    }
+
+    private static int tvPkg(String[] args, PrintStream out) throws IOException {
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected firmware path");
+        }
+        try (RandomAccessFile file = new RandomAccessFile(args[1], "r")) {
+            var entries = MtkTvPackage.parse(tvReader(file), file.length());
+            out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+                .setPrettyPrinting().create().toJson(entries));
+        }
+        return 0;
+    }
+
+    private static int tvExtract(String[] args, PrintStream out) throws IOException {
+        if (args.length != 4) {
+            throw new IllegalArgumentException("Expected firmware path, entry index and output path");
+        }
+        int index = Integer.parseInt(args[2]);
+        Path target = Path.of(args[3]);
+        try (RandomAccessFile file = new RandomAccessFile(args[1], "r")) {
+            var reader = tvReader(file);
+            var entries = MtkTvPackage.parse(reader, file.length());
+            if (index < 0 || index >= entries.size()) {
+                throw new IllegalArgumentException("Entry index out of range");
+            }
+            var entry = entries.get(index);
+            var payload = MtkTvPackage.plainPayload(reader, entry);
+            var layout = entry.compressed() ? MtkTvPackage.segments(reader, payload) : null;
+            if (layout != null && !layout.supported()) {
+                throw new IOException("Unsupported compression segment; preserve the raw record instead");
+            }
+            boolean created = false;
+            boolean complete = false;
+            try {
+                try (var stream = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.WRITE)) {
+                    created = true;
+                    if (layout == null) {
+                        long pos = 0;
+                        while (pos < payload.size()) {
+                            int count = (int) Math.min(1 << 20, payload.size() - pos);
+                            stream.write(reader.read(payload.offset() + pos, count));
+                            pos += count;
+                        }
+                    } else {
+                        MtkTvPackage.writeDecoded(reader, layout, stream);
+                    }
+                }
+                complete = true;
+            } finally {
+                if (created && !complete) {
+                    Files.deleteIfExists(target);
+                }
+            }
+            out.printf(Locale.ROOT, "%s: %d bytes -> %s%n", entry.name(), Files.size(target), target);
+        }
+        return 0;
     }
 
     private static int connac(String[] args, PrintStream out) throws IOException {
