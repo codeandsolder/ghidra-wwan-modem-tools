@@ -25,6 +25,6 @@ dependencies {
     for (platform in ['linux64', 'win64', 'osx']) {
         allNativeRuntimes "org.rocksdb:rocksdbjni:${rocksdb.version}:${platform}"
     }
-    implementation 'org.tukaani:xz:1.10'
+    implementation 'org.tukaani:xz:1.12'
 }
 tasks.named('jar') { archiveBaseName = 'mtk-mddb-core' }
