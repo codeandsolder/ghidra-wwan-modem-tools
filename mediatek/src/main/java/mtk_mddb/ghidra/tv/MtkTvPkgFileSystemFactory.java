@@ -16,7 +16,9 @@ public final class MtkTvPkgFileSystemFactory
     @Override public boolean probe(ByteProvider provider, FileSystemService service, TaskMonitor monitor)
             throws IOException {
         return MtkTvPackage.matches((offset, length) -> {
-            if (monitor.isCancelled()) throw new IOException("Cancelled TV PKG probe");
+            if (monitor.isCancelled()) {
+                throw new IOException("Cancelled TV PKG probe");
+            }
             return provider.readBytes(offset, length);
         }, provider.length());
     }

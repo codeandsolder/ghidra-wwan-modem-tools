@@ -74,7 +74,9 @@ public final class Main {
     }
 
     private static int tvPkg(String[] args, PrintStream out) throws IOException {
-        if (args.length != 2) throw new IllegalArgumentException("Expected firmware path");
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected firmware path");
+        }
         try (RandomAccessFile file = new RandomAccessFile(args[1], "r")) {
             var entries = MtkTvPackage.parse(tvReader(file), file.length());
             out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
@@ -102,12 +104,14 @@ public final class Main {
                 throw new IOException("Unsupported compression segment; preserve the raw record instead");
             }
             boolean created = false;
+            boolean complete = false;
             try {
                 try (var stream = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
                         StandardOpenOption.WRITE)) {
                     created = true;
                     if (layout == null) {
-                        for (long pos = 0; pos < payload.size();) {
+                        long pos = 0;
+                        while (pos < payload.size()) {
                             int count = (int) Math.min(1 << 20, payload.size() - pos);
                             stream.write(reader.read(payload.offset() + pos, count));
                             pos += count;
@@ -116,9 +120,11 @@ public final class Main {
                         MtkTvPackage.writeDecoded(reader, layout, stream);
                     }
                 }
-            } catch (IOException | RuntimeException e) {
-                if (created) Files.deleteIfExists(target);
-                throw e;
+                complete = true;
+            } finally {
+                if (created && !complete) {
+                    Files.deleteIfExists(target);
+                }
             }
             out.printf(Locale.ROOT, "%s: %d bytes -> %s%n", entry.name(), Files.size(target), target);
         }

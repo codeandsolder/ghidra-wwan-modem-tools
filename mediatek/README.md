@@ -262,3 +262,38 @@ Format evidence: public Kogan service image (KALED32RH9210STA / KALED40RF9220STA
 KALED40RF9210STA), SHA-256
 `0c473b28382cf9a42ec80b1251943190151a829d0320e0c55b42da80f479d56f`.
 The original package is not distributed with the project.
+### Realtek WLAN firmware containers
+
+Import an rtw89 MFW container or standalone vendor download image as a raw binary
+with auto-analysis disabled. Run `AnnotateRtw89Firmware.java` to annotate the
+container, section descriptors, diagnostic dictionaries and named auxiliary elements.
+Element annotations include analog-die ID (AID), element-specific selector and
+embedded BBMCU download sections. Separate board-element packages (signature
+0xfe) are supported in annotation-only mode. Embedded BBMCU payloads are not
+assumed to use the host WLAN CPU's instruction set.
+An optional zero-based suit index maps its payloads at the firmware CPU addresses;
+select the confirmed CPU language first (RV32 little endian for RTL8852C and
+RTL8922A/D/DS; MIPS32 little endian for RTL8851B/RTL8852B/BT; MIPS16e
+little endian for RTL8852A). Do not apply a WLAN CPU language to BBMCU data.
+A second argument, `analyze`, starts Ghidra analysis after mapping.
+Standalone firmware does not encode the outer MFW cut or image category.
+Checksums, security sections and trailers are retained in the raw image,
+not mapped into runtime memory. Security records can share download addresses. This parser does not verify signatures.
+
+For the RTL8922A BBMCU0 type-10 payload, extract the 32768-byte BwfR image
+from its enclosing download suit and import it as a raw RV32 little-endian
+binary with analysis disabled. Run `MapRtw89Bbmcu.java` before analysis.
+The BwfR header describes CPU-local text and packed initialized data, distinct
+from the outer download address. The importer maps those regions separately;
+it does not infer a BSS extent, peripheral map, or ROM contents.
+
+Realtek PHY element annotations include declared RFE/package/revision profiles,
+selected record counts and distinct address counts, plus sparse RF calibration
+format dictionaries. These are offline analysis summaries, with no register
+programming or hardware access. A sequence digest preserves record order and
+repeated addresses for comparisons between firmware revisions.
+
+NCTL calibration program windows are recognized using matched transfer
+delimiters, not by guessing an ISA or assuming all contiguous register tables
+are code. The annotations distinguish uploaded words from trailing repeated
+0x3000 halfwords. Host upload addresses are not asserted to be CPU addresses.

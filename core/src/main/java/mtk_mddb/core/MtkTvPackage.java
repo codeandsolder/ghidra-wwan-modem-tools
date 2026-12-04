@@ -94,9 +94,13 @@ public final class MtkTvPackage {
         if (remaining >= 4) {
             byte[] magic = readExact(reader, start, 4);
             if (magic[0] == 'i' && magic[1] == 'M' && magic[2] == 't' && magic[3] == 'K') {
-                if (remaining < 8) throw new IOException("Truncated iMtK metadata");
+                if (remaining < 8) {
+                    throw new IOException("Truncated iMtK metadata");
+                }
                 meta = 8 + u32(readExact(reader, start + 4, 4), 0);
-                if (meta > remaining) throw new IOException("iMtK metadata exceeds record");
+                if (meta > remaining) {
+                    throw new IOException("iMtK metadata exceeds record");
+                }
             }
         }
         return new Payload(start + meta, remaining - meta, meta);
@@ -104,12 +108,16 @@ public final class MtkTvPackage {
 
     /** Index the segmented variant observed in the Changhong Android 9 image. */
     public static Segments segments(Reader reader, Payload payload) throws IOException {
-        if (payload.size() < INITIAL_PLAIN_SIZE) throw new IOException("Short segmented payload");
+        if (payload.size() < INITIAL_PLAIN_SIZE) {
+            throw new IOException("Short segmented payload");
+        }
         List<Segment> blocks = new ArrayList<>();
         long pos = INITIAL_PLAIN_SIZE;
         long total = INITIAL_PLAIN_SIZE;
         while (pos < payload.size()) {
-            if (payload.size() - pos < 32) throw new IOException("Truncated segment headers");
+            if (payload.size() - pos < 32) {
+                throw new IOException("Truncated segment headers");
+            }
             byte[] h = readExact(reader, payload.offset() + pos, 32);
             long logicalSize = u32(h, 0);
             long outerSize = u32(h, 4);
@@ -122,7 +130,9 @@ public final class MtkTvPackage {
                 throw new IOException("Invalid segmented payload extent");
             }
             long next = (dataPos + compressedSize + 15) & ~15L;
-            if (next > payload.size()) throw new IOException("Truncated segment alignment");
+            if (next > payload.size()) {
+                throw new IOException("Truncated segment alignment");
+            }
             Encoding kind = Encoding.UNKNOWN;
             if (logicalSize == outputSize && outerSize == compressedSize + 16) {
                 if (compressedSize == 0) {
@@ -153,7 +163,9 @@ public final class MtkTvPackage {
     /** Write an indexed LZ4/zero image without loading the complete partition into memory. */
     public static void writeDecoded(Reader reader, Segments segments, OutputStream output)
             throws IOException {
-        if (!segments.supported()) throw new IOException("Unsupported compression segment");
+        if (!segments.supported()) {
+            throw new IOException("Unsupported compression segment");
+        }
         output.write(readExact(reader, segments.payload().offset(), INITIAL_PLAIN_SIZE));
         byte[] zeros = new byte[65536];
         for (Segment s : segments.blocks()) {
@@ -180,14 +192,20 @@ public final class MtkTvPackage {
         int src = 0;
         int dst = 0;
         while (src < input.length) {
-            int token = input[src++] & 0xff;
+            int token = input[src] & 0xff;
+            src++;
             int literals = token >>> 4;
             if (literals == 15) {
                 int extra;
                 do {
-                    if (src == input.length) throw new IOException("Truncated LZ4 literal length");
-                    extra = input[src++] & 0xff;
-                    if (extra > output.length - literals) throw new IOException("LZ4 literal overflow");
+                    if (src == input.length) {
+                        throw new IOException("Truncated LZ4 literal length");
+                    }
+                    extra = input[src] & 0xff;
+                    src++;
+                    if (extra > output.length - literals) {
+                        throw new IOException("LZ4 literal overflow");
+                    }
                     literals += extra;
                 } while (extra == 255);
             }
@@ -198,25 +216,40 @@ public final class MtkTvPackage {
             src += literals;
             dst += literals;
             if (src == input.length) break;
-            if (input.length - src < 2) throw new IOException("Truncated LZ4 match offset");
+            if (input.length - src < 2) {
+                throw new IOException("Truncated LZ4 match offset");
+            }
             int distance = (input[src] & 0xff) | ((input[src + 1] & 0xff) << 8);
             src += 2;
-            if (distance == 0 || distance > dst) throw new IOException("Invalid LZ4 match offset");
+            if (distance == 0 || distance > dst) {
+                throw new IOException("Invalid LZ4 match offset");
+            }
             int match = (token & 15) + 4;
             if ((token & 15) == 15) {
                 int extra;
                 do {
-                    if (src == input.length) throw new IOException("Truncated LZ4 match length");
-                    extra = input[src++] & 0xff;
-                    if (extra > output.length - match) throw new IOException("LZ4 match overflow");
+                    if (src == input.length) {
+                        throw new IOException("Truncated LZ4 match length");
+                    }
+                    extra = input[src] & 0xff;
+                    src++;
+                    if (extra > output.length - match) {
+                        throw new IOException("LZ4 match overflow");
+                    }
                     match += extra;
                 } while (extra == 255);
             }
-            if (match > output.length - dst) throw new IOException("LZ4 match exceeds output");
-            for (int i = 0; i < match; i++) output[dst + i] = output[dst + i - distance];
+            if (match > output.length - dst) {
+                throw new IOException("LZ4 match exceeds output");
+            }
+            for (int i = 0; i < match; i++) {
+                output[dst + i] = output[dst + i - distance];
+            }
             dst += match;
         }
-        if (dst != output.length) throw new IOException("Short LZ4 output");
+        if (dst != output.length) {
+            throw new IOException("Short LZ4 output");
+        }
         return output;
     }
 
@@ -230,16 +263,22 @@ public final class MtkTvPackage {
             }
             n++;
         }
-        if (n == 0) throw new IOException("Empty TV PKG record identifier");
+        if (n == 0) {
+            throw new IOException("Empty TV PKG record identifier");
+        }
         for (int i = n; i < 4; i++) {
-            if (descriptor[i] != 0) throw new IOException("Invalid TV PKG identifier padding");
+            if (descriptor[i] != 0) {
+                throw new IOException("Invalid TV PKG identifier padding");
+            }
         }
         return new String(descriptor, 0, n, StandardCharsets.US_ASCII);
     }
 
     private static byte[] readExact(Reader reader, long offset, int length) throws IOException {
         byte[] result = reader.read(offset, length);
-        if (result.length != length) throw new IOException("Short TV PKG read");
+        if (result.length != length) {
+            throw new IOException("Short TV PKG read");
+        }
         return result;
     }
 

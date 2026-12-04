@@ -45,7 +45,9 @@ public final class MtkTvPkgFileSystem implements GFileSystem {
 
     private MtkTvPackage.Reader reader(TaskMonitor monitor) {
         return (offset, length) -> {
-            if (monitor.isCancelled()) throw new InterruptedIOException("Cancelled TV PKG read");
+            if (monitor.isCancelled()) {
+                throw new InterruptedIOException("Cancelled TV PKG read");
+            }
             return provider.readBytes(offset, length);
         };
     }
@@ -87,7 +89,9 @@ public final class MtkTvPkgFileSystem implements GFileSystem {
     @Override public ByteProvider getByteProvider(GFile file, TaskMonitor monitor)
             throws IOException, CancelledException {
         Node node = index.getMetadata(file);
-        if (node == null) return null;
+        if (node == null) {
+            return null;
+        }
         if (node.decoded() == null) {
             return new ByteProviderWrapper(provider, node.offset(), node.size(), file.getFSRL());
         }
@@ -98,7 +102,9 @@ public final class MtkTvPkgFileSystem implements GFileSystem {
 
     @Override public FileAttributes getFileAttributes(GFile file, TaskMonitor monitor) {
         Node node = index.getMetadata(file);
-        if (node == null) return FileAttributes.EMPTY;
+        if (node == null) {
+            return FileAttributes.EMPTY;
+        }
         FileAttributes attrs = FileAttributes.of(
             FileAttribute.create(NAME_ATTR, file.getName()),
             FileAttribute.create(SIZE_ATTR, node.size()),

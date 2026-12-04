@@ -1,0 +1,104 @@
+--- riscv.rv32b.sinc
++++ riscv.rv32b.sinc
+@@ -77,25 +77,83 @@
+ #TODO  fix op2026
+ :rori rd, rs1, op2026 is op0006=0x13 & op1214=0x5 & op2731=0xc & op2026 & rd & rs1 unimpl
+ 
+-:sbclr  rd, rs1, rs2 is op0006=0x33 & op1214=0x1 & op2531=0x24 & rd & rs1 & rs2 unimpl
++# Ratified Zbs instructions: mask the register index to XLEN and decode the
++# immediate index at the actual architectural width.
++:bclr rd,rs1,rs2 is op0006=0x33 & op1214=1 & op2531=0x24 & rd & rs1 & rs2
++{
++    local shift:$(XLEN) = rs2 & ($(ADDRSIZE) - 1);
++    rd = rs1 & ~(1:$(XLEN) << shift);
++}
++
++:bext rd,rs1,rs2 is op0006=0x33 & op1214=5 & op2531=0x24 & rd & rs1 & rs2
++{
++    local shift:$(XLEN) = rs2 & ($(ADDRSIZE) - 1);
++    rd = (rs1 >> shift) & 1;
++}
++
++:binv rd,rs1,rs2 is op0006=0x33 & op1214=1 & op2531=0x34 & rd & rs1 & rs2
++{
++    local shift:$(XLEN) = rs2 & ($(ADDRSIZE) - 1);
++    rd = rs1 ^ (1:$(XLEN) << shift);
++}
++
++:bset rd,rs1,rs2 is op0006=0x33 & op1214=1 & op2531=0x14 & rd & rs1 & rs2
++{
++    local shift:$(XLEN) = rs2 & ($(ADDRSIZE) - 1);
++    rd = rs1 | (1:$(XLEN) << shift);
++}
++
++@if ADDRSIZE == "32"
++:bclri rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2531=0x24 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 & ~(1:$(XLEN) << shift);
++}
++
++:bexti rd,rs1,shamt6 is op0006=0x13 & op1214=5 & op2531=0x24 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = (rs1 >> shift) & 1;
++}
++
++:binvi rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2531=0x34 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 ^ (1:$(XLEN) << shift);
++}
++
++:bseti rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2531=0x14 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 | (1:$(XLEN) << shift);
++}
++
++@elif ADDRSIZE == "64"
++:bclri rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2631=0x12 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 & ~(1:$(XLEN) << shift);
++}
++
++:bexti rd,rs1,shamt6 is op0006=0x13 & op1214=5 & op2631=0x12 & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = (rs1 >> shift) & 1;
++}
++
++:binvi rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2631=0x1a & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 ^ (1:$(XLEN) << shift);
++}
++
++:bseti rd,rs1,shamt6 is op0006=0x13 & op1214=1 & op2631=0xa & rd & rs1 & shamt6
++{
++    local shift:$(XLEN) = shamt6;
++    rd = rs1 | (1:$(XLEN) << shift);
++}
+ 
+-#TODO  fix op2026
+-:sbclri rd, rs1, op2026 is op0006=0x13 & op1214=0x1 & op2731=0x9 & op2026 & rd & rs1 unimpl
+-
+-:sbext  rd, rs1, rs2 is op0006=0x33 & op1214=0x5 & op2531=0x24 & rd & rs1 & rs2 unimpl
+-
+-#TODO  fix op2026
+-:sbexti rd, rs1, op2026 is op0006=0x13 & op1214=0x5 & op2731=0x9 & op2026 & rd & rs1 unimpl
+-
+-:sbinv  rd, rs1, rs2 is op0006=0x33 & op1214=0x1 & op2531=0x34 & rd & rs1 & rs2 unimpl
+-
+-#TODO  fix op2026
+-:sbinvi rd, rs1, op2026 is op0006=0x13 & op1214=0x1 & op2731=0xd & op2026 & rd & rs1 unimpl
+-
+-:sbset  rd, rs1, rs2 is op0006=0x33 & op1214=0x1 & op2531=0x14 & rd & rs1 & rs2 unimpl
+-
+-#TODO  fix op2026
+-:sbseti rd, rs1, op2026 is op0006=0x13 & op1214=0x1 & op2731=0x5 & op2026 & rd & rs1 unimpl
++@endif
+ 
+ :sext.b rd, rs1 is op0006=0x13 & op1214=0x1 & op2024=0x4 & op2531=0x30 & rd & rs1 unimpl
+ 
