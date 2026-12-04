@@ -4,7 +4,7 @@ First-party Ghidra extensions for cellular modem firmware reverse engineering,
 developed for VNAOLTE. Independently installable modules:
 
 - [Qualcomm and modem firmware](qualcomm/README.md): Sierra CWE, wide YAFFS2,
-  legacy Android boot, QCDT, q6zip, debug overlays, CLADE mapping and RF analysis.
+  legacy Android boot, QCDT, Unisoc DHTB/SCI1, q6zip, debug overlays, CLADE mapping and RF analysis.
 - [MediaTek MDDB](mediatek/README.md): Catcher/META database inspection,
   schema/type recovery, program annotation and cross-build comparison.
 - [Standalone MDDB CLI](cli/README.md): extraction and query without Ghidra.
