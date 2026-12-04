@@ -215,7 +215,9 @@ public final class MtkTvPackage {
             System.arraycopy(input, src, output, dst, literals);
             src += literals;
             dst += literals;
-            if (src == input.length) break;
+            if (src == input.length) {
+                break;
+            }
             if (input.length - src < 2) {
                 throw new IOException("Truncated LZ4 match offset");
             }

@@ -62,7 +62,9 @@ public final class MtkTvPkgFileSystem implements GFileSystem {
             String path = String.format("%03d_%s/", entry.index(), entry.name());
             add(path + "record.bin", new Node(entry.offset(), entry.recordSize(),
                 "Original record including descriptor and opaque prefix", entry, null));
-            if (entry.encrypted() || !entry.flagsKnown()) continue;
+            if (entry.encrypted() || !entry.flagsKnown()) {
+                continue;
+            }
             try {
                 var payload = MtkTvPackage.plainPayload(reader, entry);
                 add(path + "payload.bin", new Node(payload.offset(), payload.size(),
