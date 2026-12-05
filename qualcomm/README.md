@@ -235,3 +235,23 @@ For the SC9820E G4E donor MECPV1.0, the verified arguments are:
 `mecp.bin 0x8ac30000 0x8b68aabc 0x8b68aac4 0x8b68ab28 0x8b68ab44 0x0 0x400`.
 The original decompressor produces 245844 bytes from 135421 input bytes;
 the table includes three direct copy regions and seven zero-fill regions.
+
+### ARM Thumb callback and dispatch tables
+
+`RecoverArmThumbTables.java` audits explicit, independently established
+32-bit little-endian Thumb pointer tables and optionally seeds missing function
+entries without replacing existing functions, data, or known control-flow targets.
+For each slot, the TSV records the original pointer (including the Thumb mode
+bit), normalized instruction address, and before/after classification. `--apply`
+also labels tables, creates data references to aligned targets, and attempts
+recovery only in initialized executable memory. Null slots remain null.
+
+Example for the reconstructed G4E Marlin2 image (after `MapMarlinScatter.java`):
+
+```
+RecoverArmThumbTables.java report.tsv --apply marlin_callback_run0:eb128:330 hci_ogf:eb650:9 marlin_callback_run1:eb700:2140 host_wifi_commands:db444:62
+```
+
+Omit `--apply` for read-only inspection. The table address is hexadecimal and
+the slot count is decimal. Supply runtime-populated tables only after restoring
+their proven initialization separately; the script never invents their contents.
