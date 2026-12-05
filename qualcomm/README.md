@@ -305,3 +305,20 @@ computed jump references, disassembles case targets, and expands function
 bodies only if no other function owns any of the expanded bytes. Dry-run
 is the default. The report retains individual case slots (including repeated
 destinations) and rejection reasons. Rerun after discovering new code.
+
+### UNISOC SC9820E XDSP instruction RAM snapshots
+
+`AnnotateUnisocXdspImage.java snapshot.bin normalized.bin transfers.tsv [--apply]`
+accepts the little-endian bytes of the R5's observed 32-bit instruction-RAM
+writes. It reverses the halfword order inside each 32-bit word, checks the
+observed bootstrap or 16-entry vector-table signature, and reports word-addressed
+`f137` / `f177` direct-transfer candidates. It validates vector targets against
+the repeated eight-register initialization sequence. Non-vector matches are
+heuristic, not a complete instruction decoder.
+
+First run the script without `--apply` to export the normalized bytes and TSV.
+Import the normalized binary as `DATA:LE:64:default` (pointer16 compiler spec)
+and run it again with `--apply` to annotate the byte-identical loaded image.
+The labels use DSP word addresses, while Ghidra uses byte addresses.
+References deliberately use DATA rather than CALL/JUMP: the processor ISA and
+instruction boundaries outside the validated vector table are still unconfirmed.
