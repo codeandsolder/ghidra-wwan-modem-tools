@@ -386,4 +386,3 @@ program and annotate only targets preceded by F1B7/F1F7 or F237 0000. These
 are candidate function boundaries, not native disassembly. Same-image stores
 get DATA references; cross-image initializer operands do not get incorrect
 references into the target image.
->>>>>>> 0dc3f06 (Recover cross-image XDSP command table target candidates)
