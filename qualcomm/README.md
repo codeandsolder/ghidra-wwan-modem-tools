@@ -312,9 +312,13 @@ destinations) and rejection reasons. Rerun after discovering new code.
 accepts the little-endian bytes of the R5's observed 32-bit instruction-RAM
 writes. It reverses the halfword order inside each 32-bit word, checks the
 observed bootstrap or 16-entry vector-table signature, and reports word-addressed
-`f137` / `f177` direct-transfer candidates. It validates vector targets against
-the repeated eight-register initialization sequence. Non-vector matches are
-heuristic, not a complete instruction decoder.
+direct-transfer candidates in the F000, F100 and F140 families with low
+three bits set (excluding F13F). It validates vector targets against the
+repeated eight-register initialization sequence. Cross-image relocation
+comparisons support 17 opcode values; F017 also occurs as an immediate
+operand. The TSV distinguishes vectors, relocation-supported opcode values,
+overlapping opcode candidates and other family candidates. Non-vector matches
+are heuristic, not a complete instruction decoder or verified boundaries.
 
 First run the script without `--apply` to export the normalized bytes and TSV.
 Import the normalized binary as `DATA:LE:64:default` (pointer16 compiler spec)

@@ -40,7 +40,7 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
             for (XdspProgramImage.Transfer transfer : image.transfers()) {
                 monitor.checkCancelled();
                 report.printf("%04x\t%04x\t%04x\t%s%n", transfer.siteWord(), transfer.opcode(),
-                        transfer.targetWord(), transfer.vector() ? "vector" : "candidate");
+                        transfer.targetWord(), transfer.evidence());
                 if (apply) {
                     annotate(transfer);
                 }
@@ -66,7 +66,7 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
         currentProgram.getReferenceManager().addMemoryReference(site, target, RefType.DATA,
                 SourceType.ANALYSIS, -1);
         setPreComment(site, String.format("XDSP %s: %04x -> word %04x (byte offset %04x)",
-                transfer.vector() ? "vector" : "transfer candidate", transfer.opcode(),
+                transfer.evidence(), transfer.opcode(),
                 transfer.targetWord(), 2 * transfer.targetWord()));
     }
 }
