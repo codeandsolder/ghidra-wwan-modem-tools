@@ -318,17 +318,23 @@ destinations) and rejection reasons. Rerun after discovering new code.
 
 ### UNISOC SC9820E XDSP instruction RAM snapshots
 
-`AnnotateUnisocXdspImage.java snapshot.bin normalized.bin transfers.tsv [--apply]`
+`AnnotateUnisocXdspImage.java snapshot.bin normalized.bin references.tsv [--apply]`
 accepts the little-endian bytes of the R5's observed 32-bit instruction-RAM
 writes. It reverses the halfword order inside each 32-bit word, checks the
 observed bootstrap or 16-entry vector-table signature, and reports word-addressed
 direct-transfer candidates in the F000, F100 and F140 families with low
 three bits set (excluding F13F). It validates vector targets against the
 repeated eight-register initialization sequence. Cross-image relocation
-comparisons support 17 opcode values; F017 also occurs as an immediate
-operand. The TSV distinguishes vectors, relocation-supported opcode values,
-overlapping opcode candidates and other family candidates. Non-vector matches
-are heuristic, not a complete instruction decoder or verified boundaries.
+comparisons across G4E, Qin and Jio support all 22 observed opcode values
+(21 relocated and F157 matched at the same address); F017 also occurs as
+an immediate operand. D0xx is a two-word repeat-block candidate, with
+a low-byte count field and a forward absolute word address in the low
+15 bits of the second word. Preserve the high bit rather than interpreting
+its semantics. All 841 occurrences in 18 distinct recovered images satisfy
+the forward-address constraint, with 1,324 relocated site/target pairs.
+The TSV distinguishes vectors, transfer opcode evidence classes and repeat
+end candidates, preserving the raw operand word. Non-vector matches are
+heuristic, not a complete instruction decoder or verified boundaries.
 
 First run the script without `--apply` to export the normalized bytes and TSV.
 Import the normalized binary as `DATA:LE:64:default` (pointer16 compiler spec)
