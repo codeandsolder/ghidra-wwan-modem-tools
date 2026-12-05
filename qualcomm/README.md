@@ -364,3 +364,26 @@ Nine records and 54 streams were checked against an independent extractor,
 yielding 22,428,330 bytes. The plugin does not verify signatures, assign
 runtime addresses to other streams, or claim that arbitrary delta variants
 use the same layout.
+; /^>>>>>>> 0dc3f06 /d
+### XDSP command/action initializer correlation
+
+`RecoverUnisocXdspCommands.java source.raw target.raw r5-pointers.bin host-base-hex report.tsv [--apply]`
+
+The source and target are original R5-written instruction RAM snapshots.
+The source may be a bootstrap that initializes stage-2 program word addresses
+or a paging image that initializes its own addresses. Provide an independently
+recovered little-endian R5 pointer array (one u32 host address per command)
+and the host data-memory window base, as hexadecimal without 0x. Pointer
+values equal to the base are treated as unused-command sentinels. The script
+correlates the observed A200/address, optional A208/1, then three 7000/value/
+CC06 store sequences with the pointer array. It reports candidates, including
+unmapped triples in the table span, missing commands, and destination boundary
+evidence. It does not simulate arbitrary DSP execution or infer a missing
+command's target from a neighbor.
+
+With --apply, load the normalized target as a byte-addressed little-endian DATA
+program and annotate only targets preceded by F1B7/F1F7 or F237 0000. These
+are candidate function boundaries, not native disassembly. Same-image stores
+get DATA references; cross-image initializer operands do not get incorrect
+references into the target image.
+>>>>>>> 0dc3f06 (Recover cross-image XDSP command table target candidates)
