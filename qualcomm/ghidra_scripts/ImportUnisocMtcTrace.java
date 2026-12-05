@@ -27,7 +27,7 @@ public class ImportUnisocMtcTrace extends GhidraScript {
     private static final int MAX_DEPTH = 32;
 
     private record Match(Address function, Address site, long callee, MtcTraceDictionary.Entry entry) {}
-    private record Batch(List<Match> matches, int failed) {}
+    private record Batch(List<Match> matches, List<Address> failed) {}
 
     @Override public void run() throws Exception {
         String[] args = getScriptArgs();
@@ -86,7 +86,7 @@ public class ImportUnisocMtcTrace extends GhidraScript {
         AtomicInteger next = new AtomicInteger();
         AtomicInteger done = new AtomicInteger();
         List<Match> matches = new ArrayList<>();
-        int failed = 0;
+        List<Address> failed = new ArrayList<>();
         println("MTC_START records=" + dictionary.size() + " callers=" + callers.size() +
                 " callees=" + callees.size() + " workers=" + workers);
         try (var executor = Executors.newFixedThreadPool(workers)) {
@@ -97,13 +97,14 @@ public class ImportUnisocMtcTrace extends GhidraScript {
             for (var future : executor.invokeAll(jobs)) {
                 Batch batch = future.get();
                 matches.addAll(batch.matches());
-                failed += batch.failed();
+                failed.addAll(batch.failed());
             }
         }
         matches.sort(Comparator.comparing(Match::site).thenComparingLong(Match::callee)
                 .thenComparingLong(m -> m.entry().id()));
         int annotated = 0;
         Set<Address> resolved = new HashSet<>();
+        Map<Address, Set<Long>> siteIds = new HashMap<>();
         for (Match match : matches) {
             monitor.checkCancelled();
             var entry = match.entry();
@@ -116,17 +117,21 @@ public class ImportUnisocMtcTrace extends GhidraScript {
             }
             println("MTC_MATCH " + match.function() + " " + match.site() + " " + comment);
             resolved.add(match.function());
+            siteIds.computeIfAbsent(match.site(), ignored -> new HashSet<>()).add(entry.id());
         }
+        failed.stream().sorted().forEach(a -> println("MTC_FAILED " + a));
         println("MTC_SUMMARY records=" + dictionary.size() + " callers=" + callers.size() +
-            " matches=" + matches.size() + " functions=" + resolved.size() +
-            " annotated=" + annotated + " decompile_failed=" + failed);
+            " observations=" + matches.size() + " unique_sites=" + siteIds.size() +
+            " ambiguous_sites=" + siteIds.values().stream().filter(ids -> ids.size() > 1).count() +
+            " functions=" + resolved.size() +
+            " annotated=" + annotated + " decompile_failed=" + failed.size());
     }
 
     private Batch analyze(List<Function> callers, AtomicInteger next, AtomicInteger done, Set<Long> callees,
             Map<Long, MtcTraceDictionary.Entry> dictionary, int argument, long start, long end, int timeout)
             throws Exception {
         List<Match> matches = new ArrayList<>();
-        int failed = 0;
+        List<Address> failed = new ArrayList<>();
         var decompiler = new DecompInterface();
         try {
             decompiler.toggleCCode(false);
@@ -146,7 +151,7 @@ public class ImportUnisocMtcTrace extends GhidraScript {
                     println("MTC_PROGRESS " + completed + "/" + callers.size());
                 }
                 if (!result.decompileCompleted()) {
-                    failed++;
+                    failed.add(caller.getEntryPoint());
                     continue;
                 }
                 var iterator = result.getHighFunction().getPcodeOps();
@@ -167,7 +172,7 @@ public class ImportUnisocMtcTrace extends GhidraScript {
         } finally {
             decompiler.dispose();
         }
-        return new Batch(List.copyOf(matches), failed);
+        return new Batch(List.copyOf(matches), List.copyOf(failed));
     }
 
     /** Resolve immutable literal loads and simple integer SSA expressions; reject unknown data. */
