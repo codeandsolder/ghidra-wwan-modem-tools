@@ -162,9 +162,11 @@ public final class MtcTraceDictionary {
         List<Table> tables = new ArrayList<>();
         for (Section section : pe.sections()) {
             int end = section.rawOffset() + section.rawSize();
-            for (int p = section.rawOffset(); p <= end - ROW_SIZE; p += 4) {
+            int p = section.rawOffset();
+            while (p <= end - ROW_SIZE) {
                 if (u32(pe.buffer(), p + 8) != GROUP_MARKER ||
                         !groupMarker(row(pe.buffer(), p))) {
+                    p += 4;
                     continue;
                 }
                 List<Entry> entries = new ArrayList<>();
@@ -187,7 +189,9 @@ public final class MtcTraceDictionary {
                 }
                 if (groupsWithRecords >= 2) {
                     tables.add(new Table(p, cursor, entries));
-                    p = cursor - 4;
+                    p = cursor;
+                } else {
+                    p += 4;
                 }
             }
         }
