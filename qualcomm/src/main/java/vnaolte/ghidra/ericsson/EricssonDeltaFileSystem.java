@@ -35,10 +35,12 @@ public final class EricssonDeltaFileSystem implements GFileSystem {
         for (var stream : EricssonDeltaLayout.parse(provider, monitor)) {
             monitor.checkCancelled();
             String name = String.format("record-%04d-stream-%d", stream.record(), stream.index());
-            index.storeFile(name + ".bin", id++, false, stream.size(), new Entry(stream, false));
+            index.storeFile(name + ".bin", id, false, stream.size(), new Entry(stream, false));
+            id++;
             if (stream.index() == 0 && stream.size() > 0x20000) {
-                index.storeFile(name + "-reverse-128k-candidate.bin", id++, false,
+                index.storeFile(name + "-reverse-128k-candidate.bin", id, false,
                     stream.size(), new Entry(stream, true));
+                id++;
             }
         }
     }

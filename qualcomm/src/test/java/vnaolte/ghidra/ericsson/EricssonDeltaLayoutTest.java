@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.List;
 
 import ghidra.app.util.bin.ByteArrayProvider;
 import ghidra.util.task.TaskMonitor;
@@ -38,10 +39,8 @@ final class EricssonDeltaLayoutTest {
         try (ByteArrayProvider provider = new ByteArrayProvider(wrapped)) {
             var streams = EricssonDeltaLayout.parse(provider, TaskMonitor.DUMMY);
             assertEquals(12, streams.size());
-            for (var stream : streams) {
-                byte[] expected = stream.index() == 0 ? PAYLOAD : new byte[0];
-                assertArrayEquals(expected, EricssonDeltaLayout.decode(provider, stream, TaskMonitor.DUMMY));
-            }
+            assertDecodedRecord(provider, streams.subList(0, 6));
+            assertDecodedRecord(provider, streams.subList(6, 12));
         }
     }
 
@@ -85,6 +84,14 @@ final class EricssonDeltaLayoutTest {
         assertArrayEquals(new byte[0], EricssonDeltaLayout.reverseEraseBlocks(new byte[0]));
     }
 
+    private static void assertDecodedRecord(ByteArrayProvider provider,
+            List<EricssonDeltaLayout.Stream> streams) throws Exception {
+        assertArrayEquals(PAYLOAD, EricssonDeltaLayout.decode(provider, streams.getFirst(), TaskMonitor.DUMMY));
+        for (var stream : streams.subList(1, streams.size())) {
+            assertArrayEquals(new byte[0], EricssonDeltaLayout.decode(provider, stream, TaskMonitor.DUMMY));
+        }
+    }
+
     private static byte[] image() throws IOException {
         byte[] header = new byte[RECORD];
         byte[] magic = {'d', 'e', 'l', 't', 'a', 2, 1, 6};
@@ -92,13 +99,13 @@ final class EricssonDeltaLayoutTest {
         put(header, 0x36, 2);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(header);
-        record(out);
+        record(out, true);
         out.writeBytes(new byte[10]);
-        record(out);
+        record(out, false);
         return out.toByteArray();
     }
 
-    private static void record(ByteArrayOutputStream out) throws IOException {
+    private static void record(ByteArrayOutputStream out, boolean endMarker) throws IOException {
         byte[] header = new byte[HEADER];
         put(header, 0, 0xa15e);
         put(header, 4, 1);
@@ -107,7 +114,7 @@ final class EricssonDeltaLayoutTest {
         put(header, 16, 4);
         byte[][] streams = new byte[6][];
         for (int i = 0; i < streams.length; i++) {
-            streams[i] = compress(i == 0 ? PAYLOAD : new byte[0], i % 2 == 0);
+            streams[i] = compress(i == 0 ? PAYLOAD : new byte[0], endMarker);
             put(header, HEADER - 24 + i * 4, streams[i].length);
         }
         out.writeBytes(header);
