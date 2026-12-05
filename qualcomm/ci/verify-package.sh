@@ -38,6 +38,8 @@ for required in \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
   vnaolte/ghidra/unisoc/UnisocImageLayout.class \
   vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
+  vnaolte/ghidra/ericsson/EricssonDeltaLayout.class \
+  vnaolte/ghidra/ericsson/EricssonDeltaFileSystem.class \
   vnaolte/ghidra/qcom/FunctionOwnership.class \
   vnaolte/ghidra/qcom/HexagonFramePackets.class; do
   grep -Fxq "$required" <<<"$jar_members" || {

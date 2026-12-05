@@ -342,3 +342,25 @@ and run it again with `--apply` to annotate the byte-identical loaded image.
 The labels use DSP word addresses, while Ghidra uses byte addresses.
 References deliberately use DATA rather than CALL/JUMP: the processor ISA and
 instruction boundaries outside the validated vector table are still unconfirmed.
+
+### Ericsson BABE delta 2.1 firmware
+
+The `ericssondelta` filesystem recognizes Ericsson delta 2.1 archives and the
+observed signed BABE v2 wrapper containing the delta header at offset 0x670.
+It uses the record table, six explicit compressed lengths per record and
+bounded LZMA decoding (both length-terminated and end-marker streams).
+The original decoded streams are exposed separately; primary streams larger
+than 128 KiB also have an explicitly named reverse-block candidate.
+
+For the Dell 5530 / Ericsson F3507g R1D06 updater
+(`D5530_R1D06.exe`, PE .data raw offset 0x49000), carve the signed archive
+from .data offset 0x2ba8 through 0x9c0196 (exclusive). Open this carved archive
+as a filesystem in Ghidra. Record 0005, stream 0 is the access-processor
+main image. The reverse-128k candidate has SHA-256
+`fca241732c230ec7ee04fa01a009cdf1c9c7ed3a7b21f83a340e60545df1d27c`
+and can be imported as ARM:LE:32:v5t at 0x48100000; the address mapping
+was checked using absolute string references and GPS function decompilation.
+Nine records and 54 streams were checked against an independent extractor,
+yielding 22,428,330 bytes. The plugin does not verify signatures, assign
+runtime addresses to other streams, or claim that arbitrary delta variants
+use the same layout.
