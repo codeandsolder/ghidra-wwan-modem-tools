@@ -219,3 +219,19 @@ The packed stream is staged before expansion; the temporary staging region is
 later zeroed. Do not normalize `0x10000000` pointers to low addresses. Keep the
 original raw file separately; this script replaces its source-only tail mapping
 in a fresh import. Other scatter-loader codecs are not interchangeable.
+
+### ARM scatter-loaded modem RAM
+
+`MapArmScatterImage.java` reconstructs initialized and zero-initialized RAM from
+an ARM scatter table, including the verified MECP LZ stream and both absolute
+and table-relative handler encoding. Import the original firmware at its
+documented runtime base first, then supply the original image, runtime base,
+table-offset anchor and independently identified decompress/copy/zero handler
+addresses. Optional trailing destination addresses mark copied code executable.
+The script rejects overlapping destinations and existing blocks; it does not
+guess a table or mark arbitrary initialized data executable.
+
+For the SC9820E G4E donor MECPV1.0, the verified arguments are:
+`mecp.bin 0x8ac30000 0x8b68aabc 0x8b68aac4 0x8b68ab28 0x8b68ab44 0x0 0x400`.
+The original decompressor produces 245844 bytes from 135421 input bytes;
+the table includes three direct copy regions and seven zero-fill regions.
