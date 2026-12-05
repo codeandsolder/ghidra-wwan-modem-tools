@@ -33,8 +33,8 @@ public class RecoverThumbBranchTables extends GhidraScript {
     @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
-        if (args.length < 1 || args.length > 2 || (args.length == 2 && !args[1].equals("--apply")) ||
-                !currentProgram.getLanguage().getProcessor().toString().equals("ARM") ||
+        if (args.length < 1 || args.length > 2 || (args.length == 2 && !"--apply".equals(args[1])) ||
+                !"ARM".equals(currentProgram.getLanguage().getProcessor().toString()) ||
                 currentProgram.getLanguage().isBigEndian() || currentProgram.getDefaultPointerSize() != 4) {
             throw new IllegalArgumentException("Expected 32-bit little-endian ARM; usage: output.tsv [--apply]");
         }
@@ -111,7 +111,7 @@ public class RecoverThumbBranchTables extends GhidraScript {
         boolean pc = false;
         for (Object operand : branch.getOpObjects(0)) {
             if (operand instanceof Register register) {
-                if (register.getName().equals("pc")) {
+                if ("pc".equals(register.getName())) {
                     pc = true;
                 } else if (index == null) {
                     index = register;
@@ -124,10 +124,13 @@ public class RecoverThumbBranchTables extends GhidraScript {
             throw new IOException("non-PC table base");
         }
         Bound bound = findBound(branch, index);
-        int width = branch.getMnemonicString().equals("tbb") ? 1 : 2;
+        int width = "tbb".equals(branch.getMnemonicString()) ? 1 : 2;
         Address start = branch.getAddress().add(4);
         byte[] raw = new byte[width * bound.count()];
-        if (currentProgram.getMemory().getBytes(start, raw) != raw.length) {
+        Address end = start.add(raw.length - 1L);
+        if (!currentProgram.getMemory().getLoadedAndInitializedAddressSet().contains(start, end) ||
+                !currentProgram.getMemory().getExecuteSet().contains(start, end) ||
+                currentProgram.getMemory().getBytes(start, raw) != raw.length) {
             throw new IOException("unmapped table");
         }
         long[] values = ThumbBranchTable.decode(branch.getAddress().getOffset(), width, raw);
