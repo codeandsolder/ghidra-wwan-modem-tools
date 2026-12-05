@@ -72,12 +72,10 @@ class XdspProgramImageTest {
     @Test
     void recognizesTransferFamiliesWithoutAssigningUnverifiedSemantics() throws IOException {
         int[] words = vectors();
-        int[] opcodes = {0xf007, 0xf017, 0xf03f, 0xf107, 0xf13f, 0xf147, 0xf157,
-                0xf177, 0xf1b7, 0xf1f7, 0xf237};
-        for (int i = 0; i < opcodes.length; i++) {
-            words[53 + 2 * i] = opcodes[i];
-            words[54 + 2 * i] = 80;
-        }
+        int[] instructions = {0xf007, 80, 0xf017, 80, 0xf03f, 80, 0xf107, 80,
+                0xf13f, 80, 0xf147, 80, 0xf157, 80, 0xf177, 80,
+                0xf1b7, 80, 0xf1f7, 80, 0xf237, 80};
+        System.arraycopy(instructions, 0, words, 53, instructions.length);
         XdspProgramImage image = XdspProgramImage.parse(snapshot(words));
         assertEquals(24, image.transfers().size());
         assertEquals("overlapping_opcode_candidate", image.transfers().get(18).evidence());
