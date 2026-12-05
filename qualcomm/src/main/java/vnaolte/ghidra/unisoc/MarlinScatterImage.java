@@ -9,27 +9,41 @@ import java.util.BitSet;
 import java.util.TreeSet;
 import java.util.List;
 
-/** Marlin2 scatter-loader variant: staged compressed RW, literal/zero/short-distance runs. */
+/** Marlin/Marlin2 scatter loading: literal/zero/short-distance runs. */
 public final class MarlinScatterImage {
     private static final long ADDRESS_LIMIT = 1L << 32;
     private static final int MAX_REGION = 64 * 1024 * 1024;
     public enum Operation { COPY, DECOMPRESS, ZERO }
+    public enum Variant { CORTEX, LEGACY_ARM }
     public record Region(long source, long destination, int length, Operation operation) {}
     public record Decoded(byte[] bytes, int consumed) {}
     public record Restored(Region region, byte[] bytes) {}
     public record RuntimeRegion(long address, byte[] bytes, Operation operation) {}
     private MarlinScatterImage() {}
 
-    /** Parse the verified startup variant, rejecting other scatter-loader implementations. */
-    public static List<Region> parse(byte[] image) throws IOException {
+    /** Identify the startup by its dispatcher and three handler instruction signatures. */
+    public static Variant variant(byte[] image) throws IOException {
         ByteBuffer data = ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN);
-        if (image.length < 0x1ec || data.getInt(0x124) != 0xe890a00a ||
-                data.getInt(0x158) != 0xf04f440a || data.getInt(0x1b4) != 0xbf243a10 ||
-                data.getInt(0x1d0) != 0x24002300) {
-            throw new IOException("Unrecognized Marlin scatter startup");
+        if (image.length >= 0x1ec && data.getInt(0x124) == 0xe890a00a &&
+                data.getInt(0x158) == 0xf04f440a && data.getInt(0x1b4) == 0xbf243a10 &&
+                data.getInt(0x1d0) == 0x24002300) {
+            return Variant.CORTEX;
         }
-        long start = 0x150L + data.getInt(0x150);
-        long end = 0x150L + data.getInt(0x154);
+        if (image.length >= 0x158 && data.getInt(0) == 0xe59ff018 &&
+                data.getInt(0x68) == 0xe28f002c && data.getInt(0xa4) == 0xe28fc001 &&
+                data.getInt(0x100) == 0xe2522010 && data.getInt(0x128) == 0xe3b03000) {
+            return Variant.LEGACY_ARM;
+        }
+        throw new IOException("Unrecognized Marlin scatter startup");
+    }
+
+    /** Parse a verified startup variant, rejecting other scatter-loader implementations. */
+    public static List<Region> parse(byte[] image) throws IOException {
+        Variant variant = variant(image);
+        ByteBuffer data = ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN);
+        int anchor = variant == Variant.CORTEX ? 0x150 : 0x9c;
+        long start = (long) anchor + data.getInt(anchor);
+        long end = (long) anchor + data.getInt(anchor + 4);
         if (start < 0 || end <= start || end > image.length || (end - start) % 16 != 0) {
             throw new IOException("Invalid Marlin scatter table");
         }
@@ -43,11 +57,17 @@ public final class MarlinScatterImage {
                 handler = (start - 1 - handler) & 0xffffffffL;
             }
             Operation operation = switch ((int) handler) {
-                case 0x158 -> Operation.DECOMPRESS;
-                case 0x1b4 -> Operation.COPY;
-                case 0x1d0 -> Operation.ZERO;
-                default -> throw new IOException("Unknown Marlin scatter handler");
+                case 0x158 -> variant == Variant.CORTEX ? Operation.DECOMPRESS : null;
+                case 0x1b4 -> variant == Variant.CORTEX ? Operation.COPY : null;
+                case 0x1d0 -> variant == Variant.CORTEX ? Operation.ZERO : null;
+                case 0xa4 -> variant == Variant.LEGACY_ARM ? Operation.DECOMPRESS : null;
+                case 0x100 -> variant == Variant.LEGACY_ARM ? Operation.COPY : null;
+                case 0x128 -> variant == Variant.LEGACY_ARM ? Operation.ZERO : null;
+                default -> null;
             };
+            if (operation == null) {
+                throw new IOException("Unknown Marlin scatter handler");
+            }
             if (size == 0 || size > MAX_REGION || size > ADDRESS_LIMIT - destination) {
                 throw new IOException("Invalid Marlin scatter region");
             }
@@ -67,7 +87,9 @@ public final class MarlinScatterImage {
     public static List<Restored> restore(byte[] image) throws IOException {
         List<Restored> restored = new ArrayList<>();
         long total = 0;
-        for (Region region : parse(image)) {
+        Variant variant = variant(image);
+        List<Region> regions = parse(image);
+        for (Region region : regions) {
             total += region.length();
             if (total > MAX_REGION) {
                 throw new IOException("Marlin scatter output limit exceeded");
@@ -77,8 +99,10 @@ public final class MarlinScatterImage {
                 result = new byte[region.length()];
             } else if (region.operation() == Operation.COPY) {
                 result = readRange(image, restored, region.source(), region.length());
+            } else if (variant == Variant.LEGACY_ARM) {
+                result = decodeLegacy(image, restored, regions, region);
             } else {
-                // The verified variant stages the packed stream in an earlier COPY. Its
+                // The Cortex variant stages the packed stream in an earlier COPY. Its
                 // extent is the input bound, not the output length or rest of the file.
                 Restored staged = null;
                 for (Restored previous : restored) {
@@ -95,6 +119,33 @@ public final class MarlinScatterImage {
             restored.add(new Restored(region, result));
         }
         return List.copyOf(restored);
+    }
+
+    private static byte[] decodeLegacy(byte[] image, List<Restored> restored,
+            List<Region> regions, Region region) throws IOException {
+        long source = region.source();
+        long end = image.length;
+        if (source >= end) {
+            throw new IOException("Unmapped Marlin legacy compressed source");
+        }
+        // Legacy images read the stream directly. Bound it at the next packed/copy
+        // source and at the destination if it follows the source, to avoid reading
+        // a distinct stream or self-overwriting during expansion.
+        for (Region other : regions) {
+            if (other.operation() != Operation.ZERO && other.source() > source) {
+                end = Math.min(end, other.source());
+            }
+        }
+        if (region.destination() > source) {
+            end = Math.min(end, region.destination());
+        }
+        byte[] packed = readRange(image, restored, source, (int) (end - source));
+        Decoded decoded = decode(packed, region.length());
+        if (source < region.destination() + region.length() &&
+                region.destination() < source + decoded.consumed()) {
+            throw new IOException("Overlapping Marlin legacy compressed source");
+        }
+        return decoded.bytes();
     }
 
     /** Disjoint final writes; later writes override earlier staging buffers. */
