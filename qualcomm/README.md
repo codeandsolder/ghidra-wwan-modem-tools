@@ -291,3 +291,17 @@ as a comma-separated list. Each caller is decompiled only once, with
 bounded parallel workers; annotations are applied serially in deterministic
 address order. Optional arguments after the encoding select worker count
 (default 2, maximum 16) and per-function timeout in seconds (default 20).
+
+### Guarded Thumb-2 switch recovery
+
+`RecoverThumbBranchTables.java report.tsv [--apply]` discovers PC-relative
+TBB/TBH tables from the existing Thumb listing. It proves a contiguous
+single-entry fallthrough path from an immediate compare and unsigned
+out-of-range branch, rejects changes to the index/condition flags or
+intervening conditional instructions, and decodes each slot with the
+instruction address plus four as the base (including halfword-aligned PC).
+It checks executable destinations and existing code/data, adds explicit
+computed jump references, disassembles case targets, and expands function
+bodies only if no other function owns any of the expanded bytes. Dry-run
+is the default. The report retains individual case slots (including repeated
+destinations) and rejection reasons. Rerun after discovering new code.
