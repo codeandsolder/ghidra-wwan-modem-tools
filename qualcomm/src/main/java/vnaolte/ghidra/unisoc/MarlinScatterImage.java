@@ -39,7 +39,9 @@ public final class MarlinScatterImage {
             long destination = Integer.toUnsignedLong(data.getInt(p + 4));
             long size = Integer.toUnsignedLong(data.getInt(p + 8));
             long handler = Integer.toUnsignedLong(data.getInt(p + 12));
-            if ((handler & 1) != 0) handler = (start - 1 - handler) & 0xffffffffL;
+            if ((handler & 1) != 0) {
+                handler = (start - 1 - handler) & 0xffffffffL;
+            }
             Operation operation = switch ((int) handler) {
                 case 0x158 -> Operation.DECOMPRESS;
                 case 0x1b4 -> Operation.COPY;
@@ -67,7 +69,9 @@ public final class MarlinScatterImage {
         long total = 0;
         for (Region region : parse(image)) {
             total += region.length();
-            if (total > MAX_REGION) throw new IOException("Marlin scatter output limit exceeded");
+            if (total > MAX_REGION) {
+                throw new IOException("Marlin scatter output limit exceeded");
+            }
             byte[] result;
             if (region.operation() == Operation.ZERO) {
                 result = new byte[region.length()];
@@ -78,7 +82,9 @@ public final class MarlinScatterImage {
                 // extent is the input bound, not the output length or rest of the file.
                 Restored staged = null;
                 for (Restored previous : restored) {
-                    if (previous.region().destination() == region.source()) staged = previous;
+                    if (previous.region().destination() == region.source()) {
+                        staged = previous;
+                    }
                 }
                 if (staged == null || staged.region().operation() != Operation.COPY) {
                     throw new IOException("Marlin packed stream is not staged by COPY");
@@ -107,7 +113,9 @@ public final class MarlinScatterImage {
             Restored winner = writerAt(writes, start);
             int next = p + 1;
             if (winner != null) {
-                while (next + 1 < points.size() && writerAt(writes, points.get(next)) == winner) next++;
+                while (next + 1 < points.size() && winner.equals(writerAt(writes, points.get(next)))) {
+                    next++;
+                }
                 int from = (int) (start - winner.region().destination());
                 int to = (int) (points.get(next) - winner.region().destination());
                 result.add(new RuntimeRegion(start, Arrays.copyOfRange(winner.bytes(), from, to),
@@ -122,14 +130,18 @@ public final class MarlinScatterImage {
         for (int i = writes.size() - 1; i >= 0; i--) {
             Restored entry = writes.get(i);
             long start = entry.region().destination();
-            if (address >= start && address - start < entry.region().length()) return entry;
+            if (address >= start && address - start < entry.region().length()) {
+                return entry;
+            }
         }
         return null;
     }
 
     private static byte[] readRange(byte[] image, List<Restored> restored, long source, int length)
             throws IOException {
-        if (length > ADDRESS_LIMIT - source) throw new IOException("Marlin source wraps");
+        if (length > ADDRESS_LIMIT - source) {
+            throw new IOException("Marlin source wraps");
+        }
         byte[] bytes = new byte[length];
         // Overlay writes in execution order; require that all requested bytes are backed.
         BitSet covered = new BitSet(length);
@@ -137,7 +149,9 @@ public final class MarlinScatterImage {
         for (Restored entry : restored) {
             overlay(source, bytes, covered, entry.region().destination(), entry.bytes());
         }
-        if (covered.nextClearBit(0) < length) throw new IOException("Unmapped Marlin scatter source");
+        if (covered.nextClearBit(0) < length) {
+            throw new IOException("Unmapped Marlin scatter source");
+        }
         return bytes;
     }
 
@@ -162,12 +176,21 @@ public final class MarlinScatterImage {
         int p = 0;
         int n = 0;
         while (n < length) {
-            int tag = read(input, p++);
+            int tag = read(input, p);
+            p++;
             int literals = tag & 7;
             int count = tag >>> 4;
-            if (literals == 0) literals = read(input, p++);
-            if (count == 0) count = read(input, p++);
-            if (literals == 0) throw new IOException("Invalid Marlin literal count");
+            if (literals == 0) {
+                literals = read(input, p);
+                p++;
+            }
+            if (count == 0) {
+                count = read(input, p);
+                p++;
+            }
+            if (literals == 0) {
+                throw new IOException("Invalid Marlin literal count");
+            }
             literals--;
             if (literals > input.length - p || literals > length - n) {
                 throw new IOException("Invalid Marlin literal run");
@@ -176,24 +199,33 @@ public final class MarlinScatterImage {
             p += literals;
             n += literals;
             if ((tag & 8) != 0) {
-                int distance = read(input, p++);
+                int distance = read(input, p);
+                p++;
                 count += 2;
                 if (distance == 0 || distance > n || count > length - n) {
                     throw new IOException("Invalid Marlin backreference");
                 }
-                for (int i = 0; i < count; i++, n++) out[n] = out[n - distance];
+                for (int i = 0; i < count; i++, n++) {
+                    out[n] = out[n - distance];
+                }
             } else {
-                if (count > length - n) throw new IOException("Invalid Marlin zero run");
+                if (count > length - n) {
+                    throw new IOException("Invalid Marlin zero run");
+                }
                 Arrays.fill(out, n, n + count, (byte) 0);
                 n += count;
             }
-            if (literals == 0 && count == 0) throw new IOException("Empty Marlin token");
+            if (literals == 0 && count == 0) {
+                throw new IOException("Empty Marlin token");
+            }
         }
         return new Decoded(out, p);
     }
 
     private static int read(byte[] input, int offset) throws IOException {
-        if (offset >= input.length) throw new IOException("Truncated Marlin stream");
+        if (offset >= input.length) {
+            throw new IOException("Truncated Marlin stream");
+        }
         return Byte.toUnsignedInt(input[offset]);
     }
 }

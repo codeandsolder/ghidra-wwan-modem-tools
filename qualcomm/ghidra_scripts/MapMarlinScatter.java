@@ -32,7 +32,9 @@ public class MapMarlinScatter extends GhidraScript {
             throw new IOException("Use a fresh raw import at address zero before analysis");
         }
         byte[] image = new byte[(int) raw.getSize()];
-        if (memory.getBytes(raw.getStart(), image) != image.length) throw new IOException("Short raw image read");
+        if (memory.getBytes(raw.getStart(), image) != image.length) {
+            throw new IOException("Short raw image read");
+        }
         List<MarlinScatterImage.RuntimeRegion> regions = MarlinScatterImage.runtimeRegions(image);
         if (regions.isEmpty() || regions.getFirst().address() < VECTOR_END ||
                 regions.getFirst().address() >= image.length) {
@@ -63,19 +65,29 @@ public class MapMarlinScatter extends GhidraScript {
             }
         }
         var seeded = new HashSet<Long>();
-        for (int p = 0; p < VECTOR_END; p += 4) createData(toAddr(p), DWordDataType.dataType);
+        for (int p = 0; p < VECTOR_END; p += 4) {
+            createData(toAddr(p), DWordDataType.dataType);
+        }
         for (int p = 4; p < VECTOR_END; p += 4) {
             monitor.checkCancelled();
             long pointer = Integer.toUnsignedLong(vectors.getInt(p));
-            if ((pointer & 1) == 0 || !seeded.add(pointer)) continue;
+            if ((pointer & 1) == 0 || !seeded.add(pointer)) {
+                continue;
+            }
             var target = toAddr(pointer & ~1L);
             var block = memory.getBlock(target);
-            if (block == null || !block.isExecute()) continue;
+            if (block == null || !block.isExecute()) {
+                continue;
+            }
             String name = p == 4 ? "Reset" : "vector_" + Integer.toHexString(p / 4);
             createLabel(target, name, true, SourceType.ANALYSIS);
             currentProgram.getSymbolTable().addExternalEntryPoint(target);
-            if (getInstructionAt(target) == null) disassemble(target);
-            if (getInstructionAt(target) != null && getFunctionContaining(target) == null) createFunction(target, name);
+            if (getInstructionAt(target) == null) {
+                disassemble(target);
+            }
+            if (getInstructionAt(target) != null && getFunctionContaining(target) == null) {
+                createFunction(target, name);
+            }
         }
         println("Marlin scatter restored " + regions.size() + " runtime regions");
     }
@@ -84,7 +96,9 @@ public class MapMarlinScatter extends GhidraScript {
         for (int p = 4; p < VECTOR_END; p += 4) {
             long raw = Integer.toUnsignedLong(vectors.getInt(p));
             long target = raw & ~1L;
-            if ((raw & 1) != 0 && target >= address && target - address < size) return true;
+            if ((raw & 1) != 0 && target >= address && target - address < size) {
+                return true;
+            }
         }
         return false;
     }
