@@ -285,3 +285,9 @@ are treated as possible runtime targets: the script adds explicitly named
 snapshot comments and references, never modifies table bytes or converts BSS
 to initialized data. Multiple configurations can be supplied as separate
 named snapshots of the same address range.
+
+For several trace routines sharing the same ID argument, give their VAs
+as a comma-separated list. Each caller is decompiled only once, with
+bounded parallel workers; annotations are applied serially in deterministic
+address order. Optional arguments after the encoding select worker count
+(default 2, maximum 16) and per-function timeout in seconds (default 20).
