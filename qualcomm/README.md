@@ -207,3 +207,15 @@ and [UniFlash-Core](https://github.com/Evarentha/UniFlash-Core).
 SPRD v1 device tree tables are also supported: header and chipset/platform/revision
 entries, FDT-sized payloads, per-entry padding and shared identical extents.
 Reference format: https://github.com/Evarentha/unpack-sprd-dtb-python3.
+
+### UNISOC Marlin2 connectivity Cortex-M4 scatter loading
+
+For the SC9820E G4E `Marlin2_17A_RLS1` connectivity image (`modem_wcn.img`),
+import as raw `ARM:LE:32:Cortex` at address zero, and execute
+`MapMarlinScatter.java` as a pre-analysis script. It recognizes the observed
+startup variant, replays its ordered copy/decompression/zero operations, maps
+separate SRAM code at its actual runtime addresses, and seeds the Cortex vectors.
+The packed stream is staged before expansion; the temporary staging region is
+later zeroed. Do not normalize `0x10000000` pointers to low addresses. Keep the
+original raw file separately; this script replaces its source-only tail mapping
+in a fresh import. Other scatter-loader codecs are not interchangeable.
