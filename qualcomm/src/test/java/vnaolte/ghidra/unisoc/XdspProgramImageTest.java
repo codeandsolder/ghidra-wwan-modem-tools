@@ -70,6 +70,22 @@ class XdspProgramImageTest {
     }
 
     @Test
+    void recognizesTransferFamiliesWithoutAssigningUnverifiedSemantics() throws IOException {
+        int[] words = vectors();
+        int[] instructions = {0xf007, 80, 0xf017, 80, 0xf03f, 80, 0xf107, 80,
+                0xf13f, 80, 0xf147, 80, 0xf157, 80, 0xf177, 80,
+                0xf1b7, 80, 0xf1f7, 80, 0xf237, 80};
+        System.arraycopy(instructions, 0, words, 53, instructions.length);
+        XdspProgramImage image = XdspProgramImage.parse(snapshot(words));
+        assertEquals(24, image.transfers().size());
+        assertEquals("overlapping_opcode_candidate", image.transfers().get(18).evidence());
+        assertEquals("family_candidate", image.transfers().get(19).evidence());
+        assertEquals("relocation_supported_opcode", image.transfers().get(21).evidence());
+        assertFalse(XdspProgramImage.isTransferCandidate(-1));
+        assertFalse(XdspProgramImage.isTransferCandidate(0x1f137));
+    }
+
+    @Test
     void excludesOutOfRangeCandidates() throws IOException {
         int[] words = vectors();
         words[52] = 96;

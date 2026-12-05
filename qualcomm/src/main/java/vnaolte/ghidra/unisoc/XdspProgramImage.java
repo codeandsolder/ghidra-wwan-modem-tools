@@ -10,7 +10,32 @@ public final class XdspProgramImage {
     public static final int JUMP_CANDIDATE = 0xf137;
     public static final int CALL_CANDIDATE = 0xf177;
     public enum Layout { VECTOR_TABLE, BOOTSTRAP }
-    public record Transfer(int siteWord, int opcode, int targetWord, boolean vector) {}
+    public record Transfer(int siteWord, int opcode, int targetWord, boolean vector) {
+        /** Evidence applies to the encoding, not to an independently decoded instruction boundary. */
+        public String evidence() {
+            if (vector) {
+                return "vector";
+            }
+            if (opcode == 0xf017) {
+                return "overlapping_opcode_candidate";
+            }
+            return switch (opcode) {
+                case 0xf007, 0xf00f, 0xf01f, 0xf027, 0xf02f, 0xf037,
+                        0xf10f, 0xf11f, 0xf127, 0xf12f, 0xf137,
+                        0xf147, 0xf14f, 0xf15f, 0xf167, 0xf177 -> "relocation_supported_opcode";
+                default -> "family_candidate";
+            };
+        }
+    }
+
+    /** Observed direct-transfer encoding families; these can also occur in extension words. */
+    public static boolean isTransferCandidate(int word) {
+        if (word < 0 || word > 0xffff || (word & 7) != 7 || word == 0xf13f) {
+            return false;
+        }
+        int group = word & 0xffc0;
+        return group == 0xf000 || group == 0xf100 || group == 0xf140;
+    }
 
     private final byte[] bytes;
     private final Layout layout;
@@ -52,7 +77,7 @@ public final class XdspProgramImage {
         while (i < count - 1) {
             int opcode = word(bytes, i);
             int target = word(bytes, i + 1);
-            if ((opcode == JUMP_CANDIDATE || opcode == CALL_CANDIDATE)
+            if (isTransferCandidate(opcode)
                     && target >= 32 && target < count) {
                 transfers.add(new Transfer(i, opcode, target, vectors && i < 32 && i % 2 == 0));
                 i += 2;
