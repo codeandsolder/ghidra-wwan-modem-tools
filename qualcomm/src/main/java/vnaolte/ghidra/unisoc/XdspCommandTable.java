@@ -69,7 +69,8 @@ public final class XdspCommandTable {
         Set<Integer> found = new HashSet<>();
         int cursor = 32;
         while (cursor + 11 <= src.length / 2) {
-            int i = cursor++;
+            int i = cursor;
+            cursor++;
             if (word(src, i) != 0xa200) {
                 continue;
             }
