@@ -4,6 +4,8 @@
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +30,7 @@ public class RecoverArmThumbTables extends GhidraScript {
     private static final long ADDRESS_LIMIT = 1L << 32;
     private static final int MAX_ENTRIES = 65536;
     private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-    private record Table(String name, Address start, int count) {}
+    private record Table(String name, Address start, int count, Path snapshot) {}
     private record Slot(Table table, Address address, long raw, Address target) {}
     private enum Status { NULL, INVALID, FUNCTION, INTERIOR, MID_INSTRUCTION, DATA, FLOW, UNDECODED, INSTRUCTION, CREATED, FAILED }
 
@@ -38,7 +40,7 @@ public class RecoverArmThumbTables extends GhidraScript {
         if (currentProgram == null || args.length < 2 ||
                 !"ARM".equalsIgnoreCase(currentProgram.getLanguage().getProcessor().toString()) ||
                 currentProgram.getLanguage().isBigEndian() || currentProgram.getDefaultPointerSize() != WORD) {
-            throw new IllegalArgumentException("Expected little-endian 32-bit ARM; usage: output.tsv [--apply] name:hex-address:count ...");
+            throw new IllegalArgumentException("Expected little-endian 32-bit ARM; usage: output.tsv [--apply] name:hex-address:count[:snapshot-file] ...");
         }
         Register thumb = currentProgram.getRegister("TMode");
         if (thumb == null) {
@@ -54,7 +56,7 @@ public class RecoverArmThumbTables extends GhidraScript {
         }
         Map<Address, Status> results = new HashMap<>();
         try (var writer = new PrintWriter(Files.newBufferedWriter(Path.of(args[0]), StandardCharsets.UTF_8))) {
-            writer.println("table\tindex\tslot\traw_pointer\ttarget\tbefore\tafter");
+            writer.println("table\tindex\tslot\traw_pointer\ttarget\tbefore\tafter\tsource");
             for (int i = 0; i < slots.size(); i++) {
                 Slot slot = slots.get(i);
                 monitor.checkCancelled();
@@ -72,9 +74,10 @@ public class RecoverArmThumbTables extends GhidraScript {
                         annotate(slot);
                     }
                 }
-                writer.printf("%s\t%d\t%s\t%08x\t%s\t%s\t%s%n", slot.table().name(),
+                writer.printf("%s\t%d\t%s\t%08x\t%s\t%s\t%s\t%s%n", slot.table().name(),
                         slot.address().subtract(slot.table().start()) / WORD, slot.address(), slot.raw(),
-                        target == null ? "" : target.toString(), before, after);
+                        target == null ? "" : target.toString(), before, after,
+                        slot.table().snapshot() == null ? "program" : "snapshot");
             }
             if (writer.checkError()) {
                 throw new IOException("Could not write ARM Thumb table report");
@@ -94,8 +97,8 @@ public class RecoverArmThumbTables extends GhidraScript {
         int total = 0;
         Set<String> names = new HashSet<>();
         for (int i = first; i < args.length; i++) {
-            String[] parts = args[i].split(":", -1);
-            if (parts.length != 3 || !NAME.matcher(parts[0]).matches() || !names.add(parts[0])) {
+            String[] parts = args[i].split(":", 4);
+            if ((parts.length != 3 && parts.length != 4) || !NAME.matcher(parts[0]).matches() || !names.add(parts[0])) {
                 throw new IOException("Invalid table specification: " + args[i]);
             }
             long address = Long.parseUnsignedLong(parts[1].replaceFirst("^0[xX]", ""), 16);
@@ -107,10 +110,17 @@ public class RecoverArmThumbTables extends GhidraScript {
             total += count;
             Address start = toAddr(address);
             Address end = start.add((long) count * WORD - 1);
-            if (!currentProgram.getMemory().getLoadedAndInitializedAddressSet().contains(start, end)) {
+            Path snapshot = parts.length == 4 ? Path.of(parts[3]) : null;
+            var memory = currentProgram.getMemory();
+            if (snapshot == null ? !memory.getLoadedAndInitializedAddressSet().contains(start, end) :
+                    !memory.contains(start, end)) {
                 throw new IOException("Unmapped table bytes: " + args[i]);
             }
-            tables.add(new Table(parts[0], start, count));
+            if (snapshot != null && (!Files.isRegularFile(snapshot) ||
+                    Files.size(snapshot) != (long) count * WORD)) {
+                throw new IOException("Snapshot size must match table extent: " + args[i]);
+            }
+            tables.add(new Table(parts[0], start, count, snapshot));
         }
         if (tables.isEmpty()) {
             throw new IOException("No pointer tables supplied");
@@ -122,10 +132,18 @@ public class RecoverArmThumbTables extends GhidraScript {
         List<Slot> slots = new ArrayList<>();
         var memory = currentProgram.getMemory();
         for (Table table : tables) {
+            ByteBuffer snapshot = null;
+            if (table.snapshot() != null) {
+                byte[] bytes = Files.readAllBytes(table.snapshot());
+                if (bytes.length != table.count() * WORD) {
+                    throw new IOException("Snapshot size changed: " + table.name());
+                }
+                snapshot = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            }
             for (int i = 0; i < table.count(); i++) {
                 monitor.checkCancelled();
                 Address address = table.start().add((long) i * WORD);
-                long raw = Integer.toUnsignedLong(memory.getInt(address));
+                long raw = Integer.toUnsignedLong(snapshot == null ? memory.getInt(address) : snapshot.getInt(i * WORD));
                 Address target = (raw & 1) == 0 ? null : toAddr(raw & ~1L);
                 slots.add(new Slot(table, address, raw, target));
             }
@@ -224,7 +242,19 @@ public class RecoverArmThumbTables extends GhidraScript {
     private void annotate(Slot slot) throws Exception {
         var listing = currentProgram.getListing();
         Address address = slot.address();
-        if (listing.getInstructionContaining(address) == null && listing.getDefinedDataContaining(address) == null) {
+        if (listing.getInstructionContaining(address) != null) {
+            return;
+        }
+        if (slot.table().snapshot() != null) {
+            // Preserve the actual static image, including BSS zeroes. A replay
+            // snapshot is evidence of a possible runtime value, not initial data.
+            String comment = "Runtime snapshot " + slot.table().name() + ": 0x" +
+                    Long.toHexString(slot.raw());
+            String old = getEOLComment(address);
+            if (old == null || !old.contains(comment)) {
+                setEOLComment(address, old == null ? comment : old + "\n" + comment);
+            }
+        } else if (listing.getDefinedDataContaining(address) == null) {
             createData(address, DWordDataType.dataType);
         }
         // Thumb pointers encode the mode bit; retain the raw word and make the
