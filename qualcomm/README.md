@@ -386,3 +386,17 @@ program and annotate only targets preceded by F1B7/F1F7 or F237 0000. These
 are candidate function boundaries, not native disassembly. Same-image stores
 get DATA references; cross-image initializer operands do not get incorrect
 references into the target image.
+
+### XDSP inferred relative control flow
+
+`RecoverUnisocXdspRelativeFlow.java snapshot.raw report.tsv [--apply]`
+
+The current evidence-based model treats A000-A3FF, 7000-707F and 2A80-2AFF
+as two-word families in addition to the previously recovered transfer/repeat
+operands. E-family words outside those operands are relative transfer
+candidates, with a signed nine-bit displacement in bits 11:3 and an
+uninterpreted condition field in bits 2:0. The destination is the source
+program word plus the displacement. Conflicting and out-of-image destinations
+are reported but never applied. On the 18 distinct observed donor images,
+7,617 candidates have no operand or range conflicts; alternative PC bases
+do not satisfy that check. This is not a native ISA decoder.
