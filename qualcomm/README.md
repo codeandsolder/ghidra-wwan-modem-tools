@@ -276,3 +276,12 @@ Arguments: DLL, trace callee VA, zero-based ID argument index, immutable
 literal start, immutable literal end (exclusive), optional charset.
 For the G4E SC9820E MECP image: callee `0x8b2a2534`, argument `1`,
 literal interval `0x8ac30000 0x8b7b2b60`.
+
+For replayed or captured runtime-only tables, append a raw little-endian
+snapshot path to the table specification: `name:hex-address:count:snapshot.bin`.
+The file must contain exactly four bytes per slot, and the original table
+range must already be mapped (initialized or uninitialized). Snapshot values
+are treated as possible runtime targets: the script adds explicitly named
+snapshot comments and references, never modifies table bytes or converts BSS
+to initialized data. Multiple configurations can be supplied as separate
+named snapshots of the same address range.
