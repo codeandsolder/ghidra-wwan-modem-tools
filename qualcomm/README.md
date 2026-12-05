@@ -364,7 +364,7 @@ Nine records and 54 streams were checked against an independent extractor,
 yielding 22,428,330 bytes. The plugin does not verify signatures, assign
 runtime addresses to other streams, or claim that arbitrary delta variants
 use the same layout.
-; /^>>>>>>> 0dc3f06 /d
+
 ### XDSP command/action initializer correlation
 
 `RecoverUnisocXdspCommands.java source.raw target.raw r5-pointers.bin host-base-hex report.tsv [--apply]`
