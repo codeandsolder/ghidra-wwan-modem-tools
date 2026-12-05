@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class XdspCommandTableTest {
     private static final long HOST = 0x60410000L;
 
-    private static XdspProgramImage image(int[] words) throws IOException {
+    private static XdspProgramImage image(int... words) throws IOException {
         ByteBuffer bytes = ByteBuffer.allocate(words.length * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < words.length; i += 2) {
             bytes.putShort((short) words[i + 1]);

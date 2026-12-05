@@ -67,7 +67,9 @@ public final class XdspCommandTable {
         byte[] dst = target.normalizedBytes();
         List<Handler> handlers = new ArrayList<>();
         Set<Integer> found = new HashSet<>();
-        for (int i = 32; i + 11 <= src.length / 2; i++) {
+        int cursor = 32;
+        while (cursor + 11 <= src.length / 2) {
+            int i = cursor++;
             if (word(src, i) != 0xa200) {
                 continue;
             }
@@ -91,7 +93,7 @@ public final class XdspCommandTable {
                             operand, destination, boundary(dst, destination)));
                 }
             }
-            i = stores + 3 * ACTION_COUNT - 1;
+            cursor = stores + 3 * ACTION_COUNT;
         }
         List<Integer> missing = new ArrayList<>();
         for (var entry : commands.entrySet()) {
