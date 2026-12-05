@@ -19,12 +19,7 @@ public final class XdspProgramImage {
             if (opcode == 0xf017) {
                 return "overlapping_opcode_candidate";
             }
-            return switch (opcode) {
-                case 0xf007, 0xf00f, 0xf01f, 0xf027, 0xf02f, 0xf037,
-                        0xf10f, 0xf11f, 0xf127, 0xf12f, 0xf137,
-                        0xf147, 0xf14f, 0xf15f, 0xf167, 0xf177 -> "relocation_supported_opcode";
-                default -> "family_candidate";
-            };
+            return opcode == 0xf157 ? "context_supported_opcode" : "relocation_supported_opcode";
         }
     }
 
@@ -37,14 +32,32 @@ public final class XdspProgramImage {
         return group == 0xf000 || group == 0xf100 || group == 0xf140;
     }
 
+    /** D0xx block-repeat candidate: low byte is a count field, operand bit 15 a separate flag. */
+    public record RepeatBlock(int siteWord, int opcode, int operandWord) {
+        public int endWord() {
+            return operandWord & 0x7fff;
+        }
+
+        public int countField() {
+            return opcode & 0xff;
+        }
+
+        public boolean flag() {
+            return (operandWord & 0x8000) != 0;
+        }
+    }
+
     private final byte[] bytes;
     private final Layout layout;
     private final List<Transfer> transfers;
+    private final List<RepeatBlock> repeatBlocks;
 
-    private XdspProgramImage(byte[] bytes, Layout layout, List<Transfer> transfers) {
+    private XdspProgramImage(byte[] bytes, Layout layout, List<Transfer> transfers,
+            List<RepeatBlock> repeatBlocks) {
         this.bytes = bytes;
         this.layout = layout;
         this.transfers = List.copyOf(transfers);
+        this.repeatBlocks = List.copyOf(repeatBlocks);
     }
 
     /** Input is the little-endian byte representation of consecutive R5 32-bit writes. */
@@ -73,6 +86,7 @@ public final class XdspProgramImage {
             throw new IOException("Unrecognized XDSP vector or bootstrap layout");
         }
         List<Transfer> transfers = new ArrayList<>();
+        List<RepeatBlock> repeatBlocks = new ArrayList<>();
         int i = 0;
         while (i < count - 1) {
             int opcode = word(bytes, i);
@@ -81,11 +95,16 @@ public final class XdspProgramImage {
                     && target >= 32 && target < count) {
                 transfers.add(new Transfer(i, opcode, target, vectors && i < 32 && i % 2 == 0));
                 i += 2;
+            } else if ((opcode & 0xff00) == 0xd000 && (target & 0x7fff) >= i + 2
+                    && (target & 0x7fff) < count) {
+                repeatBlocks.add(new RepeatBlock(i, opcode, target));
+                i += 2;
             } else {
                 i++;
             }
         }
-        return new XdspProgramImage(bytes, vectors ? Layout.VECTOR_TABLE : Layout.BOOTSTRAP, transfers);
+        return new XdspProgramImage(bytes, vectors ? Layout.VECTOR_TABLE : Layout.BOOTSTRAP,
+                transfers, repeatBlocks);
     }
 
     private static boolean hasPrologue(byte[] bytes, int start) {
@@ -111,5 +130,9 @@ public final class XdspProgramImage {
 
     public List<Transfer> transfers() {
         return transfers;
+    }
+
+    public List<RepeatBlock> repeatBlocks() {
+        return repeatBlocks;
     }
 }

@@ -16,7 +16,7 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
     public void run() throws Exception {
         String[] args = getScriptArgs();
         if (args.length != 3 && (args.length != 4 || !"--apply".equals(args[3]))) {
-            throw new IllegalArgumentException("snapshot.bin normalized.bin transfers.tsv [--apply]");
+            throw new IllegalArgumentException("snapshot.bin normalized.bin references.tsv [--apply]");
         }
         XdspProgramImage image = XdspProgramImage.parse(Files.readAllBytes(Path.of(args[0])));
         byte[] normalized = image.normalizedBytes();
@@ -36,21 +36,40 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
         }
         Files.write(Path.of(args[1]), normalized);
         try (PrintWriter report = new PrintWriter(Files.newBufferedWriter(Path.of(args[2])))) {
-            report.println("site_word\topcode\ttarget_word\tevidence");
+            report.println("site_word\topcode\ttarget_word\tevidence\toperand_word");
             for (XdspProgramImage.Transfer transfer : image.transfers()) {
                 monitor.checkCancelled();
-                report.printf("%04x\t%04x\t%04x\t%s%n", transfer.siteWord(), transfer.opcode(),
-                        transfer.targetWord(), transfer.evidence());
+                report.printf("%04x\t%04x\t%04x\t%s\t%04x%n", transfer.siteWord(), transfer.opcode(),
+                        transfer.targetWord(), transfer.evidence(), transfer.targetWord());
                 if (apply) {
                     annotate(transfer);
                 }
             }
+            for (XdspProgramImage.RepeatBlock block : image.repeatBlocks()) {
+                monitor.checkCancelled();
+                report.printf("%04x\t%04x\t%04x\trepeat_end_candidate\t%04x%n",
+                        block.siteWord(), block.opcode(), block.endWord(), block.operandWord());
+                if (apply) {
+                    annotateRepeat(block);
+                }
+            }
             if (report.checkError()) {
-                throw new IOException("Failed to write transfer report");
+                throw new IOException("Failed to write reference report");
             }
         }
         println("XDSP " + image.layout() + " words=" + normalized.length / 2
-                + " transfers=" + image.transfers().size());
+                + " transfers=" + image.transfers().size() + " repeat_blocks=" + image.repeatBlocks().size());
+    }
+
+    private void annotateRepeat(XdspProgramImage.RepeatBlock block) throws Exception {
+        Address base = currentProgram.getImageBase();
+        Address site = base.add(2L * block.siteWord());
+        Address target = base.add(2L * block.endWord());
+        createLabel(target, String.format("xdsp_repeat_end_word_%04x", block.endWord()), false);
+        currentProgram.getReferenceManager().addMemoryReference(site, target, RefType.DATA,
+                SourceType.ANALYSIS, -1);
+        setPreComment(site, String.format("XDSP repeat candidate: count field %02x, flag %s, end word %04x",
+                block.countField(), block.flag(), block.endWord()));
     }
 
     private void annotate(XdspProgramImage.Transfer transfer) throws Exception {

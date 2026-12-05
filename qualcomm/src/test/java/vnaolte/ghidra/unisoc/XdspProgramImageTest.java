@@ -79,10 +79,29 @@ class XdspProgramImageTest {
         XdspProgramImage image = XdspProgramImage.parse(snapshot(words));
         assertEquals(24, image.transfers().size());
         assertEquals("overlapping_opcode_candidate", image.transfers().get(18).evidence());
-        assertEquals("family_candidate", image.transfers().get(19).evidence());
+        assertEquals("relocation_supported_opcode", image.transfers().get(19).evidence());
+        assertEquals("context_supported_opcode", image.transfers().get(22).evidence());
         assertEquals("relocation_supported_opcode", image.transfers().get(21).evidence());
         assertFalse(XdspProgramImage.isTransferCandidate(-1));
         assertFalse(XdspProgramImage.isTransferCandidate(0x1f137));
+    }
+
+    @Test
+    void preservesRepeatOperandFlagAndRejectsBackwardOrOutOfRangeEnd() throws IOException {
+        int[] words = vectors();
+        int[] instructions = {0xd0a0, 0x8037, 0xf13f, 0xd001, 60, 0xf13f,
+                0xd002, 55, 0xd003, 96, 0xd100, 80};
+        System.arraycopy(instructions, 0, words, 53, instructions.length);
+        XdspProgramImage image = XdspProgramImage.parse(snapshot(words));
+        assertEquals(2, image.repeatBlocks().size());
+        var first = image.repeatBlocks().getFirst();
+        assertEquals(53, first.siteWord());
+        assertEquals(55, first.endWord());
+        assertEquals(0x8037, first.operandWord());
+        assertEquals(0xa0, first.countField());
+        assertTrue(first.flag());
+        assertEquals(60, image.repeatBlocks().getLast().endWord());
+        assertFalse(image.repeatBlocks().getLast().flag());
     }
 
     @Test
