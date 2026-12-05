@@ -113,6 +113,9 @@ public class MapMarlinScatter extends GhidraScript {
             }
             executableCopies.add(address);
         }
+        if (!armVectors(image)) {
+            throw new IOException("Invalid legacy ARM vector table");
+        }
         var memory = currentProgram.getMemory();
         memory.removeBlock(memory.getBlock(toAddr(0)), monitor);
         long cursor = 0;
@@ -182,11 +185,15 @@ public class MapMarlinScatter extends GhidraScript {
         var seeded = new HashSet<Long>();
         var thumb = currentProgram.getRegister("TMode");
         for (int p = 0; p < 0x20; p += 4) {
+            createData(toAddr(base + 0x20 + p), DWordDataType.dataType);
+        }
+        for (int p = 0; p < 0x20; p += 4) {
             monitor.checkCancelled();
             var vector = toAddr(base + p);
-            currentProgram.getProgramContext().setValue(thumb, vector, vector, BigInteger.ZERO);
-            disassemble(vector);
-            createData(toAddr(base + 0x20 + p), DWordDataType.dataType);
+            if (getInstructionAt(vector) == null) {
+                currentProgram.getProgramContext().setValue(thumb, vector, vector, BigInteger.ZERO);
+                disassemble(vector);
+            }
             long pointer = Integer.toUnsignedLong(data.getInt(0x20 + p));
             var target = toAddr(pointer & ~1L);
             var block = currentProgram.getMemory().getBlock(target);
@@ -194,13 +201,16 @@ public class MapMarlinScatter extends GhidraScript {
                 continue;
             }
             String name = "arm_vector_" + Long.toHexString(base) + "_" + Integer.toHexString(p / 4);
-            currentProgram.getProgramContext().setValue(thumb, target, target,
-                    BigInteger.valueOf(pointer & 1));
+            BigInteger mode = BigInteger.valueOf(pointer & 1);
+            if (getInstructionAt(target) == null) {
+                currentProgram.getProgramContext().setValue(thumb, target, target, mode);
+                disassemble(target);
+            } else if (!mode.equals(currentProgram.getProgramContext().getValue(thumb, target, false))) {
+                printerr("Skipping conflicting vector target " + target);
+                continue;
+            }
             createLabel(target, name, true, SourceType.ANALYSIS);
             currentProgram.getSymbolTable().addExternalEntryPoint(target);
-            if (getInstructionAt(target) == null) {
-                disassemble(target);
-            }
             if (getInstructionAt(target) != null && getFunctionContaining(target) == null) {
                 createFunction(target, name);
             }
