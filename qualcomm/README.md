@@ -207,3 +207,19 @@ and [UniFlash-Core](https://github.com/Evarentha/UniFlash-Core).
 SPRD v1 device tree tables are also supported: header and chipset/platform/revision
 entries, FDT-sized payloads, per-entry padding and shared identical extents.
 Reference format: https://github.com/Evarentha/unpack-sprd-dtb-python3.
+
+### ARM scatter-loaded modem RAM
+
+`MapArmScatterImage.java` reconstructs initialized and zero-initialized RAM from
+an ARM scatter table, including the verified MECP LZ stream and both absolute
+and table-relative handler encoding. Import the original firmware at its
+documented runtime base first, then supply the original image, runtime base,
+table-offset anchor and independently identified decompress/copy/zero handler
+addresses. Optional trailing destination addresses mark copied code executable.
+The script rejects overlapping destinations and existing blocks; it does not
+guess a table or mark arbitrary initialized data executable.
+
+For the SC9820E G4E donor MECPV1.0, the verified arguments are:
+`mecp.bin 0x8ac30000 0x8b68aabc 0x8b68aac4 0x8b68ab28 0x8b68ab44 0x0 0x400`.
+The original decompressor produces 245844 bytes from 135421 input bytes;
+the table includes three direct copy regions and seven zero-fill regions.
