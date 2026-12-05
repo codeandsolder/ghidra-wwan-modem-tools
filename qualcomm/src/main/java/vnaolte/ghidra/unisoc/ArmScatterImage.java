@@ -50,23 +50,32 @@ public final class ArmScatterImage {
             // then forces Thumb state. An odd word is not an ordinary Thumb pointer.
             long handler = ((encoded & 1) == 0 ? encoded : (start - 1 - encoded) & 0xffffffffL) & ~1L;
             Operation op;
-            if (handler == (decompress & ~1L)) op = Operation.DECOMPRESS;
-            else if (handler == (copy & ~1L)) op = Operation.COPY;
-            else if (handler == (zero & ~1L)) op = Operation.ZERO;
-            else throw new IOException("Unknown scatter handler: " + Long.toHexString(handler));
+            if (handler == (decompress & ~1L)) {
+                op = Operation.DECOMPRESS;
+            } else if (handler == (copy & ~1L)) {
+                op = Operation.COPY;
+            } else if (handler == (zero & ~1L)) {
+                op = Operation.ZERO;
+            } else {
+                throw new IOException("Unknown scatter handler: " + Long.toHexString(handler));
+            }
             if (length == 0 || length > ADDRESS_LIMIT - dst) {
                 throw new IOException("Invalid scatter destination range");
             }
             if (op != Operation.DECOMPRESS && (length & 3) != 0) {
                 throw new IOException("Unaligned word-copy or zero length");
             }
-            if (op != Operation.ZERO) offset(image, base, src, op == Operation.COPY ? length : 1);
+            if (op != Operation.ZERO) {
+                offset(image, base, src, op == Operation.COPY ? length : 1);
+            }
             regions.add(new Region(src, dst, length, op));
         }
         List<Region> ordered = regions.stream().sorted(Comparator.comparingLong(Region::destination)).toList();
         long previousEnd = 0;
         for (Region region : ordered) {
-            if (region.destination() < previousEnd) throw new IOException("Overlapping scatter destinations");
+            if (region.destination() < previousEnd) {
+                throw new IOException("Overlapping scatter destinations");
+            }
             previousEnd = region.destination() + region.length();
         }
         return List.copyOf(regions);
@@ -78,38 +87,61 @@ public final class ArmScatterImage {
             throw new IOException("Invalid scatter decode bounds");
         }
         // Every token emits at most 257 backreference bytes plus 254 literals.
-        if (length > (long) (end - start) * 511) throw new IOException("Impossible scatter expansion");
+        if (length > (long) (end - start) * 511) {
+            throw new IOException("Impossible scatter expansion");
+        }
         byte[] out = new byte[length];
         int p = start;
         int n = 0;
         while (n < length) {
-            int tag = read(input, p++, end);
+            int tag = read(input, p, end);
+            p++;
             int literals = tag & 3;
             int match = tag >>> 4;
-            if (literals == 0) literals = read(input, p++, end);
-            if (match == 0) match = read(input, p++, end);
-            if (literals == 0) throw new IOException("Zero scatter literal count");
+            if (literals == 0) {
+                literals = read(input, p, end);
+                p++;
+            }
+            if (match == 0) {
+                match = read(input, p, end);
+                p++;
+            }
+            if (literals == 0) {
+                throw new IOException("Zero scatter literal count");
+            }
             literals--;
-            if (literals > end - p || literals > length - n) throw new IOException("Invalid scatter literal run");
+            if (literals > end - p || literals > length - n) {
+                throw new IOException("Invalid scatter literal run");
+            }
             System.arraycopy(input, p, out, n, literals);
             p += literals;
             n += literals;
             if (match != 0) {
-                int distance = read(input, p++, end);
+                int distance = read(input, p, end);
+                p++;
                 int mode = tag & 12;
-                distance += mode == 12 ? read(input, p++, end) << 8 : mode << 6;
+                if (mode == 12) {
+                    distance += read(input, p, end) << 8;
+                    p++;
+                } else {
+                    distance += mode << 6;
+                }
                 int count = match + 2;
                 if (distance == 0 || distance > n || count > length - n) {
                     throw new IOException("Invalid scatter backreference");
                 }
-                for (int i = 0; i < count; i++, n++) out[n] = out[n - distance];
+                for (int i = 0; i < count; i++, n++) {
+                    out[n] = out[n - distance];
+                }
             }
         }
         return new Decoded(out, p - start);
     }
 
     private static int read(byte[] input, int index, int end) throws IOException {
-        if (index >= end) throw new IOException("Truncated scatter stream");
+        if (index >= end) {
+            throw new IOException("Truncated scatter stream");
+        }
         return Byte.toUnsignedInt(input[index]);
     }
 }

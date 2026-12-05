@@ -24,7 +24,9 @@ public class MapArmScatterImage extends GhidraScript {
         var regions = ArmScatterImage.parse(image, base, Long.decode(args[2]),
             Long.decode(args[3]), Long.decode(args[4]), Long.decode(args[5]));
         Set<Long> executable = new HashSet<>();
-        for (int i = 6; i < args.length; i++) executable.add(Long.decode(args[i]));
+        for (int i = 6; i < args.length; i++) {
+            executable.add(Long.decode(args[i]));
+        }
         var mem = currentProgram.getMemory();
         // Preflight all regions before changing the program.
         var mappings = new ArrayList<Mapping>();
