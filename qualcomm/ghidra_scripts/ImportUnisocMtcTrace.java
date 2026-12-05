@@ -10,24 +10,33 @@ import ghidra.program.model.pcode.Varnode;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import vnaolte.ghidra.unisoc.MtcTraceDictionary;
 
 public class ImportUnisocMtcTrace extends GhidraScript {
     private static final long U32_MASK = 0xffffffffL;
     private static final int MAX_DEPTH = 32;
 
+    private record Match(Address function, Address site, long callee, MtcTraceDictionary.Entry entry) {}
+    private record Batch(List<Match> matches, List<Address> failed) {}
+
     @Override public void run() throws Exception {
         String[] args = getScriptArgs();
-        if (args.length != 5 && args.length != 6) {
+        if (args.length < 5 || args.length > 8) {
             throw new IllegalArgumentException(
-                "Expected DLL, trace callee VA, zero-based ID argument index, immutable literal start/end-exclusive, [charset]");
+                "Expected DLL, comma-separated trace callee VAs, zero-based ID argument index, immutable literal start/end-exclusive, [charset], [workers], [timeout-seconds]");
         }
         byte[] image = Files.readAllBytes(Path.of(args[0]));
-        Charset charset = Charset.forName(args.length == 6 ? args[5] : "GB18030");
+        Charset charset = Charset.forName(args.length >= 6 ? args[5] : "GB18030");
         var tables = MtcTraceDictionary.locate(image, charset);
         if (tables.size() != 1) {
             throw new IllegalArgumentException("Expected one MTC table, found " + tables.size());
@@ -39,7 +48,21 @@ public class ImportUnisocMtcTrace extends GhidraScript {
                 dictionary.put(entry.id(), entry);
             }
         }
-        Address callee = toAddr(Long.decode(args[1]));
+        Set<Long> callees = new HashSet<>();
+        for (String target : args[1].split(",", -1)) {
+            long address = Long.decode(target);
+            if (address < 0 || address > U32_MASK || !callees.add(address)) {
+                throw new IllegalArgumentException("Invalid or duplicate trace target: " + target);
+            }
+        }
+        int workers = args.length >= 7 ? Integer.parseInt(args[6]) : 2;
+        if (workers < 1 || workers > 16) {
+            throw new IllegalArgumentException("Worker count must be between 1 and 16");
+        }
+        int timeout = args.length == 8 ? Integer.parseInt(args[7]) : 20;
+        if (timeout <= 0 || timeout > 600) {
+            throw new IllegalArgumentException("Invalid per-function timeout");
+        }
         int argument = Integer.parseInt(args[2]);
         long start = Long.decode(args[3]);
         long end = Long.decode(args[4]);
@@ -47,63 +70,109 @@ public class ImportUnisocMtcTrace extends GhidraScript {
             throw new IllegalArgumentException("Invalid trace call argument or literal interval");
         }
         Set<Function> callers = new HashSet<>();
-        for (var reference : getReferencesTo(callee)) {
-            if (!reference.getReferenceType().isCall()) {
-                continue;
-            }
-            Function caller = getFunctionContaining(reference.getFromAddress());
-            if (caller != null) {
-                callers.add(caller);
+        for (long callee : callees) {
+            for (var reference : getReferencesTo(toAddr(callee))) {
+                if (!reference.getReferenceType().isCall()) {
+                    continue;
+                }
+                Function caller = getFunctionContaining(reference.getFromAddress());
+                if (caller != null) {
+                    callers.add(caller);
+                }
             }
         }
-        int matches = 0;
+        List<Function> ordered = callers.stream().sorted(
+                Comparator.comparing(Function::getEntryPoint)).toList();
+        AtomicInteger next = new AtomicInteger();
+        AtomicInteger done = new AtomicInteger();
+        List<Match> matches = new ArrayList<>();
+        List<Address> failed = new ArrayList<>();
+        println("MTC_START records=" + dictionary.size() + " callers=" + callers.size() +
+                " callees=" + callees.size() + " workers=" + workers);
+        try (var executor = Executors.newFixedThreadPool(workers)) {
+            List<Callable<Batch>> jobs = new ArrayList<>();
+            for (int i = 0; i < Math.min(workers, ordered.size()); i++) {
+                jobs.add(() -> analyze(ordered, next, done, callees, dictionary, argument, start, end, timeout));
+            }
+            for (var future : executor.invokeAll(jobs)) {
+                Batch batch = future.get();
+                matches.addAll(batch.matches());
+                failed.addAll(batch.failed());
+            }
+        }
+        matches.sort(Comparator.comparing(Match::site).thenComparingLong(Match::callee)
+                .thenComparingLong(m -> m.entry().id()));
         int annotated = 0;
-        int failed = 0;
-        Set<Function> resolved = new HashSet<>();
+        Set<Address> resolved = new HashSet<>();
+        Map<Address, Set<Long>> siteIds = new HashMap<>();
+        for (Match match : matches) {
+            monitor.checkCancelled();
+            var entry = match.entry();
+            String comment = "MTC " + Long.toHexString(entry.id()) + " [" + entry.group() + "] " +
+                    entry.source() + ":" + entry.line() + " " + entry.format().replace("\r", "\\r").replace("\n", "\\n");
+            String old = getEOLComment(match.site());
+            if (old == null || !old.contains(comment)) {
+                setEOLComment(match.site(), old == null ? comment : old + "\n" + comment);
+                annotated++;
+            }
+            println("MTC_MATCH " + match.function() + " " + match.site() + " " + comment);
+            resolved.add(match.function());
+            siteIds.computeIfAbsent(match.site(), ignored -> new HashSet<>()).add(entry.id());
+        }
+        failed.stream().sorted().forEach(a -> println("MTC_FAILED " + a));
+        println("MTC_SUMMARY records=" + dictionary.size() + " callers=" + callers.size() +
+            " observations=" + matches.size() + " unique_sites=" + siteIds.size() +
+            " ambiguous_sites=" + siteIds.values().stream().filter(ids -> ids.size() > 1).count() +
+            " functions=" + resolved.size() +
+            " annotated=" + annotated + " decompile_failed=" + failed.size());
+    }
+
+    private Batch analyze(List<Function> callers, AtomicInteger next, AtomicInteger done, Set<Long> callees,
+            Map<Long, MtcTraceDictionary.Entry> dictionary, int argument, long start, long end, int timeout)
+            throws Exception {
+        List<Match> matches = new ArrayList<>();
+        List<Address> failed = new ArrayList<>();
         var decompiler = new DecompInterface();
         try {
+            decompiler.toggleCCode(false);
             if (!decompiler.openProgram(currentProgram)) {
                 throw new IllegalStateException("Could not open program in decompiler");
             }
-            for (Function caller : callers.stream().sorted(
-                    java.util.Comparator.comparing(Function::getEntryPoint)).toList()) {
+            while (true) {
                 monitor.checkCancelled();
-                var result = decompiler.decompileFunction(caller, 20, monitor);
+                int index = next.getAndIncrement();
+                if (index >= callers.size()) {
+                    break;
+                }
+                Function caller = callers.get(index);
+                var result = decompiler.decompileFunction(caller, timeout, monitor);
+                int completed = done.incrementAndGet();
+                if (completed % 250 == 0) {
+                    println("MTC_PROGRESS " + completed + "/" + callers.size());
+                }
                 if (!result.decompileCompleted()) {
-                    failed++;
+                    failed.add(caller.getEntryPoint());
                     continue;
                 }
                 var iterator = result.getHighFunction().getPcodeOps();
                 while (iterator.hasNext()) {
                     var op = iterator.next();
-                    if (op.getOpcode() != PcodeOp.CALL || op.getInput(0).getOffset() != callee.getOffset() ||
+                    if (op.getOpcode() != PcodeOp.CALL || !callees.contains(op.getInput(0).getOffset()) ||
                             op.getNumInputs() <= argument + 1) {
                         continue;
                     }
                     Long id = constant(op.getInput(argument + 1), start, end, 0);
                     var entry = dictionary.get(id);
-                    if (entry == null) {
-                        continue;
+                    if (entry != null) {
+                        matches.add(new Match(caller.getEntryPoint(), op.getSeqnum().getTarget(),
+                                op.getInput(0).getOffset(), entry));
                     }
-                    Address site = op.getSeqnum().getTarget();
-                    String comment = "MTC " + Long.toHexString(id) + " [" + entry.group() + "] " +
-                        entry.source() + ":" + entry.line() + " " + entry.format().replace("\r", "\\r").replace("\n", "\\n");
-                    String old = getEOLComment(site);
-                    if (old == null || !old.contains(comment)) {
-                        setEOLComment(site, old == null ? comment : old + "\n" + comment);
-                        annotated++;
-                    }
-                    println("MTC_MATCH " + caller.getEntryPoint() + " " + site + " " + comment);
-                    matches++;
-                    resolved.add(caller);
                 }
             }
         } finally {
             decompiler.dispose();
         }
-        println("MTC_SUMMARY records=" + dictionary.size() + " callers=" + callers.size() +
-            " matches=" + matches + " functions=" + resolved.size() +
-            " annotated=" + annotated + " decompile_failed=" + failed);
+        return new Batch(List.copyOf(matches), List.copyOf(failed));
     }
 
     /** Resolve immutable literal loads and simple integer SSA expressions; reject unknown data. */
