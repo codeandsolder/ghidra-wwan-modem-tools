@@ -255,3 +255,24 @@ RecoverArmThumbTables.java report.tsv --apply marlin_callback_run0:eb128:330 hci
 Omit `--apply` for read-only inspection. The table address is hexadecimal and
 the slot count is decimal. Supply runtime-populated tables only after restoring
 their proven initialization separately; the script never invents their contents.
+
+### UNISOC MTC modem trace metadata
+
+`MtcTraceDictionary` discovers source/line/format dictionaries in PE32
+`mtcdbginfo.dll` files without loading or executing the Windows DLL.
+It validates consecutive trace IDs, group markers, section mappings,
+C-string extents and zero-initialized section tails; explicit table
+extents can also be parsed strictly. The caller selects the string
+encoding (GB18030 for the tested G4E donor).
+
+`ImportUnisocMtcTrace.java` annotates direct trace calls with dictionary
+source locations and formats. It only uses resolvable constants and
+literal loads from a caller-specified immutable address interval.
+Use debug metadata from the matching firmware version; a trace ID alone
+is not sufficient to establish version compatibility. It preserves
+existing comments and does not infer a function name from a log message.
+
+Arguments: DLL, trace callee VA, zero-based ID argument index, immutable
+literal start, immutable literal end (exclusive), optional charset.
+For the G4E SC9820E MECP image: callee `0x8b2a2534`, argument `1`,
+literal interval `0x8ac30000 0x8b7b2b60`.
