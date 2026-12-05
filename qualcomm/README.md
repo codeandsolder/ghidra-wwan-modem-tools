@@ -208,7 +208,7 @@ SPRD v1 device tree tables are also supported: header and chipset/platform/revis
 entries, FDT-sized payloads, per-entry padding and shared identical extents.
 Reference format: https://github.com/Evarentha/unpack-sprd-dtb-python3.
 
-### UNISOC Marlin2 connectivity Cortex-M4 scatter loading
+### UNISOC Marlin and Marlin2 connectivity scatter loading
 
 For the SC9820E G4E `Marlin2_17A_RLS1` connectivity image (`modem_wcn.img`),
 import as raw `ARM:LE:32:Cortex` at address zero, and execute
@@ -219,6 +219,16 @@ The packed stream is staged before expansion; the temporary staging region is
 later zeroed. Do not normalize `0x10000000` pointers to low addresses. Keep the
 original raw file separately; this script replaces its source-only tail mapping
 in a fresh import. Other scatter-loader codecs are not interchangeable.
+
+For the older SC2331 `Marlin_15C_SS_W16.09.3` image, use `ARM:LE:32:v5t`
+(raw at zero) and `MapMarlinScatter.java 0x8aad4`. Its ARM dispatcher switches
+to Thumb for the same short-distance codec, with two direct packed streams
+and twelve ordered scatter operations. Non-overwritten raw extents are
+retained, including the second code/constant extent; all-zero raw gaps are
+non-executable. ARM vector instruction tables are recognized and seeded;
+optional arguments identify independently verified executable COPY destinations
+(the SC2331 Thumb veneers at `0x8aad4`). The Cortex variant still uses the
+original staged stream and separate executable SRAM mapping.
 
 ### ARM scatter-loaded modem RAM
 
