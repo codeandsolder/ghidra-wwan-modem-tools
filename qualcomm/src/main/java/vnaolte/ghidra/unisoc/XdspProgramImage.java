@@ -48,12 +48,15 @@ public final class XdspProgramImage {
             throw new IOException("Unrecognized XDSP vector or bootstrap layout");
         }
         List<Transfer> transfers = new ArrayList<>();
-        for (int i = 0; i < count - 1; i++) {
+        int i = 0;
+        while (i < count - 1) {
             int opcode = word(bytes, i);
             int target = word(bytes, i + 1);
             if ((opcode == JUMP_CANDIDATE || opcode == CALL_CANDIDATE)
                     && target >= 32 && target < count) {
                 transfers.add(new Transfer(i, opcode, target, vectors && i < 32 && i % 2 == 0));
+                i += 2;
+            } else {
                 i++;
             }
         }

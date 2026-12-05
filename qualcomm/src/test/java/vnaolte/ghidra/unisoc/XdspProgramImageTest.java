@@ -8,7 +8,7 @@ import java.nio.ByteOrder;
 import org.junit.jupiter.api.Test;
 
 class XdspProgramImageTest {
-    private static byte[] snapshot(int[] words) {
+    private static byte[] snapshot(int... words) {
         ByteBuffer bytes = ByteBuffer.allocate(words.length * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < words.length; i += 2) {
             bytes.putShort((short) words[i + 1]);
