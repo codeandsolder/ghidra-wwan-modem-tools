@@ -229,6 +229,25 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
     (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
 ) unimpl
+# CQI final clamp (1..30), separate 0..30 counter and signed symmetric
+# saturation idioms corroborate these result-only signed20 operations.
+:MIN_R reg3,reg0 is high10=0x198 & reg3 & reg0 {
+    local left:4=(reg3 << 12) s>> 12;
+    local right:4=(reg0 << 12) s>> 12;
+    if (left s<= right) goto <done>;
+    reg3=reg0 & 0xfffff;
+    <done>
+}
+:MAX_R reg3,reg0 is high10=0x199 & reg3 & reg0 {
+    local left:4=(reg3 << 12) s>> 12;
+    local right:4=(reg0 << 12) s>> 12;
+    if (left s>= right) goto <done>;
+    reg3=reg0 & 0xfffff;
+    <done>
+}
+# Candidate decrement: one-bit test and repeat-count preparation, plus CQI
+# bidirectional search. Flag, latency, and overflow behavior unresolved.
+:DEC_R reg6 is high7=0x2c & reg6 & reg3_index=6 & low3=7 unimpl
 # Bit-mask sequences on peripheral read/write latches corroborate result semantics.
 :AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 { reg3=(reg3 & reg0) & 0xfffff; }
 :OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 { reg3=(reg3 | reg0) & 0xfffff; }

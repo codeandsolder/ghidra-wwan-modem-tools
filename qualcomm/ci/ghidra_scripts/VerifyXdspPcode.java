@@ -47,6 +47,7 @@ public class VerifyXdspPcode extends GhidraScript {
                     "Invalid overwide field must stay generic");
             println("XDSP p-code verified " + tests + " legal bitfield cases and invalid encoding fallback");
             verifyArithmetic(emulator, Integer.parseUnsignedInt(getScriptArgs()[1], 16), rng);
+            verifyClamp(emulator, Integer.parseUnsignedInt(getScriptArgs()[2], 16), rng);
         } finally {
             emulator.dispose();
         }
@@ -113,6 +114,49 @@ public class VerifyXdspPcode extends GhidraScript {
         require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown wide arithmetic");
         operands++;
         println("XDSP arithmetic verified " + cases + " result cases, " + operands + " operand checks");
+    }
+
+    private void verifyClamp(EmulatorHelper emulator, int start, Random rng) throws Exception {
+        int word = start;
+        int cases = 0;
+        int operands = 0;
+        int[] values = {0, 1, 0x7ffff, 0x80000, 0xfffff, rng.nextInt(1 << 20)};
+        for (int dst = 0; dst < 8; dst++) {
+            for (int src = 0; src < 8; src++) {
+                String destination = "R" + dst;
+                String source = "R" + src;
+                for (int operation = 0; operation < 2; operation++) {
+                    String mnemonic = operation == 0 ? "MIN_R" : "MAX_R";
+                    require((mnemonic + " " + destination + "," + source)
+                            .equals(getInstructionAt(toAddr(2L * word)).toString()), "Clamp operands");
+                    operands++;
+                    for (int initial : values) {
+                        for (int value : values) {
+                            emulator.writeRegister(destination, dst == src ? value : initial);
+                            emulator.writeRegister(source, value);
+                            emulator.writeRegister(emulator.getPCRegister(), 2L * word);
+                            require(emulator.step(monitor), "Clamp step: " + emulator.getLastError());
+                            require(emulator.getExecutionAddress().equals(toAddr(2L * (word + 1))), "Clamp length");
+                            int left = dst == src ? value : initial;
+                            int signedLeft = left << 12 >> 12;
+                            int signedRight = value << 12 >> 12;
+                            int expected = (operation == 0 ? Math.min(signedLeft, signedRight)
+                                    : Math.max(signedLeft, signedRight)) & 0xfffff;
+                            require(emulator.readRegister(destination).intValue() == expected, "Signed20 clamp result");
+                            require(dst == src || emulator.readRegister(source).intValue() == value, "Source clobbered");
+                            cases++;
+                        }
+                    }
+                    word++;
+                }
+            }
+            require(("DEC_R R" + dst).equals(getInstructionAt(toAddr(2L * word)).toString()), "Decrement selector");
+            word++;
+            operands++;
+        }
+        require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown unary variant");
+        operands++;
+        println("XDSP clamp verified " + cases + " result cases, " + operands + " operand checks");
     }
 
     private void step(EmulatorHelper emulator, int word) throws Exception {

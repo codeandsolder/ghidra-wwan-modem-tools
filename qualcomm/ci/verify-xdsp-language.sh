@@ -54,6 +54,14 @@ for ((dst=0;dst<4;dst++)); do
     done
 done
 words+=(0x67f1 0xf13f)
+printf -v clamp_start '%x' "${#words[@]}"
+for ((dst=0;dst<8;dst++)); do
+    for ((src=0;src<8;src++)); do
+        words+=("$((0x6600|(dst<<3)|src))" "$((0x6640|(dst<<3)|src))")
+    done
+    words+=("$((0x5837|(dst<<6)))")
+done
+words+=(0x583f 0xf13f)
 
 write_word() {
     local encoded
@@ -76,7 +84,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -116,6 +124,10 @@ if ! awk '/XDSP p-code verified 840 legal bitfield cases/{found=1} END{exit !fou
     exit 1
 fi
 if ! awk '/XDSP arithmetic verified 736 result cases, 289 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP clamp verified 4608 result cases, 137 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi
