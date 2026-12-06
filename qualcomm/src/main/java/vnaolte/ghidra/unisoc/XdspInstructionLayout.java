@@ -25,7 +25,7 @@ public final class XdspInstructionLayout {
     }
 
     /**
-     * Infer operand words using known transfer/repeat operands and the empirically
+     * Infer operand words using a sequential layout of transfer/repeat operands and the empirically
      * corroborated A000-A3FF, 7000-707F and 2A80-2AFF two-word encoding families.
      * Unknown opcodes are not assigned executable semantics.
      */
@@ -33,20 +33,13 @@ public final class XdspInstructionLayout {
         byte[] bytes = image.normalizedBytes();
         int count = bytes.length / 2;
         BitSet operands = new BitSet(count);
-        for (var transfer : image.transfers()) {
-            operands.set(transfer.siteWord() + 1);
-        }
-        for (var repeat : image.repeatBlocks()) {
-            operands.set(repeat.siteWord() + 1);
-        }
-        int cursor = 32;
+        int cursor = 0;
         while (cursor + 1 < count) {
-            if (!operands.get(cursor) && hasExtension(word(bytes, cursor))) {
+            int words = XdspProgramImage.instructionWords(word(bytes, cursor));
+            if (words == 2) {
                 operands.set(cursor + 1);
-                cursor += 2;
-            } else {
-                cursor++;
             }
+            cursor += words;
         }
         List<RelativeTransfer> relatives = new ArrayList<>();
         for (int site = 32; site < count; site++) {
@@ -67,12 +60,6 @@ public final class XdspInstructionLayout {
             relatives.add(new RelativeTransfer(site, opcode, displacement, opcode & 7, target, evidence));
         }
         return new XdspInstructionLayout(operands, relatives);
-    }
-
-    public static boolean hasExtension(int opcode) {
-        return opcode >= 0 && opcode <= 0xffff
-                && ((opcode & 0xfc00) == 0xa000 || (opcode & 0xff80) == 0x7000
-                || (opcode & 0xff80) == 0x2a80);
     }
 
     private static int word(byte[] bytes, int index) {

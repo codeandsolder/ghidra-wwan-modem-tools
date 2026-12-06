@@ -1,0 +1,136 @@
+# Experimental SC9820E WCDMA XDSP instruction layout.
+# Program addresses in Ghidra are byte offsets (two bytes per DSP program word).
+# Register names and most semantics are inferred. Never use as an execution model.
+define endian=little;
+define alignment=2;
+define space ram type=ram_space size=4 default;
+define space register type=register_space size=4;
+
+define register offset=0 size=4 [ R0 R1 R2 R3 R4 R5 R6 R7 ];
+define register offset=0x20 size=4 [ A0 A1 A2 A3 A4 A5 A6 A7 ];
+define register offset=0x40 size=4 [ I0 I1 I2 I3 I4 I5 I6 I7 ];
+define register offset=0x60 size=4 [ PC ];
+# Synthetic compiler-spec stack placeholder; actual stack/call ABI unknown.
+define register offset=0x64 size=4 [ SP_UNKNOWN ];
+define pcodeop xdsp_condition;
+define pcodeop xdsp_return_target;
+define pcodeop xdsp_interrupt_return_target;
+
+define token opword (16)
+    raw=(0,15) hex
+    high4=(12,15)
+    high6=(10,15)
+    high7=(9,15)
+    high8=(8,15)
+    high9=(7,15)
+    high13=(3,15)
+    high10=(6,15)
+    high5=(11,15)
+    alu_prefix=(8,15)
+    alu_sub=(6,6)
+    alu_variant=(7,7)
+    reg5=(5,7)
+    special=(0,4)
+    special_bank=(3,4)
+    low3=(0,2)
+    reg0=(0,2)
+    reg3=(3,5)
+    addr0=(0,2)
+    addr6=(6,8)
+    incr0=(0,2)
+    imm8=(3,10) hex
+    count8=(0,7) hex
+    cond_abs=(3,5)
+    cc_abs=(3,5)
+    cond_rel=(0,2)
+    cc_rel=(0,2)
+    disp9=(3,11) signed
+;
+define token longword (32)
+    ldi20_prefix=(7,15)
+    reg_long=(0,2)
+    imm_hi=(3,6)
+    imm_lo=(16,31)
+;
+define token extra (16)
+    extension=(0,15) hex
+    repeat_end=(0,14) hex
+    repeat_flag=(15,15)
+;
+
+attach variables [ reg0 reg3 reg5 reg_long ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
+attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
+attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
+
+abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
+reltarget: dest is disp9 [ dest=inst_start+2*disp9; ] { export *:4 dest; }
+imm20: value is imm_hi & imm_lo [ value=(imm_hi<<16)|imm_lo; ] { export *[const]:4 value; }
+
+# Exact candidate control flow, with unknown predicates/return mechanism represented
+# as opaque userops. No guessed flags or architectural stack implementation.
+:NOP is raw=0xf13f {}
+:JMP abstarget is raw=0xf137 ; abstarget { goto abstarget; }
+:JMPcc cc_abs,abstarget is high10=0x3c4 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) ; abstarget {
+    local pred:1=xdsp_condition(cc_abs:1);
+    if (pred!=0) goto abstarget;
+}
+:CALL abstarget is raw=0xf177 ; abstarget { call abstarget; }
+:CALLcc cc_abs,abstarget is high10=0x3c5 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) ; abstarget {
+    local pred:1=xdsp_condition(cc_abs:1);
+    if (pred==0) goto inst_next;
+    call abstarget;
+}
+:RET is raw=0xf1b7 {
+    local dest:4=xdsp_return_target();
+    return [dest];
+}
+:RETcc cc_abs is high10=0x3c6 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) {
+    local pred:1=xdsp_condition(cc_abs:1);
+    if (pred==0) goto inst_next;
+    local dest:4=xdsp_return_target();
+    return [dest];
+}
+:IRET is raw=0xf1f7 {
+    local dest:4=xdsp_interrupt_return_target();
+    return [dest];
+}
+:IRETcc cc_abs is high10=0x3c7 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) {
+    local pred:1=xdsp_condition(cc_abs:1);
+    if (pred==0) goto inst_next;
+    local dest:4=xdsp_interrupt_return_target();
+    return [dest];
+}
+:BRA reltarget is high4=0xe & cc_rel=6 & reltarget { goto reltarget; }
+:Bcc cc_rel,reltarget is high4=0xe & cc_rel & (cond_rel=0 | cond_rel=1 | cond_rel=2 | cond_rel=3 | cond_rel=4 | cond_rel=5) & reltarget {
+    local pred:1=xdsp_condition(cc_rel:1);
+    if (pred!=0) goto reltarget;
+}
+# Repeat endpoints are not branches. Count convention and flag meaning unknown.
+:REP_R reg3,extension is high10=0x3c0 & low3=7 & reg3 ; extension unimpl
+:REP_I count8,repeat_end,repeat_flag is high8=0xd0 & count8 ; repeat_end & repeat_flag unimpl
+# Data operations: deliberately unimplemented until operand widths, flags and
+# bank semantics are characterized. LDI20 exposes the raw combined field.
+:LDI8 reg0,imm8 is high5=0xf & reg0 & imm8 unimpl
+:LDI20 reg_long,imm20 is ldi20_prefix=0xe0 & reg_long & imm20 unimpl
+:LD reg0,extension is high13=0x1400 & reg0 ; extension unimpl
+:ST extension,reg0 is high13=0x1420 & reg0 ; extension unimpl
+:LDA addr0,extension is high13=0x1440 & addr0 ; extension unimpl
+:LDI_STEP incr0,extension is high13=0x1441 & incr0 ; extension unimpl
+:LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 unimpl
+:ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 unimpl
+# Register arithmetic and comparison fields, corroborated by the mirrored ring
+# protocol. Keep variant bits and opaque flags rather than guessing timing.
+:CMP reg3,reg0 is high10=0x195 & reg3 & reg0 unimpl
+:CMPX reg3,reg0 is high10=0x197 & reg3 & reg0 unimpl
+:ADD_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=0 & reg3 & reg0 & alu_variant unimpl
+:SUB_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=1 & reg3 & reg0 & alu_variant unimpl
+:SET_A addr0,reg5 is high8=0xc2 & special_bank=0 & addr0 & reg5 unimpl
+:GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 unimpl
+:SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
+:GET_SR reg5,special is high8=0xc3 & reg5 & special unimpl
+# Preserve the known two-word widths even when the opcode is not understood.
+:EXTA raw,extension is high6=0x28 & raw ; extension unimpl
+:EXT2A raw,extension is high9=0x55 & raw ; extension unimpl
+:SYS extension is raw=0xf237 ; extension unimpl
+# No fabricated one-word semantics.
+:RAW16 raw is raw unimpl

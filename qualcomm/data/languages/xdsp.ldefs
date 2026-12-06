@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+  <language processor="UNISOC_XDSP" endian="little" size="32" variant="experimental"
+            version="1.0" slafile="xdsp.sla" processorspec="xdsp.pspec"
+            id="UNISOC_XDSP:LE:32:experimental">
+    <description>UNISOC SC9820E WCDMA XDSP (experimental partial decoder)</description>
+    <compiler name="unknown ABI" spec="xdsp.cspec" id="default"/>
+  </language>
+</language_definitions>

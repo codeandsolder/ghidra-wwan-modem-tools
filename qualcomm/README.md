@@ -320,21 +320,20 @@ destinations) and rejection reasons. Rerun after discovering new code.
 
 `AnnotateUnisocXdspImage.java snapshot.bin normalized.bin references.tsv [--apply]`
 accepts the little-endian bytes of the R5's observed 32-bit instruction-RAM
-writes. It reverses the halfword order inside each 32-bit word, checks the
-observed bootstrap or 16-entry vector-table signature, and reports word-addressed
-direct-transfer candidates in the F000, F100 and F140 families with low
-three bits set (excluding F13F). It validates vector targets against the
-repeated eight-register initialization sequence. Cross-image relocation
-comparisons across G4E, Qin and Jio support all 22 observed opcode values
-(21 relocated and F157 matched at the same address); F017 also occurs as
-an immediate operand. D0xx is a two-word repeat-block candidate, with
-a low-byte count field and a forward absolute word address in the low
-15 bits of the second word. Preserve the high bit rather than interpreting
-its semantics. All 841 occurrences in 18 distinct recovered images satisfy
-the forward-address constraint, with 1,324 relocated site/target pairs.
-The TSV distinguishes vectors, transfer opcode evidence classes and repeat
-end candidates, preserving the raw operand word. Non-vector matches are
-heuristic, not a complete instruction decoder or verified boundaries.
+writes. It reverses the halfword order inside each 32-bit word and checks the
+observed bootstrap or 16-entry vector-table signature. Sequential word
+classification skips inferred extension words before examining opcodes.
+F100/F140 with low three bits set (excluding F13F) are absolute jump/call
+candidates. F0xx with low three bits set is a register-count repeat candidate,
+not a jump; bits 5:3 select the count register. All 242 instances in 18
+distinct donor images have forward endpoints (25 single-word bodies).
+D0xx is an immediate-count repeat candidate, with a low-byte count field and
+forward absolute word address in the low 15 bits of the second word. Preserve
+the high bit rather than interpreting its semantics. All 841 occurrences
+satisfy the forward-address constraint. Across both repeat families there
+are 20 nested ranges and zero crossing ranges. The TSV distinguishes vectors,
+absolute-transfer evidence and the two repeat kinds. Non-vector matches
+remain inferred instruction boundaries, not an execution model.
 
 First run the script without `--apply` to export the normalized bytes and TSV.
 Import the normalized binary as `DATA:LE:64:default` (pointer16 compiler spec)
@@ -382,7 +381,7 @@ evidence. It does not simulate arbitrary DSP execution or infer a missing
 command's target from a neighbor.
 
 With --apply, load the normalized target as a byte-addressed little-endian DATA
-program and annotate only targets preceded by F1B7/F1F7 or F237 0000. These
+program or zero-based experimental native XDSP program and annotate only targets preceded by F1B7/F1F7 or F237 0000. These
 are candidate function boundaries, not native disassembly. Same-image stores
 get DATA references; cross-image initializer operands do not get incorrect
 references into the target image.
@@ -391,12 +390,50 @@ references into the target image.
 
 `RecoverUnisocXdspRelativeFlow.java snapshot.raw report.tsv [--apply]`
 
-The current evidence-based model treats A000-A3FF, 7000-707F and 2A80-2AFF
-as two-word families in addition to the previously recovered transfer/repeat
-operands. E-family words outside those operands are relative transfer
+The current sequential model treats A000-A3FF, 7000-707F, 2A80-2AFF and
+F237 as two-word families in addition to absolute transfer/repeat operands. E-family words outside those operands are relative transfer
 candidates, with a signed nine-bit displacement in bits 11:3 and an
 uninterpreted condition field in bits 2:0. The destination is the source
 program word plus the displacement. Conflicting and out-of-image destinations
 are reported but never applied. On the 18 distinct observed donor images,
 7,617 candidates have no operand or range conflicts; alternative PC bases
-do not satisfy that check. This is not a native ISA decoder.
+do not satisfy that check. This script preserves the independent DATA-program
+evidence view.
+
+
+### Experimental native XDSP language
+
+Import the normalized image at byte address zero using
+`UNISOC_XDSP:LE:32:experimental` and compiler spec `default`. The
+native language is compiled and packaged by the Gradle extension build,
+and the packaged language is exercised by a headless smoke test.
+
+`RecoverUnisocXdspNative.java snapshot.raw report.tsv [--apply]`
+
+The script verifies the loaded bytes, every inferred instruction width and
+direct branch destination before creating a linear candidate listing.
+Native direct flow references use byte addresses (twice the program-word
+address). Repeat endpoints receive DATA references, not control-transfer
+edges. Vector entries are labeled; the command-table script can label
+native destination programs as well. Use this explicitly partial language
+with auto-analysis disabled until the semantics are better characterized.
+
+Supported inferred mnemonics include F1-family jumps/calls/returns,
+E-family relative branches, immediate/register repeats, register and direct
+memory moves, and indirect loads/stores. In the 13 full images the same
+ring-tail sequence matches the independently reconstructed R5 eight-slot
+ring protocol: 808A (add R2 to R1), 654B (compare R1/R3), E011 (branch
+when next index is below 8), 80CB (subtract R3 from R1), 6548 (compare
+R1/R0), F1A7 (return when full), 8002 (add R2 to R0), C200 (set A0 from
+R0), CC26 (store R4 through A0). This supports the ADD/SUB/CMP families,
+C2/C3 special-register transfers, condition 4 equality and condition 1
+less-than for positive indices. Signedness, arithmetic variant bit,
+flags/pipeline timing, register widths and the calling convention remain
+unknown. CMPX and system-register bank names are candidate descriptions.
+
+Unknown opcodes use RAW16 or generic two-word forms and unimplemented
+p-code. Conditional control flow uses opaque predicate userops and returns
+use opaque target userops. This is a disassembly and structural analysis
+language, **not an execution model or reliable full decompiler**. The
+synthetic SP register exists only to satisfy the compiler specification,
+not as a claim about hardware. The vendor ISA identity is still unknown.

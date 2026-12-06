@@ -7,6 +7,11 @@ zip_path=${1:?usage: verify-package.sh EXTENSION.zip}
 members=$(unzip -Z1 "$zip_path")
 for required in \
   VnaolteFirmware/extension.properties \
+  VnaolteFirmware/data/languages/xdsp.sla \
+  VnaolteFirmware/data/languages/xdsp.ldefs \
+  VnaolteFirmware/data/languages/xdsp.pspec \
+  VnaolteFirmware/data/languages/xdsp.cspec \
+  VnaolteFirmware/ghidra_scripts/RecoverUnisocXdspNative.java \
   VnaolteFirmware/lib/VnaolteFirmware.jar \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
