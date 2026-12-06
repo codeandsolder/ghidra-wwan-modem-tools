@@ -27,7 +27,7 @@ public class MapArmScatterImage extends GhidraScript {
         List<ArmScatterImage.Region> regions;
         ArmScatterImage.Codec codec;
         int firstExecutable;
-        if (args[1].equals("xmm6260")) {
+        if ("xmm6260".equals(args[1])) {
             var scatter = HuaweiXmmImage.findScatter(image, monitor);
             base = scatter.base();
             regions = scatter.regions();
@@ -50,16 +50,15 @@ public class MapArmScatterImage extends GhidraScript {
         }
         var mem = currentProgram.getMemory();
         // Confirm that the program's mapped source really is this image.
-        for (int offset = 0; offset < image.length;) {
+        for (long offset = 0; offset < image.length; offset += 65536) {
             monitor.checkCancelled();
-            int length = Math.min(65536, image.length - offset);
+            int length = (int) Math.min(65536, image.length - offset);
             byte[] mapped = new byte[length];
             if (mem.getBytes(toAddr(base + offset), mapped) != length
-                    || !Arrays.equals(image, offset, offset + length, mapped, 0, length)) {
+                    || !Arrays.equals(image, (int) offset, (int) offset + length, mapped, 0, length)) {
                 throw new IOException("Program does not match the scatter source at 0x" +
                     Long.toHexString(base + offset));
             }
-            offset += length;
         }
         // Preflight all regions before changing the program.
         var mappings = new ArrayList<Mapping>();

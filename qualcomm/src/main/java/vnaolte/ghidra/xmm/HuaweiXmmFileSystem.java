@@ -31,19 +31,23 @@ public final class HuaweiXmmFileSystem implements GFileSystem {
         this.provider = provider;
         index = new FileSystemIndexHelper<>(this, root);
         long id = 1;
-        store("prefix.bin", id++, 0, HuaweiXmmImage.PREFIX_SIZE, "Opaque container prefix");
+        store("prefix.bin", id, 0, HuaweiXmmImage.PREFIX_SIZE, "Opaque container prefix");
+        id++;
         for (var r : HuaweiXmmImage.parse(provider, monitor)) {
             monitor.checkCancelled();
             String name = String.format(Locale.ROOT, "record-%03d-v%02x-type-%04x",
                 r.index(), r.variant(), r.type());
-            store(name + "-header.bin", id++, r.offset(), r.headerSize(), "Original record header");
+            store(name + "-header.bin", id, r.offset(), r.headerSize(), "Original record header");
+            id++;
             if (r.payloadSize() != 0) {
                 boolean main = r.type() == HuaweiXmmImage.MAIN_TYPE;
-                store(name + (main ? "-main.bin" : "-payload.bin"), id++, r.payloadOffset(),
+                store(name + (main ? "-main.bin" : "-payload.bin"), id, r.payloadOffset(),
                     r.payloadSize(), main ? "ARM11 main image" : "Original record payload");
+                id++;
             }
             if (r.next() != r.end()) {
-                store(name + "-padding.bin", id++, r.end(), r.next() - r.end(), "Record alignment");
+                store(name + "-padding.bin", id, r.end(), r.next() - r.end(), "Record alignment");
+                id++;
             }
         }
     }
