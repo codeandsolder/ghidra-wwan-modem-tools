@@ -48,7 +48,12 @@ for ((dst=0;dst<8;dst++)); do
     done
     words+=("$((0xc010|dst))" "$((0xc1f0|dst))")
 done
-words+=(0x67e0 0x67e5 0x67ea 0x67ef 0x67e1 0xf13f)
+for ((dst=0;dst<4;dst++)); do
+    for ((src=0;src<4;src++)); do
+        words+=("$((0x67e0|(dst<<2)|src))")
+    done
+done
+words+=(0x67f1 0xf13f)
 
 write_word() {
     local encoded
@@ -110,7 +115,7 @@ if ! awk '/XDSP p-code verified 840 legal bitfield cases/{found=1} END{exit !fou
     cat "$work/headless.log"
     exit 1
 fi
-if ! awk '/XDSP arithmetic verified 736 result cases, 277 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
+if ! awk '/XDSP arithmetic verified 736 result cases, 289 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi

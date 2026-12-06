@@ -79,6 +79,22 @@ class XdspStaticStoresTest {
     }
 
     @Test
+    void wideXorRetainsOnlyProvenZeroLanes() throws IOException {
+        var stores = XdspStaticStores.recover(image(
+                0x7808, 0x67e0, 0x67e5, 0x67e1,
+                0xa180, 0x2400, 0x67e2, 0xa180, 0x2401,
+                0xa100, 0x2402, 0xa181, 0x2403, 0x67ea,
+                0xa182, 0x2404));
+        assertEquals(4, stores.size());
+        assertEquals(new XdspStaticStores.Store(44, XdspStaticStores.Domain.PRIMARY,
+                0x2400, true, 0, 0, null), stores.get(0));
+        assertEquals(0x2402, stores.get(1).address());
+        assertEquals(1, stores.get(1).lane0());
+        assertEquals(0x2403, stores.get(2).address());
+        assertEquals(0x2404, stores.get(3).address());
+    }
+
+    @Test
     void invalidatesAtBranchTargetsAndComplexRepeats() throws IOException {
         var stores = XdspStaticStores.recover(image(
                 0x7808, 0xe016, 0x7810, 0xa100, 0x1000,

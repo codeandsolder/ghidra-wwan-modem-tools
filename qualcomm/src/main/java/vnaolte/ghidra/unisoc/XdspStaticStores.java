@@ -149,8 +149,11 @@ public final class XdspStaticStores {
             } else if ((op & 0xffc0) == 0x5b00 || (op & 0xffc0) == 0x5b40) {
                 r[mid] = r[mid] == UNKNOWN || r[low] == UNKNOWN ? UNKNOWN
                         : ((op & 0x40) == 0 ? r[mid] & r[low] : r[mid] | r[low]) & MASK20;
-            } else if (op == 0x67e0 || op == 0x67e5 || op == 0x67ea || op == 0x67ef) {
-                zeroWide[low & 3] = true;
+            } else if ((op & 0xfff0) == 0x67e0) {
+                int source = op & 3;
+                int destination = (op >>> 2) & 3;
+                zeroWide[destination] = source == destination
+                        || (zeroWide[source] && zeroWide[destination]);
             } else if ((op & 0xfff8) == 0xa000 || (op & 0xfff8) == 0xa078) {
                 r[low] = UNKNOWN;
             } else if ((op & 0xfff8) == 0xa080 || (op & 0xfff8) == 0xa0f8) {

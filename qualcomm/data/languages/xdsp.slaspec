@@ -39,6 +39,9 @@ define token opword (16)
     reg3_index=(3,5)
     reg6_index=(6,8)
     wide_clear=(0,1)
+    wide_xor_src=(0,1)
+    wide_xor_dst=(2,3)
+    wide_logic=(4,15)
     delta5=(4,8) signed
     delta_bit3=(3,3)
     addr0=(0,2)
@@ -79,7 +82,7 @@ attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach names [ wide0 wide3 ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
-attach names [ wide_clear ] [ W0 W1 W2 W3 ];
+attach names [ wide_clear wide_xor_src wide_xor_dst ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
 
 abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
@@ -229,6 +232,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # Bit-mask sequences on peripheral read/write latches corroborate result semantics.
 :AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 { reg3=(reg3 & reg0) & 0xfffff; }
 :OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 { reg3=(reg3 | reg0) & 0xfffff; }
+# CQI composite-code path independently corroborates the XOR family.
+:XOR_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67e & wide_xor_dst & wide_xor_src unimpl
 :CLR_WIDE wide_clear is wide_clear & (raw=0x67e0 | raw=0x67e5 | raw=0x67ea | raw=0x67ef) unimpl
 # Preserve the known two-word widths even when the opcode is not understood.
 :EXTA raw,extension is high6=0x28 & raw ; extension unimpl
