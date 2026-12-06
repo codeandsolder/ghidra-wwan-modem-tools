@@ -230,6 +230,25 @@ optional arguments identify independently verified executable COPY destinations
 (the SC2331 Thumb veneers at `0x8aad4`). The Cortex variant still uses the
 original staged stream and separate executable SRAM mapping.
 
+### Marlin RF synthesizer frequency grids
+
+After runtime reconstruction, run `ReportMarlinRfGrids.java report.tsv` to
+identify packed little-endian coarse/fractional synthesizer tables. The detector
+checks ascending 1 MHz runs of at least eight entries on a 250 kHz nominal grid
+within 2.3–2.6 GHz, using an exact integer half-LSB error bound. `--apply` adds
+analysis labels at the table starts without replacing code or data. The
+underlying `MarlinRfSynthesizer` utility supports configurable grid spacing,
+step and frequency bounds, and encoding/decoding individual pairs.
+
+The observed frequency equation for a 26 MHz reference is
+`f_Hz = 39_000_000 * (coarse / 8 + fractional / 65536) / 64`,
+with the low three coarse bits zero. Both reconstructed Marlin generations
+contain byte-identical 95-entry (2401–2495 MHz) and 93-entry
+(2401.25–2493.25 MHz) tables. G4E runtime addresses are `0xe8ed4` and
+`0xe9050`; legacy SC2331 addresses are `0xa03e0` and `0x58d74` respectively.
+The script discovers these without firmware-specific offsets. These are
+numerical candidates, not an assertion of physical tuning range or accuracy.
+
 ### ARM scatter-loaded modem RAM
 
 `MapArmScatterImage.java` reconstructs initialized and zero-initialized RAM from
