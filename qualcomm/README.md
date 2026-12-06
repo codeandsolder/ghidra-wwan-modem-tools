@@ -672,7 +672,7 @@ three-step product/compare decision (multipliers 3, 5 and 8) occurs
   scaling and paired shift-count setup sequences support the layout.
 - NEG_R: 583f plus register selector bits8:6. Twelve occurrences of
   MOV_R, NEG_R, MAX_R corroborate absolute-value construction.
-  
+
 All new operations are mnemonic/operand recovery only: exact fixed-point
 multiplication, sign/round/saturation conventions, flags and latency
 are unknown. The packaged language exercises every field selector and
