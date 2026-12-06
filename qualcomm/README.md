@@ -249,6 +249,26 @@ contain byte-identical 95-entry (2401–2495 MHz) and 93-entry
 The script discovers these without firmware-specific offsets. These are
 numerical candidates, not an assertion of physical tuning range or accuracy.
 
+### Volatile memory-mapped peripheral regions
+
+Run `MapVolatileMmio.java wifi_phy:70000000:70001000 wcn_sys:d0010000:d0011000`
+after identifying hardware register address ranges. Each argument specifies a
+unique block name and half-open hexadecimal address range in the default
+address space. The script preflights all requested ranges, creates uninitialized
+read/write non-executable volatile blocks, and can mark an existing exact
+uninitialized, non-executable, non-mapped block volatile without changing its
+other permissions. Partial overlaps, executable/initialized/mapped blocks,
+and overlapping requested ranges are rejected. The ranges must be established
+by the caller: ordinary RAM should not be marked volatile merely because it
+contains descriptor or DMA buffers.
+
+This prevents the decompiler from folding repeated peripheral accesses into a
+single assignment. For example, on G4E Marlin2 `FUN_000291bc` the original
+instructions write `0xf` then `0` to `0x700000a4`. Without the volatile mapping,
+Ghidra 12.2 omits the first write; with the mapping both are retained. Apply
+before decompilation and reopen any existing decompiler view. Indirect accesses
+whose targets cannot be resolved statically still require instruction review.
+
 ### Absolute MMIO register-write tables
 
 Run `ReportMmioWriteTables.java report.tsv 8 8 4 70000000:70010000` after
