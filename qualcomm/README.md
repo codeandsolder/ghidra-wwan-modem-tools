@@ -497,3 +497,38 @@ This remains a disassembly and structural analysis language, **not an
 execution model or reliable full decompiler**. The synthetic SP register
 exists only to satisfy the compiler specification, not as a claim about
 hardware. The vendor ISA identity is still unknown.
+## Legacy ARM modem DIAG descriptors
+
+`ExportQualcommLegacyDiag.java` scans file-backed, mapped 32-bit little-endian
+ARM memory for the legacy 16-byte Qualcomm message descriptor layout:
+packed source metadata (line in low 16 bits), an independent raw metadata
+word, format pointer and source filename pointer. The two strings must resolve
+independently to mapped, printable, NUL-terminated text and the source must
+look like a C/C++/assembly source filename. The other metadata bits are
+reported raw. This includes mixed RWX ELF scatter segments; no modem-specific
+address or external dictionary is required.
+
+The report distinguishes adjacent-record evidence from isolated structural
+candidates, existing Ghidra instruction references, and raw ARM/Thumb
+PC-relative literal-load candidates. A decoded literal is corroborated by
+an instruction with the matching mode, width, and reference to the literal
+pool entry. An undecoded opcode match is not proof of executable code or a
+logging call. Both positive and negative ARM/Thumb-2 literal offsets are
+supported. No functions are invented or renamed.
+
+After importing a firmware image:
+
+```sh
+analyzeHeadless /path/to/projects modem -process amss.mbn -noanalysis \
+  -postScript ExportQualcommLegacyDiag.java /path/to/diag.tsv
+```
+
+Append `--annotate` to add source/line/format comments to structurally adjacent
+or decoded-reference-backed descriptor candidates, preserving existing code
+and comments. Report-only is the default.
+
+Validated on Lenovo Gobi 2000 AMSS/APPS ELF images (`7xwc48ww.exe`):
+the legacy layout recovers `mc_tick.c` converged GPS clock report,
+`mc_clock.c` frequency update, `cd_task.c` carrier-phase configuration,
+and `lbs_pdapi_iface.c` external-time messages, including their literal
+load sites. The scan does not require full program autoanalysis.
