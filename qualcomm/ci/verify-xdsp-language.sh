@@ -92,6 +92,38 @@ for ((bank=0;bank<2;bank++)); do
 done
 words+=(0x2040 0x5c40 0x5d40 0x6002 0x6402 0x6440 0x65c0 0x6720 0x5f70 0xf13f)
 
+printf -v mac_start '%x' "${#words[@]}"
+for ((dst=0;dst<8;dst++)); do
+    for ((left=0;left<8;left++)); do
+        for ((right=0;right<8;right++)); do
+            words+=("$((0x8000|(dst<<7)|(left<<3)|right))"
+                    "$((0x8040|(dst<<7)|(left<<3)|right))")
+        done
+        for ((cond=0;cond<6;cond++)); do
+            words+=("$((0x5800|(dst<<6)|(left<<3)|cond))")
+        done
+        words+=("$((0x2a40|(dst<<3)|left))" "$((0x5a00|(dst<<3)|left))")
+    done
+done
+for ((dst=0;dst<4;dst++)); do
+    for ((left=0;left<4;left++)); do
+        for ((right=0;right<4;right++)); do
+            for ((mode=0;mode<4;mode++)); do
+                words+=("$((0x6800|(dst<<6)|(left<<4)|(right<<2)|mode))"
+                        "$((0x6900|(dst<<6)|(left<<4)|(right<<2)|mode))")
+            done
+        done
+        for ((a=0;a<8;a++)); do
+            for ((b=0;b<8;b++)); do
+                words+=("$(((dst<<8)|(left<<11)|(a<<3)|b))"
+                        "$((0x0400|(dst<<8)|(left<<11)|(a<<3)|b))")
+            done
+        done
+    done
+    words+=("$((0x5e06|(dst<<5)|(dst<<3)))")
+done
+words+=(0x0040 0x5a40 0x8400 0xf13f)
+
 write_word() {
     local encoded
     printf -v encoded '\\x%02x\\x%02x' "$(( $1 & 255 ))" "$(( ($1 >> 8) & 255 ))"
@@ -113,7 +145,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -129,9 +161,9 @@ $1=="0034" && $3=="BRA" && $5=="6c" { bra=1 }
 $1=="0036" && $3=="Bcc" && $5=="68" { bcc=1 }
 $1=="0037" && $3=="RET" { ret=1 }
 $1=="0038" && $2==2 && $3=="SYS" { sys=1 }
-$1=="0046" && $3=="ADD_R" && $6=="ADD_R R1,R2,0x1" { add=1 }
+$1=="0046" && $3=="ADD_R" && $6=="ADD_R R1,R1,R2" { add=1 }
 $1=="0047" && $3=="CMP" && $6=="CMP R1,R3" { cmp=1 }
-$1=="004a" && $3=="SUB_R" && $6=="SUB_R R1,R3,0x1" { subtract_ok=1 }
+$1=="004a" && $3=="SUB_R" && $6=="SUB_R R1,R1,R3" { subtract_ok=1 }
 $1=="0053" && $3=="SET_A" && $6=="SET_A A0,R0" { seta=1 }
 $1=="0056" && $3=="BFXU" && $6=="BFXU R0,R0,0x3,0x10" { bfx=1 }
 $1=="0058" && $3=="BFX_ALT" && $6=="BFX_ALT R2,R0,0x0,0x10" { bfxalt=1 }
@@ -161,6 +193,10 @@ if ! awk '/XDSP clamp verified 4608 result cases, 137 operand checks/{found=1} E
     exit 1
 fi
 if ! awk '/XDSP wide layout verified 754 operand and reserved-encoding checks/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP MAC layout verified 4104 operand checks, 4096 non-overflow scalar results/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi

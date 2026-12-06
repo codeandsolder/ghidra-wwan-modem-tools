@@ -154,7 +154,7 @@ public class VerifyXdspPcode extends GhidraScript {
             word++;
             operands++;
         }
-        require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown unary variant");
+        require("MOVcc R0,R6,0x5".equals(getInstructionAt(toAddr(2L * word)).toString()), "Conditional move selector");
         operands++;
         println("XDSP clamp verified " + cases + " result cases, " + operands + " operand checks");
     }

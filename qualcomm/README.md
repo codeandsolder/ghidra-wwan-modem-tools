@@ -446,9 +446,11 @@ when next index is below 8), 80CB (subtract R3 from R1), 6548 (compare
 R1/R0), F1A7 (return when full), 8002 (add R2 to R0), C200 (set A0 from
 R0), CC26 (store R4 through A0). This supports the ADD/SUB/CMP families,
 C2/C3 special-register transfers, condition 4 equality and condition 1
-less-than for positive indices. Signedness, arithmetic variant bit,
-flags/pipeline timing, register widths and the calling convention remain
-unknown. CMPX and system-register bank names are candidate descriptions.
+less-than for positive indices. Subsequent CORDIC analysis establishes the
+three-register ADD/SUB encoding (destination bits9:7, sources bits5:3 and
+2:0, bit6 subtract); see below. Flags/pipeline timing, physical register
+widths and the calling convention remain unknown. CMPX and system-register
+bank names are candidate descriptions.
 
 ### Bitfield and wide-register recovery
 
@@ -662,8 +664,10 @@ three-step product/compare decision (multipliers 3, 5 and 8) occurs
 - MIN_WIDE / MAX_WIDE: 6700..670f / 6710..671f, wide selectors
   bits3:2 and bits1:0. Twenty-seven paired bounds sequences set
   (low,high)=(0x7ffff,0) and (0x80000,0xff), then clamp.
-  This strongly suggests 20+8-bit signed wide arithmetic, but does not
-  independently establish physical accumulator precision or lane extension.
+  These bounds support a low20/high-field interpretation; exact arithmetic
+  width, overlap and lane extension remain unresolved. Later complex
+  arithmetic shows that wide moves also carry two independent scalar data
+  lanes; do not assume an invariant 28-bit physical representation.
 - SET_SHIFT_I: 5e80..5eff, signed six-bit count and selector bit6.
   SET_SHIFT_R: 5f60..5f6f, scalar bits2:0 and selector bit3.
   SHIFT_R: 6000..60ff with bit1=0, destination bits7:5, source bits4:2,
@@ -688,3 +692,67 @@ The cqiThd coefficient array at XDSP0 local words 41f6..41f9 contains
 round(15.7*1024*10^(-0.025*i)) for i=0..3. Q10 scale is a candidate
 interpretation supported by a dynamic shift count of -10 or -14;
 exact product scaling is not yet resolved.
+
+### CORDIC, three-operand ALU, MAC and cyclic counters
+
+CORDIC vectoring at XDSP0 G4E word 1728..177e (PCH 1732..1788,
+EPCH 1730..1786) uses 15 Q14 angle coefficients at local words
+46a3..46b1, each exactly round(atan(2^-i)*16384). Nine images
+initialize the table (135 exact coefficients); all nine full bank0
+variants execute the same algorithm. The quadrant constant 0xc910
+is round(pi*16384). A restricted inferred instruction model of the
+original instruction words gives 9432 atan2 comparisons across all
+nine images, maximum error 2.719 Q14 LSB (0.009508 degrees) for the
+tested normal-range inputs. This validates mathematical consistency,
+not actual hardware execution.
+
+- ADD_R / SUB_R use all words 8000..83ff: destination bits9:7,
+  source A bits5:3, source B bits2:0, subtract bit6. The prior
+  two-operand interpretation is superseded, including all 1023
+  formerly recognized sites. For signed20 non-overflow inputs,
+  result p-code is implemented; overflow is an opaque userop and
+  flags/latency remain unspecified. The CI fixture tests all 1024
+  selector combinations and 4096 non-overflow cases.
+- MOVcc: 58xx/59xx low3 0..5, destination bits8:6 and source5:3.
+  CORDIC and conditional-copy sequences corroborate shared comparison
+  predicates 0 gt, 1 lt, 2 ge, 3 le, 4 eq, 5 ne. P-code uses the
+  same opaque predicate as conditional branches (not an invented
+  flag implementation). Existing low3 6/7 families remain distinct.
+- ADD_WIDE / SUB_WIDE: high byte 68/69, destination bits7:6,
+  left operand5:4, right operand3:2, mode1:0. Mode0 CORDIC
+  shifts right operand by shift selector0 before addition/subtraction;
+  mode3 is unshifted in sum-of-squares accumulation. Modes1/2 and
+  overflow behavior are unresolved.
+- MOV_WIDE: 5a00..5a3f, destination5:3 and source2:0, selectors
+  W0..3 / R01,R23,R45,R67. NEG_WIDE exact self forms 5e06,
+  5e2e,5e56,5e7e, supported by quadrant and absolute-value sequences.
+- MAC_WIDE / MSUB_WIDE: bits15:13=0, bits7:6=0, destination9:8,
+  accumulator12:11, scalar sources5:3 and 2:0, subtract bit10.
+  Nine identical complex dot-product sequences and nine complex
+  rotation helpers corroborate the independent destination/accumulator
+  selectors. Unscaled integer multiply is supported by address
+  computations (base+R4*R6+1, 50*index) and Q19 rounding.
+- INC_MOD: 2a40..2a7f, cyclic-increment candidate. Destination5:3,
+  modulus source2:0. Used by cyclic counters including 1280, 150,
+  15, 10 and 5, and fixed-size indexing. Endpoint, signedness and
+  out-of-range behavior are not yet established.
+
+Complex rotation helper at G4E 4c74..4c80 (nine variants) uses
+W0=0x40000 as rounding bias and shift count -19. Let a=low(W2),
+b=high(W2), c=R3, d=R2. Its candidate low output is
+(a*c+b*d+2^18)>>19 and high output is (b*c-a*d+2^18)>>19.
+Original instruction words interpreted by a restricted integer model
+match independent complex multiplication for 30375 cases across
+nine routines and 25 independently regenerated Q19 phasors; maximum
+rounding error <0.5 scalar LSB. Exact product representation,
+physical wide lane packing, saturating behavior and timing are still
+unknown. Do not equate the mathematical model with actual DSP execution.
+
+The v6 regression adds 5665 specific mnemonic sites (including
+1323 conditional moves), corrects 1023 existing ALU operand sites,
+and reaches 151411/152572 (99.24%). All original instruction locations,
+lengths, control-flow edges, 324 command records, and 18 static-store
+reports remain identical. Packaged-language CI adds 4104 operand
+checks and 4096 scalar result tests. Wide arithmetic constructors
+retain unimplemented p-code until physical width/overflow semantics
+are independently settled.
