@@ -605,3 +605,40 @@ Nine previously verified 25-entry Q19 phasor tables also match. The current
 records); all 152,572 inferred instruction lengths and flow edges remain
 unchanged. There are 132,876 specific mnemonic candidates (87.09%),
 not 87.09% verified execution semantics.
+
+
+### XDSP CQI threshold grid and saturation arithmetic
+
+`RecoverUnisocCqiThresholds.java report.tsv [--annotate]` searches
+initialized little-endian ARM memory for the complete 56-entry rational
+power-ratio grid, -29 through +26 dB, in 4-byte words. The upper and
+lower ten-bit fields are numerator and denominator; every ratio must
+match its nominal value within 0.004 dB. Scans are bounded in memory
+and retain overlap across chunk boundaries. Optional annotation adds a
+label, comment and dword array when no existing defined code or data
+would be overwritten.
+
+The observed R5 preparation routine (G4E 0x8b2aea54, Qin 0x8b2af4f8,
+Jio 0x8b03ba40) takes signed offset -30..30, selects starting grid index
+15 - trunc(offset/2), and packs 42 successive values (clamp upper index
+to 55) between zero low20 boundary words. First word is all zero;
+final word preserves its previous high12 bits. Command 26/action 3
+copies the 44-word payload, with no ring enqueue. All 732 original
+ARM preparation replays and Java packer outputs match; 61 additional
+G4E replays cover the descriptor initializer and actual payload-copy
+block without live MMIO. The exact table is at 0x8b6ee8b4 (G4E),
+0x8b6f5a58 (Qin), 0x8b6e8c04 (Jio). The maximum numerical error is
+0.003263 dB. The DSP-side comparator arithmetic and boundary-word
+interpretation remain unresolved.
+
+The final CQI clamp to [1,30] and 27 paired signed saturation sequences
+(-4096..4095 and -16383..16383) corroborate MIN_R (6600..663f) and
+MAX_R (6640..667f), destination bits5:3, source bits2:0. Their candidate
+signed20 result p-code is tested across all register pairs and signed
+boundary values (4608 cases, 137 operand checks including DEC_R).
+58xx mode7 with middle field6 is DEC_R, supported by bidirectional
+CQI search and repeat-count/one-bit test idioms; no p-code until flag,
+overflow and latency behavior are settled. Static-store propagation
+still resets on these instructions rather than assuming unverified
+execution behavior. The full DSP multiplier, flags and pipeline
+remain unknown.
