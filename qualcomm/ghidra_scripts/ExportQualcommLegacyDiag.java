@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import vnaolte.ghidra.qcom.LegacyDiagnosticDescriptors;
 
@@ -25,7 +26,7 @@ public class ExportQualcommLegacyDiag extends GhidraScript {
     public void run() throws Exception {
         String[] args = getScriptArgs();
         if (currentProgram == null || args.length < 1 || args.length > 2
-                || args.length == 2 && !args[1].equals("--annotate")) {
+                || args.length == 2 && !"--annotate".equals(args[1])) {
             throw new IllegalArgumentException(
                 "Usage: ExportQualcommLegacyDiag.java output.tsv [--annotate]");
         }
@@ -75,7 +76,7 @@ public class ExportQualcommLegacyDiag extends GhidraScript {
                 monitor.checkCancelled();
                 Address address = toAddr(descriptor.address());
                 var literals = literalRefs.getOrDefault(descriptor.address(), List.of());
-                TreeSet<Address> refs = new TreeSet<>();
+                Set<Address> refs = new TreeSet<>();
                 for (Reference reference : getReferencesTo(address)) {
                     Address from = reference.getFromAddress();
                     if (getInstructionAt(from) != null) {
@@ -133,8 +134,9 @@ public class ExportQualcommLegacyDiag extends GhidraScript {
         }
         var mode = currentProgram.getProgramContext().getValue(
             currentProgram.getRegister("TMode"), from, false);
-        if (mode == null || (mode.signum() != 0) != encoding.startsWith("thumb")
-                || instruction.getLength() != (encoding.equals("thumb16-ldr") ? 2 : 4)) {
+        boolean thumbMode = mode != null && mode.signum() != 0;
+        if (mode == null || thumbMode != encoding.startsWith("thumb")
+                || instruction.getLength() != ("thumb16-ldr".equals(encoding) ? 2 : 4)) {
             return false;
         }
         return java.util.Arrays.stream(getReferencesFrom(from))
