@@ -20,6 +20,7 @@ for required in \
   VnaolteFirmware/ghidra_scripts/ExportQualcommLegacyDiag.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonSwitches.java \
+  VnaolteFirmware/ghidra_scripts/RecoverArmInlineSwitches.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonEntries.java; do
   grep -Fxq "$required" <<<"$members" || {
     echo "missing package member: $required" >&2
@@ -52,6 +53,7 @@ for required in \
   vnaolte/ghidra/ericsson/EricssonDeltaLayout.class \
   vnaolte/ghidra/ericsson/EricssonDeltaFileSystem.class \
   vnaolte/ghidra/qcom/FunctionOwnership.class \
+  vnaolte/ghidra/qcom/ArmInlineSwitch.class \
   vnaolte/ghidra/qcom/HexagonFramePackets.class; do
   grep -Fxq "$required" <<<"$jar_members" || {
     echo "missing jar member: $required" >&2
