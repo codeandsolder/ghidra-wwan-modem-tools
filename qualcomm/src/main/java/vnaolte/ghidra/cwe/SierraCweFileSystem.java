@@ -5,6 +5,8 @@ import static ghidra.formats.gfilesystem.fileinfo.FileAttributeType.COMPRESSED_S
 import static ghidra.formats.gfilesystem.fileinfo.FileAttributeType.NAME_ATTR;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.io.SequenceInputStream;
 import java.io.InputStream;
 import java.util.List;
 import java.util.zip.InflaterInputStream;
@@ -35,7 +37,7 @@ public final class SierraCweFileSystem implements GFileSystem {
 
     record Entry(String name, String type, String product, String version, String date,
             long payloadOffset, long storedSize, long checksum, boolean compressed,
-            boolean directory) {
+            boolean directory, SierraCweHeader.EmbeddedHeader embeddedHeader) {
     }
 
     SierraCweFileSystem(FSRLRoot fsFSRL, ByteProvider provider, FileSystemService fsService) {
@@ -62,18 +64,19 @@ public final class SierraCweFileSystem implements GFileSystem {
             String path = parent.isEmpty() ? header.type : parent + "/" + header.type;
             Entry entry = new Entry(header.type, header.type, header.product, header.version,
                 header.date, header.payloadOffset(), header.payloadSize, header.checksum,
-                header.compressed, true);
+                header.compressed, true, header.embeddedHeader);
             fsIndex.storeFile(path, nextIndex, true, 0, entry);
             nextIndex++;
             parseChildren(header, path, monitor);
             return;
         }
 
-        String filename = header.type + extensionFor(header.type);
+        String filename = header.type + extensionFor(header);
         String path = parent.isEmpty() ? filename : parent + "/" + filename;
         Entry entry = new Entry(filename, header.type, header.product, header.version, header.date,
-            header.payloadOffset(), header.payloadSize, header.checksum, header.compressed, false);
-        fsIndex.storeFile(path, nextIndex, false, header.compressed ? -1 : header.payloadSize,
+            header.payloadOffset(), header.payloadSize, header.checksum, header.compressed, false, header.embeddedHeader);
+        fsIndex.storeFile(path, nextIndex, false, header.compressed ? -1 : header.payloadSize + (header.embeddedHeader ==
+                SierraCweHeader.EmbeddedHeader.NONE ? 0 : SierraCweHeader.HEADER_SIZE),
             entry);
         nextIndex++;
     }
@@ -103,8 +106,14 @@ public final class SierraCweFileSystem implements GFileSystem {
         }
     }
 
-    private static String extensionFor(String type) {
-        return switch (type) {
+    private static String extensionFor(SierraCweHeader header) {
+        if (header.embeddedHeader == SierraCweHeader.EmbeddedHeader.ELF) {
+            return ".elf";
+        }
+        if (header.embeddedHeader == SierraCweHeader.EmbeddedHeader.MBN) {
+            return ".mbn";
+        }
+        return switch (header.type) {
             case "TZON", "QRPM" -> ".elf";
             case "DSP2", "SYST", "USER" -> ".yaffs2";
             case "APPS" -> ".bootimg";
@@ -121,17 +130,26 @@ public final class SierraCweFileSystem implements GFileSystem {
             return null;
         }
         if (!entry.compressed) {
-            return new ByteProviderWrapper(provider, entry.payloadOffset, entry.storedSize,
-                file.getFSRL());
+            boolean embedded = entry.embeddedHeader != SierraCweHeader.EmbeddedHeader.NONE;
+            long prefix = embedded ? SierraCweHeader.HEADER_SIZE : 0;
+            return new ByteProviderWrapper(provider, entry.payloadOffset - prefix,
+                entry.storedSize + prefix, file.getFSRL());
         }
-        String key = "cwe-zlib:" + file.getPath() + ":" + Long.toHexString(entry.checksum);
+        String key = "cwe-zlib:" + file.getPath() + ":" + Long.toHexString(entry.checksum)
+            + ":" + entry.embeddedHeader;
         return fsService.getDerivedByteProvider(provider.getFSRL(), file.getFSRL(), key, -1,
-            () -> zlibStream(entry), monitor);
+            () -> payloadStream(entry), monitor);
     }
 
-    private InputStream zlibStream(Entry entry) throws IOException {
+    private InputStream payloadStream(Entry entry) throws IOException {
         ByteProvider bounded = new ByteProviderWrapper(provider, entry.payloadOffset, entry.storedSize);
-        return new InflaterInputStream(bounded.getInputStream(0));
+        InputStream decoded = new InflaterInputStream(bounded.getInputStream(0));
+        if (entry.embeddedHeader == SierraCweHeader.EmbeddedHeader.NONE) {
+            return decoded;
+        }
+        byte[] prefix = provider.readBytes(entry.payloadOffset - SierraCweHeader.HEADER_SIZE,
+            SierraCweHeader.HEADER_SIZE);
+        return new SequenceInputStream(new ByteArrayInputStream(prefix), decoded);
     }
 
     @Override
@@ -149,6 +167,7 @@ public final class SierraCweFileSystem implements GFileSystem {
         attrs.add("Product", entry.product);
         attrs.add("Version", entry.version);
         attrs.add("Build date", entry.date);
+        attrs.add("Embedded executable header", entry.embeddedHeader.name());
         attrs.add("Checksum", String.format("0x%08x", entry.checksum));
         return attrs;
     }

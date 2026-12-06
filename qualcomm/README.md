@@ -884,3 +884,13 @@ unimplemented p-code pending those constraints.
 Packaged-language fixture adds 358 operand/layout and 4480 scalar
 result tests, including all selector pairs for CLZ and XOR and
 non-overflow unary results.
+
+### Sierra 9x15 embedded executable headers
+
+The big-endian word at CWE offset `0x100` is the complemented IEEE CRC-32
+of bytes `0x000..0x0ff`, not a constant magic. The conventional magic is
+its value for an all-zero prefix. MC8805 SWI9X15C 05.05.16.00 and
+05.05.58.00 contain DSP2 ELF headers and SBL2 Qualcomm MBN headers in this
+prefix. Where the executable header declares the payload boundary at
+`0x190`, preserve the entire CWE header ahead of the decoded payload.
+DSP2 can then be imported directly as a Hexagon ELF instead of YAFFS2.

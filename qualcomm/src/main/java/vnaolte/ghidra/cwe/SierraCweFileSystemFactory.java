@@ -21,7 +21,7 @@ public final class SierraCweFileSystemFactory
 
     @Override
     public boolean probeStartBytes(FSRL containerFSRL, byte[] startBytes) {
-        return SierraCweHeader.hasMagic(startBytes);
+        return SierraCweHeader.hasValidPrefixCrc(startBytes);
     }
 
     @Override
