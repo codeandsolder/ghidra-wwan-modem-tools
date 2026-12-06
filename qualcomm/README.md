@@ -249,6 +249,24 @@ contain byte-identical 95-entry (2401–2495 MHz) and 93-entry
 The script discovers these without firmware-specific offsets. These are
 numerical candidates, not an assertion of physical tuning range or accuracy.
 
+### Marlin binary event trace
+
+`ExportMarlinEventTrace.java blocks input.bin output.tsv` decodes an explicitly
+aligned stream of 1024-byte Marlin firmware event blocks, each with a 20-byte
+transport header and 251 little-endian 32-bit records (upper 16-bit event tag,
+lower 16-bit value). The header checksum, type, length, and framing constants
+are checked; unsigned sequence numbers and modulo-2^32 sequence distances are
+exported without pretending to recover timestamps. A distance of one is
+contiguous, but firmware producer overruns before sequence assignment can be
+invisible. An invalid or partial block stops decoding. This is not a raw SRAM
+ring snapshot reader: producer/consumer ownership must be resolved first.
+
+`ExportMarlinEventTrace.java uart input.bin output.tsv` decodes four-byte
+big-endian tag/value pairs from direct UART mode; there is no header or
+checksum, so the input must already have correct record alignment. Both modes
+preserve all values, including zero and unknown tags. The two formats were
+verified using original instructions from G4E, Qin and Jio Marlin2 builds.
+
 ### Volatile memory-mapped peripheral regions
 
 Run `MapVolatileMmio.java wifi_phy:70000000:70001000 wcn_sys:d0010000:d0011000`
