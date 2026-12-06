@@ -12,6 +12,7 @@ import java.util.List;
  */
 public final class ArmScatterImage {
     public enum Operation { DECOMPRESS, COPY, ZERO }
+    public enum Codec { WIDE_DISTANCE, SHORT_DISTANCE_ZERO_FILL }
     public record Region(long source, long destination, long length, Operation operation) {}
     public record Decoded(byte[] bytes, int consumed) {}
     private static final long ADDRESS_LIMIT = 1L << 32;
@@ -82,7 +83,7 @@ public final class ArmScatterImage {
     }
 
     /** Decode exactly the requested output length; report the number of input bytes consumed. */
-    public static Decoded decode(byte[] input, int start, int end, int length) throws IOException {
+    public static Decoded decode(byte[] input, int start, int end, int length, Codec codec) throws IOException {
         if (start < 0 || end < start || end > input.length || length < 0) {
             throw new IOException("Invalid scatter decode bounds");
         }
@@ -96,7 +97,7 @@ public final class ArmScatterImage {
         while (n < length) {
             int tag = read(input, p, end);
             p++;
-            int literals = tag & 3;
+            int literals = tag & (codec == Codec.SHORT_DISTANCE_ZERO_FILL ? 7 : 3);
             int match = tag >>> 4;
             if (literals == 0) {
                 literals = read(input, p, end);
@@ -116,15 +117,23 @@ public final class ArmScatterImage {
             System.arraycopy(input, p, out, n, literals);
             p += literals;
             n += literals;
-            if (match != 0) {
+            boolean shortDistance = codec == Codec.SHORT_DISTANCE_ZERO_FILL;
+            if (shortDistance && (tag & 8) == 0) {
+                if (match > length - n) {
+                    throw new IOException("Invalid scatter zero run");
+                }
+                n += match; // New output storage is already zero-initialized.
+            } else if (shortDistance || match != 0) {
                 int distance = read(input, p, end);
                 p++;
-                int mode = tag & 12;
-                if (mode == 12) {
-                    distance += read(input, p, end) << 8;
-                    p++;
-                } else {
-                    distance += mode << 6;
+                if (!shortDistance) {
+                    int mode = tag & 12;
+                    if (mode == 12) {
+                        distance += read(input, p, end) << 8;
+                        p++;
+                    } else {
+                        distance += mode << 6;
+                    }
                 }
                 int count = match + 2;
                 if (distance == 0 || distance > n || count > length - n) {

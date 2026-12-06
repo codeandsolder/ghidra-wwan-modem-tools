@@ -1,5 +1,5 @@
 // Map ARM scatter-loaded initialized and zero-initialized memory.
-//@category Firmware.UNISOC
+//@category Firmware.ARM
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.mem.MemoryBlock;
 import java.io.ByteArrayInputStream;
@@ -7,27 +7,60 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import vnaolte.ghidra.unisoc.ArmScatterImage;
+import vnaolte.ghidra.xmm.HuaweiXmmImage;
 
 public class MapArmScatterImage extends GhidraScript {
     private record Mapping(ArmScatterImage.Region region, byte[] contents) {}
 
     @Override public void run() throws Exception {
         String[] args = getScriptArgs();
-        if (args.length < 6) {
-            throw new IllegalArgumentException("Expected image, base, relative-table anchor, decompress, copy, zero handler, [executable destination addresses...] (hex)");
+        if (args.length < 2) {
+            throw new IllegalArgumentException("Expected image xmm6260 [executable destinations...] OR image base anchor decompress copy zero [executable destinations...]");
         }
         byte[] image = Files.readAllBytes(Path.of(args[0]));
-        long base = Long.decode(args[1]);
-        var regions = ArmScatterImage.parse(image, base, Long.decode(args[2]),
-            Long.decode(args[3]), Long.decode(args[4]), Long.decode(args[5]));
+        long base;
+        List<ArmScatterImage.Region> regions;
+        ArmScatterImage.Codec codec;
+        int firstExecutable;
+        if (args[1].equals("xmm6260")) {
+            var scatter = HuaweiXmmImage.findScatter(image, monitor);
+            base = scatter.base();
+            regions = scatter.regions();
+            codec = ArmScatterImage.Codec.SHORT_DISTANCE_ZERO_FILL;
+            firstExecutable = 2;
+            println("XMM6260 scatter table anchor 0x" + Long.toHexString(scatter.anchor()));
+        } else {
+            if (args.length < 6) {
+                throw new IllegalArgumentException("Expected image base anchor decompress copy zero [executable destinations...]");
+            }
+            base = Long.decode(args[1]);
+            regions = ArmScatterImage.parse(image, base, Long.decode(args[2]),
+                Long.decode(args[3]), Long.decode(args[4]), Long.decode(args[5]));
+            codec = ArmScatterImage.Codec.WIDE_DISTANCE;
+            firstExecutable = 6;
+        }
         Set<Long> executable = new HashSet<>();
-        for (int i = 6; i < args.length; i++) {
+        for (int i = firstExecutable; i < args.length; i++) {
             executable.add(Long.decode(args[i]));
         }
         var mem = currentProgram.getMemory();
+        // Confirm that the program's mapped source really is this image.
+        for (int offset = 0; offset < image.length;) {
+            monitor.checkCancelled();
+            int length = Math.min(65536, image.length - offset);
+            byte[] mapped = new byte[length];
+            if (mem.getBytes(toAddr(base + offset), mapped) != length
+                    || !Arrays.equals(image, offset, offset + length, mapped, 0, length)) {
+                throw new IOException("Program does not match the scatter source at 0x" +
+                    Long.toHexString(base + offset));
+            }
+            offset += length;
+        }
         // Preflight all regions before changing the program.
         var mappings = new ArrayList<Mapping>();
         for (var region : regions) {
@@ -42,7 +75,7 @@ public class MapArmScatterImage extends GhidraScript {
             byte[] data = null;
             if (region.operation() == ArmScatterImage.Operation.COPY) {
                 int offset = Math.toIntExact(region.source() - base);
-                data = java.util.Arrays.copyOfRange(image, offset, offset + Math.toIntExact(region.length()));
+                data = Arrays.copyOfRange(image, offset, offset + Math.toIntExact(region.length()));
             } else if (region.operation() == ArmScatterImage.Operation.DECOMPRESS) {
                 long endSource = base + image.length;
                 for (var other : regions) {
@@ -51,7 +84,7 @@ public class MapArmScatterImage extends GhidraScript {
                     }
                 }
                 var decoded = ArmScatterImage.decode(image, Math.toIntExact(region.source() - base),
-                    Math.toIntExact(endSource - base), Math.toIntExact(region.length()));
+                    Math.toIntExact(endSource - base), Math.toIntExact(region.length()), codec);
                 data = decoded.bytes();
                 println("Compressed bytes consumed: " + decoded.consumed());
             }
