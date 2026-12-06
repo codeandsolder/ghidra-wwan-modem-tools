@@ -583,9 +583,12 @@ are propagated. Unknown lanes are explicitly retained as '?'. This is
 a candidate store report, not a final data-memory snapshot or a
 complete execution model. Optional comments preserve existing comments.
 
-Across the G4E, Qin and Jio bootstrap images, nine 31-entry binary linear
-codebooks at logical 0x2cfb/0x2d1a/0x2d39 are reconstructed exactly, as
-are nine previously verified 25-entry Q19 phasor tables. The current
+Across the G4E, Qin and Jio bootstrap images, nine 31-entry CQI
+codebooks at logical 0x2cfb/0x2d1a/0x2d39 match 3GPP TS 25.212
+Tables 15A and 15C exactly: the (20,5) code and the two five-bit
+contributions to the (20,10) code. All 279 entries and 2,883 valid
+dual-CQI combinations were checked against an independent matrix.
+Nine previously verified 25-entry Q19 phasor tables also match. The current
 18-image corpus has 11,169 static-store candidate sites (135 repeat
 records); all 152,572 inferred instruction lengths and flow edges remain
 unchanged. There are 132,873 specific mnemonic candidates (87.09%),

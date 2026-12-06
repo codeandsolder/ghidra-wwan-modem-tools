@@ -47,7 +47,8 @@ public final class XdspStaticStores {
         }
         List<Store> result = new ArrayList<>();
         State state = new State();
-        for (int site = 32; site < count;) {
+        int site = 32;
+        while (site < count) {
             if (targets.get(site)) {
                 state.reset();
             }
@@ -118,6 +119,9 @@ public final class XdspStaticStores {
             int low = op & 7;
             int mid = (op >>> 3) & 7;
             int high = (op >>> 6) & 7;
+            if (store(site, op, extension, null, result)) {
+                return;
+            }
             if ((op & 0xff80) == 0x7000) {
                 r[low] = ((op >>> 3) & 15) << 16 | extension;
             } else if ((op & 0xf800) == 0x7800) {
@@ -128,8 +132,6 @@ public final class XdspStaticStores {
                 a[low] = extension;
             } else if ((op & 0xfff8) == 0xa208) {
                 step[low] = extension == 0 || extension == 1 ? extension : UNKNOWN;
-            } else if (store(site, op, extension, null, result)) {
-                // A store may postmodify its address register.
             } else if ((op & 0xfe07) == 0xc807) {
                 if (r[mid] == UNKNOWN) {
                     a[high] = UNKNOWN;

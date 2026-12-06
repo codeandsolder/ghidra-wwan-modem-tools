@@ -94,7 +94,8 @@ public class VerifyXdspPcode extends GhidraScript {
                 word += 4;
             }
             for (int delta = 0; delta < 2; delta++) {
-                var instruction = getInstructionAt(toAddr(2L * word++));
+                var instruction = getInstructionAt(toAddr(2L * word));
+                word++;
                 require("ADD_ADDR".equals(instruction.getMnemonicString()), "Address delta");
                 require(("A" + dst).equals(instruction.getDefaultOperandRepresentation(0)), "Address register");
                 require(instruction.getScalar(1).getSignedValue() == (delta == 0 ? 1 : -1), "Signed delta");
@@ -102,7 +103,8 @@ public class VerifyXdspPcode extends GhidraScript {
             }
         }
         for (int wide = 0; wide < 4; wide++) {
-            require(("CLR_WIDE W" + wide).equals(getInstructionAt(toAddr(2L * word++)).toString()), "Wide selector");
+            require(("CLR_WIDE W" + wide).equals(getInstructionAt(toAddr(2L * word)).toString()), "Wide selector");
+            word++;
             operands++;
         }
         require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown wide arithmetic");
