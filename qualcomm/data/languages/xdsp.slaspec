@@ -13,6 +13,7 @@ define register offset=0x60 size=4 [ PC ];
 # Synthetic compiler-spec stack placeholder; actual stack/call ABI unknown.
 define register offset=0x64 size=4 [ SP_UNKNOWN ];
 define pcodeop xdsp_condition;
+define pcodeop xdsp_alu_overflow;
 define pcodeop xdsp_return_target;
 define pcodeop xdsp_interrupt_return_target;
 
@@ -26,9 +27,9 @@ define token opword (16)
     high13=(3,15)
     high10=(6,15)
     high5=(11,15)
-    alu_prefix=(8,15)
+    alu_prefix=(10,15)
+    alu_dst=(7,9)
     alu_sub=(6,6)
-    alu_variant=(7,7)
     reg5=(5,7)
     special=(0,4)
     special_bank=(3,4)
@@ -43,6 +44,18 @@ define token opword (16)
     wide_xor_dst=(2,3)
     wide_logic=(4,15)
     wide_mul_prefix=(10,15)
+    mac_prefix=(13,15)
+    mac_sub=(10,10)
+    mac_acc=(11,12)
+    wide_arith_dst=(6,7)
+    wide_arith_left=(4,5)
+    wide_arith_right=(2,3)
+    wide_arith_mode=(0,1)
+    wide_move_dst=(3,5)
+    wide_move_src=(0,2)
+    wide_neg_dst=(5,6)
+    move_cond=(0,2)
+
     mul_reserved=(6,7)
     mul_dst=(8,9)
     lane_dst=(3,5)
@@ -97,13 +110,13 @@ define token extra (16)
     field_count_pattern=(7,15)
 ;
 
-attach variables [ reg0 reg3 reg5 reg6 reg_long lane_dst shift_scalar_dst shift_scalar_src ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
+attach variables [ reg0 reg3 reg5 reg6 reg_long lane_dst shift_scalar_dst shift_scalar_src alu_dst ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
-attach names [ wide0 wide3 ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
-attach names [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src ] [ W0 W1 W2 W3 ];
+attach names [ wide0 wide3 wide_move_dst wide_move_src ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
+attach names [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src mac_acc wide_arith_dst wide_arith_left wide_arith_right wide_neg_dst ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
 
 abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
@@ -238,8 +251,31 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # Low two bits are 3 in every observed wide comparison.
 :CMP_WIDE cmp_wide_dst,cmp_wide_src is high10=0x197 & cmp_wide_low=3 & cmp_wide_dst & cmp_wide_src unimpl
 :CMPX reg3,reg0 is high10=0x197 & reg3 & reg0 unimpl
-:ADD_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=0 & reg3 & reg0 & alu_variant unimpl
-:SUB_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=1 & reg3 & reg0 & alu_variant unimpl
+# CORDIC quadrant correction and population count establish true three-register
+# layout. Only signed20 non-overflow results are modeled; the overflow
+# convention and condition flags remain unknown.
+:ADD_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=0 & alu_dst & reg3 & reg0 {
+    local left:4=(reg3 << 12) s>> 12;
+    local right:4=(reg0 << 12) s>> 12;
+    local result:4=left+right;
+    if (result s< -524288 || result s> 524287) goto <overflow>;
+    goto <done>;
+    <overflow>
+    result=xdsp_alu_overflow(0:1,left,right);
+    <done>
+    alu_dst=result & 0xfffff;
+}
+:SUB_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=1 & alu_dst & reg3 & reg0 {
+    local left:4=(reg3 << 12) s>> 12;
+    local right:4=(reg0 << 12) s>> 12;
+    local result:4=left-right;
+    if (result s< -524288 || result s> 524287) goto <overflow>;
+    goto <done>;
+    <overflow>
+    result=xdsp_alu_overflow(1:1,left,right);
+    <done>
+    alu_dst=result & 0xfffff;
+}
 :SET_A addr0,reg5 is high8=0xc2 & special_bank=0 & addr0 & reg5 unimpl
 :GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 unimpl
 :SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
@@ -298,6 +334,29 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # MOV, unary negation, MAX is the absolute-value idiom. Overflow at signed
 # minimum is unresolved, so this is mnemonic recovery only.
 :NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 unimpl
+# CORDIC vectoring and repeated energy accumulation corroborate the
+# three-wide-selector layout. Mode 0 uses shift selector 0 on the right
+# operand; mode 3 is used for unshifted accumulation. Other modes unresolved.
+:ADD_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x68 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode unimpl
+:SUB_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x69 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode unimpl
+:MOV_WIDE wide_move_dst,wide_move_src is high10=0x168 & wide_move_dst & wide_move_src unimpl
+# Exact self-negation forms in CORDIC and abs-wide construction.
+:NEG_WIDE wide_neg_dst is wide_neg_dst & (raw=0x5e06 | raw=0x5e2e | raw=0x5e56 | raw=0x5e7e) unimpl
+# Sum of squares and complex product sequences establish multiply-accumulate
+# destination and accumulator selectors. Keep fixed-point behavior opaque.
+:MAC_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=0 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 unimpl
+:MSUB_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=1 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 unimpl
+# Conditional moves share the branch predicate encoding; actual flags and
+# pipeline behavior remain unresolved, as with conditional branches.
+:MOVcc reg6,reg3,move_cond is high7=0x2c & reg6 & reg3 & move_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) {
+    local pred:1=xdsp_condition(move_cond:1);
+    if (pred==0) goto <done>;
+    reg6=reg3;
+    <done>
+}
+# Candidate cyclic increment, used by WCDMA modulo-1280/15/10/5 counters
+# and fixed-size indexing. Endpoint and unusual operands are unresolved.
+:INC_MOD reg3,reg0 is high10=0xa9 & reg3 & reg0 unimpl
 # Preserve the known two-word widths even when the opcode is not understood.
 :EXTA raw,extension is high6=0x28 & raw ; extension unimpl
 :EXT2A raw,extension is high9=0x55 & raw ; extension unimpl
