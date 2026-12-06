@@ -287,6 +287,26 @@ Ghidra 12.2 omits the first write; with the mapping both are retained. Apply
 before decompilation and reopen any existing decompiler view. Indirect accesses
 whose targets cannot be resolved statically still require instruction review.
 
+### Hexagon absolute peripheral access evidence
+
+Run `ReportQualcommHexagonMmio.java report.tsv 08a00000:08a00100 08a00b00:08a00b40`
+after decoding the relevant instructions. Arguments are individual hexadecimal
+addresses or half-open hexadecimal ranges in the default address space.
+The read-only report distinguishes direct reads and writes (with byte widths)
+from address materializations and arithmetic candidates. It matches decoded
+address/scalar operands against p-code, including direct RAM varnodes and
+operations deferred to the end of a Hexagon instruction packet. Both operand
+and p-code instruction addresses are retained because packet-level evidence
+does not uniquely identify an operation's originating instruction.
+Function ownership is reported when available. Indirect register dataflow,
+undecoded code, and accesses crossing a range boundary are not reconstructed;
+materialization alone does not establish a hardware access.
+
+Verified on MC8805 2014 and 2015 DSP2 images: each selected range report
+contains 84 read, 6 write, 67 materialization and 1 arithmetic-candidate
+rows, including the predicated navigation counter read at 0x41bcfe40
+and 0x41bc20c4 respectively.
+
 ### Absolute MMIO register-write tables
 
 Run `ReportMmioWriteTables.java report.tsv 8 8 4 70000000:70010000` after
