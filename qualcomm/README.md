@@ -450,13 +450,53 @@ less-than for positive indices. Signedness, arithmetic variant bit,
 flags/pipeline timing, register widths and the calling convention remain
 unknown. CMPX and system-register bank names are candidate descriptions.
 
+### Bitfield and wide-register recovery
+
+The 2A80 family now decodes unsigned fields of the 20-bit GPR value:
+bits 5:3 select destination, bits 2:0 source; the second word contains a
+signed 7-bit shift (nonpositive for extraction) and width-minus-one in
+bits 15:7. All 2,587 occurrences across the 18 distinct images have legal
+ranges wholly inside 20 bits. 2A80/2AC0 represent 2,351/236 instances;
+the latter remains an alternate candidate with unknown semantics.
+The AICH command-2 R5 packer at 0x8b2afd54 uses UBFX/BFI and halfword
+stores matching the inferred extraction fields (time bits 3..18,
+configuration low16 and bit16, signature low4 and Walsh word bits 4..19,
+test bit0). Replaying original ARM pack instructions on 1,024 varied
+inputs matched all 6,144 field extractions; 100 one-bit checks against
+positive 1 further support the unsigned interpretation. BFXU has
+result-only p-code and invalid field ranges retain the generic two-word
+EXT2A instruction. LDI20 now writes the raw low20 value. The CI smoke
+test executes actual generated p-code for all 210 legal bitfield ranges
+with four input values each, preserving source registers where distinct.
+
+Wide indirect families CAxx/CExx use the same address/mode fields as
+C8xx/CCxx. Selector 4..7 denotes GPR pairs R01, R23, R45, R67; 906
+consecutive immediate-pair initialization sequences all agree with this
+mapping. Selectors 0..3 retain W0..W3 placeholders. The nine copies of
+the 25-entry Q19 phasor table at local address 0x2411 reproduce all 450
+signed 20-bit components exactly as truncations of
+524287*cos/sin(90 degrees - k*1.008 degrees), k=-12..12. This supports
+paired 20-bit values, but does not establish physical wide-memory
+layout. Direct A080/A180, A078/A178 and A0F8/A1F8 variants are named
+wide/alternate candidate memory transfers.
+
+A3C0..A3C7 set inferred I/O address selectors X0..X7. F4xx/F6xx with
+low3=7 are candidate I/O writes/reads, respectively; bits 8:6 select
+the address register and bits 5:3 select the channel. The nearest
+address setup within four instructions agrees for 1618/1633 writes
+and 583/601 reads; nearby alternate memory stores/loads at 0xFFFE
+support the data-latch interpretation. Pipeline latency and the actual
+peripheral map are not established. These mnemonics have no executable
+p-code yet.
+
 Unknown opcodes use RAW16 or generic two-word forms and unimplemented
 p-code. Conditional control flow uses opaque predicate userops and returns
-use opaque target userops. This is a disassembly and structural analysis
-language, **not an execution model or reliable full decompiler**. The
-synthetic SP register exists only to satisfy the compiler specification,
-not as a claim about hardware. The vendor ISA identity is still unknown.
-
+use opaque target userops. The implemented BFXU and LDI20 semantics
+cover register results only, not flags, timing or an architectural ABI.
+This remains a disassembly and structural analysis language, **not an
+execution model or reliable full decompiler**. The synthetic SP register
+exists only to satisfy the compiler specification, not as a claim about
+hardware. The vendor ISA identity is still unknown.
 ## Legacy ARM modem DIAG descriptors
 
 `ExportQualcommLegacyDiag.java` scans file-backed, mapped 32-bit little-endian

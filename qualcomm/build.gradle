@@ -41,6 +41,7 @@ def verifyXdsp = tasks.register('verifyXdspLanguage', Exec) {
     dependsOn extensionArchive
     inputs.file extensionArchive.flatMap { it.archiveFile }
     inputs.file file('ci/verify-xdsp-language.sh')
+    inputs.dir file('ci/ghidra_scripts')
     def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     doFirst {
         commandLine 'bash', file('ci/verify-xdsp-language.sh').absolutePath,
