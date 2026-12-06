@@ -124,6 +124,25 @@ for ((dst=0;dst<4;dst++)); do
 done
 words+=(0x0040 0x5a40 0x8400 0xf13f)
 
+printf -v norm_start '%x' "${#words[@]}"
+for ((dst=0;dst<8;dst++)); do
+    for ((src=0;src<8;src++)); do
+        words+=("$((0x6740|(dst<<3)|src))" "$((0x6780|(dst<<3)|src))" "$((0x5b80|(dst<<3)|src))")
+    done
+    words+=("$((0x5f00|(dst<<3)|dst))" "$((0x5806|(dst<<6)|(dst<<3)))"
+            "$((0x5837|(dst<<6)))" "$((0x583f|(dst<<6)))")
+done
+for ((dst=0;dst<4;dst++)); do
+    for ((src=0;src<4;src++)); do
+        words+=("$((0x67c0|(dst<<2)|src))" "$((0x67d0|(dst<<2)|src))")
+        for ((cond=0;cond<6;cond++)); do
+            words+=("$((0x5e00|(dst<<5)|(src<<3)|cond))")
+        done
+    done
+    words+=("$((0x5f40|(dst<<2)|dst))")
+done
+words+=(0x5f18 0xf13f)
+
 write_word() {
     local encoded
     printf -v encoded '\\x%02x\\x%02x' "$(( $1 & 255 ))" "$(( ($1 >> 8) & 255 ))"
@@ -145,7 +164,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" -postScript VerifyXdspNormalization.java "$norm_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -197,6 +216,10 @@ if ! awk '/XDSP wide layout verified 754 operand and reserved-encoding checks/{f
     exit 1
 fi
 if ! awk '/XDSP MAC layout verified 4104 operand checks, 4096 non-overflow scalar results/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP normalization verified 358 operand checks, 4480 result cases/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi

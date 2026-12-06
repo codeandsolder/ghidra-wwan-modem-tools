@@ -776,3 +776,73 @@ reports remain identical. Packaged-language CI adds 4104 operand
 checks and 4096 scalar result tests. Wide arithmetic constructors
 retain unimplemented p-code until physical width/overflow semantics
 are independently settled.
+
+### Division, normalization and destructive bit scans
+
+The 6740 and 6780 families are separate 20-bit bit-scan operations.
+Rounded division occurs in all 13 full images (G4E bank0 stage2 word
+07fb..0822, paging 07f3..081a, bank1 stage2 2b34..2b5b, EPCH
+1ce8..1d0f). It computes R4=floor((W1+floor(W0/2))/W0) for
+nonnegative numerator, positive divisor and fitting signed20 quotient.
+The original words use two 20-bit lanes, high at bit 20. They scan
+each upper lane and, on a negative scan result, scan the low lane
+and add 20. Difference of leading-zero counts gives the first shift,
+then a register repeat does count+1 restoring-division iterations.
+The SUB_R result supplies the subsequent RETcc predicate across a
+register move, supporting ALU comparison state and move preservation
+in this path; exact flags and timing remain unspecified.
+
+- CLZ_NZ20: high10=0x19d (6740..677f), destination bits5:3,
+  source2:0. For nonzero low20 input returns 20-bit_length(input).
+  Zero returns -1 (20-bit 0xfffff). The independent normalization
+  helper, G4E stage2 20fb..2108, chooses shift=−max(0,bit_length(W0)-19)
+  using bound 0x7ffff at local 23ca and CLZ(high)-21 for nonzero
+  upper lane. Zero upper lane uses shift -1 above the bound.
+  These corroborate the leading-zero convention and negative
+  sentinel; result-only p-code implemented, flags unspecified.
+- NEXT_BIT_R: high10=0x19e (6780..67bf), same selectors. In distinct
+  register cases returns the ordinary LSB-based index of a set bit
+  and removes it from the source mask; negative sentinel when empty.
+  Nine masked-maximum routines (G4E stage2 4cca..4ce2) iterate
+  two 16-bit masks at 40de/40df, looking up array 22c5 and retaining
+  the maximum. All selected indices are visited exactly once.
+  LSB-first and MSB-first selection both reproduce the routine;
+  priority, exact empty sentinel, and alias behavior remain opaque.
+- XOR_R (5b80..5bbf) uses the same scalar selectors as AND/OR.
+  Three rising-edge paths at 241e (Qin 241f) implement
+  previous ^= current; current &= previous, with saved unmodified
+  current. Self-XOR clearing and field toggles corroborate the family.
+- AND_WIDE / OR_WIDE (67c0..67cf / 67d0..67df), dst3:2, src1:0.
+  Twenty-four bank1 read/modify/write paths preserve low 17 bits
+  (W1 &= 0x1ffff), OR a new field shifted left 17 into W0 and write
+  through the I/O latch. This establishes operand order and candidate
+  wide bitwise operations. NOT_R self-selector forms 5f00,5f09,...
+  5f3f and NOT_WIDE self-selector forms 5f40,5f45,5f4a,5f4f are
+  supported by mask clearing. Other complement encodings unresolved.
+- Conditional scalar self-moves (109 previously named MOVcc sites)
+  are INCcc, not no-ops. Boolean construction from zero, bounded
+  counters and repeat idioms corroborate. The non-overflow result
+  semantics of INC_R, DEC_R, NEG_R and INCcc are now modeled, with
+  unknown predicates and overflow opaque. Conditional wide nonself
+  copies (5e00..5e7f, dest6:5, src4:3, cond2:0=0..5) are MOV_WIDEcc
+  candidates; same-selector forms are separately named WIDE_SELFcc
+  without assigning a semantic result.
+
+Restricted models interpret original normalized instruction words:
+43,316 rounded divisions across 13 routines, 9,345 normalizations
+across three, 5,256 masked-max cases across nine (both scan orders),
+3,192 field-update tests across 24 sites, 12 rising-edge truth table
+cases. Alternate 19-bit/16-bit lane splits, MSB index in place of CLZ,
+and exact rather than inclusive repeat count fail respectively
+442, 1287, 1417 and 1157 sampled cases. These are mathematical
+consistency tests, not actual DSP execution. Positive arithmetic
+and complex operations support a 40-bit payload interpretation,
+but physical guard width, saturation-mode behavior, sign extension
+of high lane and R5 aperture packing remain unresolved. In particular
+the older 0xff upper-lane negative clamp must not be interpreted as
+a universal signed28 representation. Wide constructors retain
+unimplemented p-code pending those constraints.
+
+Packaged-language fixture adds 358 operand/layout and 4480 scalar
+result tests, including all selector pairs for CLZ and XOR and
+non-overflow unary results.

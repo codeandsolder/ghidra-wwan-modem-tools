@@ -25,7 +25,11 @@ public class VerifyXdspMacLayout extends GhidraScript {
                         checkScalar(emulator, dst, left, right, true, rng);
                     }
                     for (int cond = 0; cond < 6; cond++) {
-                        check("MOVcc R" + dst + ",R" + left + ",0x" + cond);
+                        if (dst == left) {
+                            check("INCcc R" + dst + ",0x" + cond);
+                        } else {
+                            check("MOVcc R" + dst + ",R" + left + ",0x" + cond);
+                        }
                     }
                     check("INC_MOD R" + dst + ",R" + left);
                     check("MOV_WIDE " + WIDE[dst] + "," + WIDE[left]);
