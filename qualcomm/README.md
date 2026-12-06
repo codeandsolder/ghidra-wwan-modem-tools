@@ -532,3 +532,22 @@ the legacy layout recovers `mc_tick.c` converged GPS clock report,
 `mc_clock.c` frequency update, `cd_task.c` carrier-phase configuration,
 and `lbs_pdapi_iface.c` external-time messages, including their literal
 load sites. The scan does not require full program autoanalysis.
+
+### Huawei MU736 / XMM6260 NGFF firmware
+
+The `huaweixmm` filesystem recognizes the HWEW11.1 / XMM6260 update
+container extracted from the HP hs3110 update wizard. It exposes the original
+prefix, record headers, payloads and alignment padding without rewriting them.
+Type 0x36 is the ARM11 main image; each record includes its variant ID.
+The 12.500.00.09.1803 payload contains 36 records and four main variants
+(0, 3, 4, 6).
+
+Import the chosen main payload as ARM:LE:32:v6 at 0x61480000. Run
+`MapArmScatterImage.java main.bin xmm6260 0x8010c 0x83ccc 0xffff0000`.
+The script verifies the mapped source, discovers a unique scatter dispatcher
+and validates the copy, zero and short-distance/zero-fill decompression
+handlers by instruction signatures. Executable region addresses are explicit;
+other initialized regions are treated as data. All four observed main variants
+contain 13 initialization entries; the short-distance codec is distinct from
+the wide-distance MECP codec. No signature validation or boot authorization
+claim is made.
