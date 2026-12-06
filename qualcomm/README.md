@@ -906,3 +906,21 @@ the default destination. Optional annotation adds comments and bookmarks only
 at already decoded calls; it deliberately does not replace code or override
 control flow, since a normal BLX fallthrough is not a valid representation of
 the helper's inline table.
+
+### Experimental Qualcomm GNSS sequencer language
+
+The secondary GNSS processing engine has a 32-bit little-endian word format
+distinct from the modem's ARM or Hexagon instruction set. Cross-generation
+comparison confirms that class 5 words with a nonzero selector encode an
+absolute word index in bits 15:7. The meaning of the selector, the all-zero
+class 5 encoding, and the other opcode families remains unknown.
+
+Import an extracted instruction RAM image as raw binary at address zero with
+language `QCOM_GNSS_SEQ:LE:32:experimental`. Then run
+`AnalyzeQualcommGnssSequencer.java output.tsv 0 word-count` to disassemble and
+report observed fields. Addresses are byte offsets, whereas the encoded
+targets are word indices. The script annotates in-range indexed destinations
+without inventing branch predicates, return semantics, registers or an ABI.
+All instruction execution semantics are deliberately unimplemented. Zero
+words are not assumed to be NOPs. The packaged decoder is tested using
+synthetic encodings, including every observed target-index value.
