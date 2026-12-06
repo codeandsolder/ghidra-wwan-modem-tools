@@ -42,6 +42,27 @@ define token opword (16)
     wide_xor_src=(0,1)
     wide_xor_dst=(2,3)
     wide_logic=(4,15)
+    wide_mul_prefix=(10,15)
+    mul_reserved=(6,7)
+    mul_dst=(8,9)
+    lane_dst=(3,5)
+    lane_src=(1,2)
+    lane_half=(0,0)
+    shift_scalar_dst=(5,7)
+    shift_scalar_src=(2,4)
+    shift_wide_dst=(4,5)
+    shift_wide_src=(2,3)
+    shift_bank=(0,0)
+    shift_reserved=(1,1)
+    shift_imm=(0,5) signed
+    shift_imm_bank=(6,6)
+    shift_reg_bank=(3,3)
+    shift_wide_prefix=(6,15)
+    shift_scalar_prefix=(8,15)
+    cmp_wide_dst=(4,5)
+    cmp_wide_src=(2,3)
+    cmp_wide_low=(0,1)
+
     delta5=(4,8) signed
     delta_bit3=(3,3)
     addr0=(0,2)
@@ -76,13 +97,13 @@ define token extra (16)
     field_count_pattern=(7,15)
 ;
 
-attach variables [ reg0 reg3 reg5 reg6 reg_long ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
+attach variables [ reg0 reg3 reg5 reg6 reg_long lane_dst shift_scalar_dst shift_scalar_src ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach names [ wide0 wide3 ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
-attach names [ wide_clear wide_xor_src wide_xor_dst ] [ W0 W1 W2 W3 ];
+attach names [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
 
 abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
@@ -213,6 +234,9 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # Register arithmetic and comparison fields, corroborated by the mirrored ring
 # protocol. Keep variant bits and opaque flags rather than guessing timing.
 :CMP reg3,reg0 is high10=0x195 & reg3 & reg0 unimpl
+# The two 2-bit selectors overlap the earlier tentative scalar fields.
+# Low two bits are 3 in every observed wide comparison.
+:CMP_WIDE cmp_wide_dst,cmp_wide_src is high10=0x197 & cmp_wide_low=3 & cmp_wide_dst & cmp_wide_src unimpl
 :CMPX reg3,reg0 is high10=0x197 & reg3 & reg0 unimpl
 :ADD_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=0 & reg3 & reg0 & alu_variant unimpl
 :SUB_R reg3,reg0,alu_variant is alu_prefix=0x80 & alu_sub=1 & reg3 & reg0 & alu_variant unimpl
@@ -254,6 +278,26 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # CQI composite-code path independently corroborates the XOR family.
 :XOR_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67e & wide_xor_dst & wide_xor_src unimpl
 :CLR_WIDE wide_clear is wide_clear & (raw=0x67e0 | raw=0x67e5 | raw=0x67ea | raw=0x67ef) unimpl
+# CQI ratio helper and repeated product/compare sequences establish the
+# 2-bit wide destination and two 3-bit scalar sources. Exact multiplier
+# precision, signedness, scaling and overflow are not established.
+:MUL_WIDE mul_dst,reg3,reg0 is wide_mul_prefix=8 & mul_reserved=0 & mul_dst & reg3 & reg0 unimpl
+# Wide low/high lane moves. Saturation sequences construct signed20 bounds
+# with upper fields 0 and 0xff; physical accumulator width remains a hypothesis.
+:GET_WIDE_LANE lane_dst,lane_src,lane_half is high10=0x170 & lane_dst & lane_src & lane_half unimpl
+:SET_WIDE_LANE lane_src,lane_half,lane_dst is high10=0x174 & lane_dst & lane_src & lane_half unimpl
+:MIN_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x670 & wide_xor_dst & wide_xor_src unimpl
+:MAX_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x671 & wide_xor_dst & wide_xor_src unimpl
+# Shift count setup and two selectors; do not model right-shift sign/rounding,
+# count truncation, or flags yet. Positive shifts used in field packing,
+# negative shifts in extraction and scaling.
+:SET_SHIFT_I shift_imm_bank,shift_imm is high9=0xbd & shift_imm_bank & shift_imm unimpl
+:SET_SHIFT_R shift_reg_bank,reg0 is wide_logic=0x5f6 & shift_reg_bank & reg0 unimpl
+:SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank unimpl
+:SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_bank unimpl
+# MOV, unary negation, MAX is the absolute-value idiom. Overflow at signed
+# minimum is unresolved, so this is mnemonic recovery only.
+:NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 unimpl
 # Preserve the known two-word widths even when the opcode is not understood.
 :EXTA raw,extension is high6=0x28 & raw ; extension unimpl
 :EXT2A raw,extension is high9=0x55 & raw ; extension unimpl
