@@ -249,6 +249,26 @@ contain byte-identical 95-entry (2401–2495 MHz) and 93-entry
 The script discovers these without firmware-specific offsets. These are
 numerical candidates, not an assertion of physical tuning range or accuracy.
 
+### Absolute MMIO register-write tables
+
+Run `ReportMmioWriteTables.java report.tsv 8 8 4 70000000:70010000` after
+reconstructing firmware runtime memory. Arguments are minimum record count,
+minimum distinct target count, target alignment in bytes, and one or more
+half-open hexadecimal MMIO address ranges. The read-only scanner supports
+32-bit absolute address/value pairs in either program byte order and both
+word-aligned record phases. Repeated and nonmonotonic targets are allowed.
+Each TSV row reports the candidate start, record count, distinct target count,
+record address, target, value, instruction overlap and reference count to the
+candidate start. Overlapping candidates are preserved: address literal pools
+can match, and adjacent logical tables can form one maximal run. Verify their
+consumers before interpreting values or labeling them as register writes.
+
+The example finds the G4E Marlin2 92-entry run at `0xe312c` and 10-entry run
+at `0xe99d4`, alongside two overlapping candidates near `0x3cfc`/`0x3d00`.
+It also finds the SC2331 96-entry run at `0x5a988` and 10-entry run at
+`0xa11a4`. These ranges are caller-provided, not automatically inferred
+peripheral mappings.
+
 ### ARM scatter-loaded modem RAM
 
 `MapArmScatterImage.java` reconstructs initialized and zero-initialized RAM from
