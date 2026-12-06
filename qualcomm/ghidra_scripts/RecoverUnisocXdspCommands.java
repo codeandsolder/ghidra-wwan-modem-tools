@@ -28,10 +28,13 @@ public class RecoverUnisocXdspCommands extends GhidraScript {
         boolean sameImage = Arrays.equals(source.normalizedBytes(), normalized);
         boolean apply = args.length == 6;
         if (apply) {
-            if (!"DATA".equals(currentProgram.getLanguage().getProcessor().toString())
+            boolean nativeXdsp = "UNISOC_XDSP:LE:32:experimental".equals(
+                    currentProgram.getLanguageID().getIdAsString());
+            if ((!nativeXdsp && !"DATA".equals(currentProgram.getLanguage().getProcessor().toString()))
+                    || (nativeXdsp && currentProgram.getImageBase().getOffset() != 0)
                     || currentProgram.getLanguage().isBigEndian()
                     || currentProgram.getAddressFactory().getDefaultAddressSpace().getAddressableUnitSize() != 1) {
-                throw new IOException("Expected byte-addressed little-endian DATA program");
+                throw new IOException("Expected byte-addressed little-endian DATA or zero-based native XDSP program");
             }
             byte[] existing = new byte[normalized.length];
             if (currentProgram.getMemory().getBytes(currentProgram.getImageBase(), existing) != existing.length

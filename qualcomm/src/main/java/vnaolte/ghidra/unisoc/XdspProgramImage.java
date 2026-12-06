@@ -16,9 +16,6 @@ public final class XdspProgramImage {
             if (vector) {
                 return "vector";
             }
-            if (opcode == 0xf017) {
-                return "overlapping_opcode_candidate";
-            }
             return opcode == 0xf157 ? "context_supported_opcode" : "relocation_supported_opcode";
         }
     }
@@ -29,21 +26,44 @@ public final class XdspProgramImage {
             return false;
         }
         int group = word & 0xffc0;
-        return group == 0xf000 || group == 0xf100 || group == 0xf140;
+        return group == 0xf100 || group == 0xf140;
     }
 
-    /** D0xx block-repeat candidate: low byte is a count field, operand bit 15 a separate flag. */
+    public static boolean isRegisterRepeat(int word) {
+        return word >= 0 && word <= 0xffff && (word & 0xffc7) == 0xf007;
+    }
+
+    public static boolean isImmediateRepeat(int word) {
+        return word >= 0 && word <= 0xffff && (word & 0xff00) == 0xd000;
+    }
+
+    /** Empirically corroborated instruction lengths; unknown words are one-word candidates. */
+    public static int instructionWords(int word) {
+        return isTransferCandidate(word) || isRegisterRepeat(word) || isImmediateRepeat(word)
+                || (word & 0xfc00) == 0xa000 || (word & 0xff80) == 0x7000
+                || (word & 0xff80) == 0x2a80 || word == 0xf237 ? 2 : 1;
+    }
+
+    /** D0xx immediate-count or F0xx register-count repeat candidate. */
     public record RepeatBlock(int siteWord, int opcode, int operandWord) {
+        public boolean registerCount() {
+            return isRegisterRepeat(opcode);
+        }
+
         public int endWord() {
-            return operandWord & 0x7fff;
+            return registerCount() ? operandWord : operandWord & 0x7fff;
         }
 
         public int countField() {
-            return opcode & 0xff;
+            return registerCount() ? (opcode >>> 3) & 7 : opcode & 0xff;
         }
 
         public boolean flag() {
-            return (operandWord & 0x8000) != 0;
+            return !registerCount() && (operandWord & 0x8000) != 0;
+        }
+
+        public String evidence() {
+            return registerCount() ? "repeat_register_candidate" : "repeat_immediate_candidate";
         }
     }
 
@@ -91,17 +111,15 @@ public final class XdspProgramImage {
         while (i < count - 1) {
             int opcode = word(bytes, i);
             int target = word(bytes, i + 1);
-            if (isTransferCandidate(opcode)
-                    && target >= 32 && target < count) {
+            if (isTransferCandidate(opcode) && target >= 32 && target < count) {
                 transfers.add(new Transfer(i, opcode, target, vectors && i < 32 && i % 2 == 0));
-                i += 2;
-            } else if ((opcode & 0xff00) == 0xd000 && (target & 0x7fff) >= i + 2
-                    && (target & 0x7fff) < count) {
-                repeatBlocks.add(new RepeatBlock(i, opcode, target));
-                i += 2;
-            } else {
-                i++;
+            } else if (isRegisterRepeat(opcode) || isImmediateRepeat(opcode)) {
+                RepeatBlock block = new RepeatBlock(i, opcode, target);
+                if (block.endWord() >= i + 2 && block.endWord() < count) {
+                    repeatBlocks.add(block);
+                }
             }
+            i += instructionWords(opcode);
         }
         return new XdspProgramImage(bytes, vectors ? Layout.VECTOR_TABLE : Layout.BOOTSTRAP,
                 transfers, repeatBlocks);

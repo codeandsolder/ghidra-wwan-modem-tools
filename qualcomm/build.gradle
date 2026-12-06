@@ -11,3 +11,42 @@ tasks.register('packageExtension', Exec) {
             extensionArchive.get().archiveFile.get().asFile.absolutePath
     }
 }
+
+// Compile the experimental XDSP language into build/ rather than the source tree.
+def xdspSleigh = layout.projectDirectory.file('data/languages/xdsp.slaspec')
+def xdspSla = layout.buildDirectory.file('generated/xdsp/xdsp.sla')
+tasks.register('compileXdspLanguage', JavaExec) {
+    group = 'build'
+    description = 'Compile the experimental XDSP SLEIGH language'
+    inputs.file(xdspSleigh)
+    outputs.file(xdspSla)
+    mainClass = 'ghidra.Ghidra'
+    classpath = files(providers.gradleProperty('ghidraInstallDir').map { it + '/Ghidra/Framework/Utility/lib/Utility.jar' })
+    jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true', '-Dapplication.settingsdir=' + layout.buildDirectory.dir('sleigh-settings').get().asFile.absolutePath,
+        '-Dapplication.cachedir=' + layout.buildDirectory.dir('sleigh-cache').get().asFile.absolutePath
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', xdspSleigh.asFile.absolutePath, xdspSla.get().asFile.absolutePath
+    doFirst {
+        xdspSla.get().asFile.parentFile.mkdirs()
+    }
+}
+tasks.named('check') { dependsOn 'compileXdspLanguage' }
+extensionArchive.configure {
+    from(xdspSla) { into 'VnaolteFirmware/data/languages' }
+}
+
+def verifyXdsp = tasks.register('verifyXdspLanguage', Exec) {
+    group = 'verification'
+    description = 'Smoke-test the packaged experimental XDSP language in headless Ghidra'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-xdsp-language.sh')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-xdsp-language.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('xdsp-smoke').get().asFile.absolutePath
+    }
+}
+tasks.named('packageExtension') { dependsOn verifyXdsp }

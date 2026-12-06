@@ -77,11 +77,13 @@ class XdspProgramImageTest {
                 0xf1b7, 80, 0xf1f7, 80, 0xf237, 80};
         System.arraycopy(instructions, 0, words, 53, instructions.length);
         XdspProgramImage image = XdspProgramImage.parse(snapshot(words));
-        assertEquals(24, image.transfers().size());
-        assertEquals("overlapping_opcode_candidate", image.transfers().get(18).evidence());
-        assertEquals("relocation_supported_opcode", image.transfers().get(19).evidence());
-        assertEquals("context_supported_opcode", image.transfers().get(22).evidence());
-        assertEquals("relocation_supported_opcode", image.transfers().get(21).evidence());
+        assertEquals(21, image.transfers().size());
+        assertEquals(3, image.repeatBlocks().size());
+        assertEquals("context_supported_opcode", image.transfers().get(19).evidence());
+        assertEquals("relocation_supported_opcode", image.transfers().get(18).evidence());
+        assertEquals("repeat_register_candidate", image.repeatBlocks().getFirst().evidence());
+        assertEquals(2, image.repeatBlocks().get(1).countField());
+        assertTrue(image.repeatBlocks().get(1).registerCount());
         assertFalse(XdspProgramImage.isTransferCandidate(-1));
         assertFalse(XdspProgramImage.isTransferCandidate(0x1f137));
     }
@@ -102,6 +104,24 @@ class XdspProgramImageTest {
         assertTrue(first.flag());
         assertEquals(60, image.repeatBlocks().getLast().endWord());
         assertFalse(image.repeatBlocks().getLast().flag());
+    }
+
+    @Test
+    void skipsExtensionWordsBeforeClassifyingTransfers() throws IOException {
+        int[] words = vectors();
+        int[] instructions = {0xa07e, 0xf017, 80, 0x7000, 0xe024, 0xf237, 0x81ff,
+                0xf007, 70, 0xd001, 0x8048};
+        System.arraycopy(instructions, 0, words, 53, instructions.length);
+        var image = XdspProgramImage.parse(snapshot(words));
+        assertEquals(17, image.transfers().size());
+        assertEquals(2, image.repeatBlocks().size());
+        assertEquals(60, image.repeatBlocks().getFirst().siteWord());
+        assertEquals(70, image.repeatBlocks().getFirst().endWord());
+        var layout = XdspInstructionLayout.infer(image);
+        assertTrue(layout.isOperand(54));
+        assertTrue(layout.isOperand(57));
+        assertTrue(layout.isOperand(59));
+        assertTrue(layout.relativeTransfers().isEmpty());
     }
 
     @Test

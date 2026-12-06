@@ -47,8 +47,8 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
             }
             for (XdspProgramImage.RepeatBlock block : image.repeatBlocks()) {
                 monitor.checkCancelled();
-                report.printf("%04x\t%04x\t%04x\trepeat_end_candidate\t%04x%n",
-                        block.siteWord(), block.opcode(), block.endWord(), block.operandWord());
+                report.printf("%04x\t%04x\t%04x\t%s\t%04x%n",
+                        block.siteWord(), block.opcode(), block.endWord(), block.evidence(), block.operandWord());
                 if (apply) {
                     annotateRepeat(block);
                 }
@@ -68,8 +68,10 @@ public class AnnotateUnisocXdspImage extends GhidraScript {
         createLabel(target, String.format("xdsp_repeat_end_word_%04x", block.endWord()), false);
         currentProgram.getReferenceManager().addMemoryReference(site, target, RefType.DATA,
                 SourceType.ANALYSIS, -1);
-        setPreComment(site, String.format("XDSP repeat candidate: count field %02x, flag %s, end word %04x",
-                block.countField(), block.flag(), block.endWord()));
+        String count = block.registerCount() ? "R" + block.countField()
+                : String.format("immediate %02x, flag %s", block.countField(), block.flag());
+        setPreComment(site, String.format("XDSP repeat candidate: count %s, end word %04x",
+                count, block.endWord()));
     }
 
     private void annotate(XdspProgramImage.Transfer transfer) throws Exception {
