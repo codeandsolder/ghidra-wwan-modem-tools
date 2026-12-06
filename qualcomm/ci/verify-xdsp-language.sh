@@ -26,6 +26,18 @@ words+=(0xa200 0x2398 0x7000 0xf017 0xcc06 0xd001 0x8030 0xf13f 0xf13f
         0xa100 0x2641 0xf13f 0xf1b7 0xf13f 0xf13f)
 words+=(0xa000 0x2022 0xa002 0x2023 0x7809 0x7843 0x808a 0x654b 0xf13f 0xe011
         0x80cb 0x6548 0xf13f 0xf1a7 0xa101 0x2023 0x7000 0x201a 0x8002 0xc200 0xcc26 0xf1b7)
+# Wide-register / alternate memory / I/O candidates; bitfield field legality.
+words+=(0x2a80 0x7fd 0x2ad0 0x780 0xca2e 0xce26 0xa080 0x2411
+        0xa1fc 0xfffe 0xa3c2 0x5200 0xf48f 0xf697 0xa078 0xfffe)
+printf -v bitfield_start '%x' "${#words[@]}"
+for ((lsb=0;lsb<20;lsb++)); do
+    for ((width=1;width<=20-lsb;width++)); do
+        src=$(( (lsb+width)&7 ))
+        dst=$(( (lsb+3*width)&7 ))
+        words+=("$((0x2a80|(dst<<3)|src))" "$((((width-1)<<7)|((-lsb)&127)))")
+    done
+done
+words+=(0x2a80 0x0001 0x2a80 0x0a00)
 write_word() {
     local encoded
     printf -v encoded '\\x%02x\\x%02x' "$(( $1 & 255 ))" "$(( ($1 >> 8) & 255 ))"
@@ -45,7 +57,9 @@ done > "$work/snapshot.raw"
     -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
     ghidra.app.util.headless.AnalyzeHeadless "$work/project" xdsp-smoke \
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
-    -noanalysis -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
+    -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
+    -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
+    -postScript VerifyXdspPcode.java "$bitfield_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -65,9 +79,22 @@ $1=="0046" && $3=="ADD_R" && $6=="ADD_R R1,R2,0x1" { add=1 }
 $1=="0047" && $3=="CMP" && $6=="CMP R1,R3" { cmp=1 }
 $1=="004a" && $3=="SUB_R" && $6=="SUB_R R1,R3,0x1" { subtract_ok=1 }
 $1=="0053" && $3=="SET_A" && $6=="SET_A A0,R0" { seta=1 }
-END { exit !(call && lda && imm && store && repi && repr && bra && bcc && ret && sys && add && cmp && subtract_ok && seta && !bad) }
+$1=="0056" && $3=="BFXU" && $6=="BFXU R0,R0,0x3,0x10" { bfx=1 }
+$1=="0058" && $3=="BFX_ALT" && $6=="BFX_ALT R2,R0,0x0,0x10" { bfxalt=1 }
+$1=="005a" && $3=="LD_WIDE_IND" && $6=="LD_WIDE_IND R23,A0,0x6" { wideload=1 }
+$1=="005b" && $3=="ST_WIDE_IND" && $6=="ST_WIDE_IND A0,R01,0x6" { widestore=1 }
+$1=="005c" && $3=="LD_WIDE" { wdirect=1 }
+$1=="005e" && $3=="ST_WIDE_ALT" { walt=1 }
+$1=="0060" && $3=="IO_ADDR" && $6=="IO_ADDR X2,0x5200" { ioaddr=1 }
+$1=="0062" && $3=="IO_WRITE" && $6=="IO_WRITE X2,0x1" { iowrite=1 }
+$1=="0063" && $3=="IO_READ" && $6=="IO_READ X2,0x2" { ioread=1 }
+END { exit !(call && lda && imm && store && repi && repr && bra && bcc && ret && sys && add && cmp && subtract_ok && seta && bfx && bfxalt && wideload && widestore && wdirect && walt && ioaddr && iowrite && ioread && !bad) }
 ' "$work/report.tsv" || { cat "$work/headless.log" "$work/report.tsv"; exit 1; }
 if ! awk '/Saved [0-9]+ verified native instruction candidates/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP p-code verified 840 legal bitfield cases/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi

@@ -80,6 +80,9 @@ public class RecoverUnisocXdspNative extends GhidraScript {
                 monitor.checkCancelled();
                 Address address = base.add(offset);
                 PseudoInstruction instruction = pseudo.disassemble(address);
+                if (instruction == null) {
+                    throw new IOException("Unable to decode native instruction at " + address);
+                }
                 int opcode = Byte.toUnsignedInt(bytes[offset]) | Byte.toUnsignedInt(bytes[offset + 1]) << 8;
                 int words = XdspProgramImage.instructionWords(opcode);
                 int length = 2 * words;
