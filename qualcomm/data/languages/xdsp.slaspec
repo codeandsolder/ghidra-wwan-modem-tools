@@ -54,6 +54,10 @@ define token opword (16)
     wide_move_dst=(3,5)
     wide_move_src=(0,2)
     wide_neg_dst=(5,6)
+    wide_cond_src=(3,4)
+    wide_cond_src_index=(3,4)
+    wide_cond_dst_index=(5,6)
+    wide_cond=(0,2)
     move_cond=(0,2)
 
     mul_reserved=(6,7)
@@ -116,7 +120,7 @@ attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach names [ wide0 wide3 wide_move_dst wide_move_src ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
-attach names [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src mac_acc wide_arith_dst wide_arith_left wide_arith_right wide_neg_dst ] [ W0 W1 W2 W3 ];
+attach names [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src mac_acc wide_arith_dst wide_arith_left wide_arith_right wide_neg_dst wide_cond_src ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
 
 abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
@@ -245,7 +249,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (field_shift_pattern=109 & field_count_pattern<1)
 ) & bitpos & bitwidth unimpl
 # Register arithmetic and comparison fields, corroborated by the mirrored ring
-# protocol. Keep variant bits and opaque flags rather than guessing timing.
+# protocol. Comparison flags and timing remain opaque.
 :CMP reg3,reg0 is high10=0x195 & reg3 & reg0 unimpl
 # The two 2-bit selectors overlap the earlier tentative scalar fields.
 # Low two bits are 3 in every observed wide comparison.
@@ -280,15 +284,22 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 unimpl
 :SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
 :GET_SR reg5,special is high8=0xc3 & reg5 & special unimpl
-# Copies corroborated by the register dump; identical selectors have
-# increment-like counter idioms, but overflow and flags remain unknown.
+# Copies corroborated by the register dump; identical selectors increment.
+# Only non-overflow results are modeled; flags remain unknown.
 :MOV_R reg6,reg3 is high7=0x2c & reg6 & reg3 & low3=6 { reg6=reg3; }
 :INC_R reg6 is high7=0x2c & reg6 & low3=6 & (
     (reg6_index=0 & reg3_index=0) | (reg6_index=1 & reg3_index=1) |
     (reg6_index=2 & reg3_index=2) | (reg6_index=3 & reg3_index=3) |
     (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
     (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
-) unimpl
+) {
+    local value:4=(reg6 << 12) s>> 12;
+    local result:4=value+1;
+    if (value!=524287) goto <done>;
+    result=xdsp_alu_overflow(0:1,value,1:4);
+    <done>
+    reg6=result & 0xfffff;
+}
 # CQI final clamp (1..30), separate 0..30 counter and signed symmetric
 # saturation idioms corroborate these result-only signed20 operations.
 :MIN_R reg3,reg0 is high10=0x198 & reg3 & reg0 {
@@ -305,12 +316,41 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     reg3=reg0 & 0xfffff;
     <done>
 }
-# Candidate decrement: one-bit test and repeat-count preparation, plus CQI
-# bidirectional search. Flag, latency, and overflow behavior unresolved.
-:DEC_R reg6 is high7=0x2c & reg6 & reg3_index=6 & low3=7 unimpl
+# Decrement: division and repeat-count preparation, plus CQI search.
+# Non-overflow result only; flags, latency, and overflow behavior unresolved.
+:DEC_R reg6 is high7=0x2c & reg6 & reg3_index=6 & low3=7 {
+    local value:4=(reg6 << 12) s>> 12;
+    local result:4=value-1;
+    if (value!=-524288) goto <done>;
+    result=xdsp_alu_overflow(1:1,value,1:4);
+    <done>
+    reg6=result & 0xfffff;
+}
 # Bit-mask sequences on peripheral read/write latches corroborate result semantics.
 :AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 { reg3=(reg3 & reg0) & 0xfffff; }
 :OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 { reg3=(reg3 | reg0) & 0xfffff; }
+# Rising-edge detection: old ^= new; old &= new, and field toggles.
+:XOR_R reg3,reg0 is high10=0x16e & reg3 & reg0 { reg3=(reg3 ^ reg0) & 0xfffff; }
+# The division/normalization helpers require leading-zero count on 20-bit
+# lanes and a negative sentinel for zero. Normalization of low-only values
+# above 0x7ffff specifically supports -1. Flags remain unspecified.
+:CLZ_NZ20 reg3,reg0 is high10=0x19d & reg3 & reg0 {
+    local value:4=reg0 & 0xfffff;
+    reg3=0xfffff;
+    if (value==0) goto <done>;
+    reg3=lzcount(value)-12;
+    <done>
+}
+# Destructive bit-mask iteration, with LSB-based result index and -1
+# sentinel. Which set bit is selected first remains unresolved.
+:NEXT_BIT_R reg3,reg0 is high10=0x19e & reg3 & reg0 unimpl
+# Exact scalar self-complement and wide complement candidates: clear masks.
+:NOT_R reg0 is reg0 & (raw=0x5f00 | raw=0x5f09 | raw=0x5f12 | raw=0x5f1b | raw=0x5f24 | raw=0x5f2d | raw=0x5f36 | raw=0x5f3f) {
+    reg0=(~reg0) & 0xfffff;
+}
+:AND_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67c & wide_xor_dst & wide_xor_src unimpl
+:OR_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67d & wide_xor_dst & wide_xor_src unimpl
+:NOT_WIDE wide_clear is wide_clear & (raw=0x5f40 | raw=0x5f45 | raw=0x5f4a | raw=0x5f4f) unimpl
 # CQI composite-code path independently corroborates the XOR family.
 :XOR_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67e & wide_xor_dst & wide_xor_src unimpl
 :CLR_WIDE wide_clear is wide_clear & (raw=0x67e0 | raw=0x67e5 | raw=0x67ea | raw=0x67ef) unimpl
@@ -332,8 +372,15 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank unimpl
 :SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_bank unimpl
 # MOV, unary negation, MAX is the absolute-value idiom. Overflow at signed
-# minimum is unresolved, so this is mnemonic recovery only.
-:NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 unimpl
+# minimum remains opaque; non-overflow result is modeled.
+:NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 {
+    local value:4=(reg6 << 12) s>> 12;
+    local result:4=0-value;
+    if (value!=-524288) goto <done>;
+    result=xdsp_alu_overflow(1:1,0:4,value);
+    <done>
+    reg6=result & 0xfffff;
+}
 # CORDIC vectoring and repeated energy accumulation corroborate the
 # three-wide-selector layout. Mode 0 uses shift selector 0 on the right
 # operand; mode 3 is used for unshifted accumulation. Other modes unresolved.
@@ -354,6 +401,32 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     reg6=reg3;
     <done>
 }
+# Self-selector forms set boolean flags from zero or increment counters.
+# Predicate and overflow remain opaque.
+:INCcc reg6,move_cond is high7=0x2c & reg6 & move_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) & (
+    (reg6_index=0 & reg3_index=0) | (reg6_index=1 & reg3_index=1) |
+    (reg6_index=2 & reg3_index=2) | (reg6_index=3 & reg3_index=3) |
+    (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
+    (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
+) {
+    local pred:1=xdsp_condition(move_cond:1);
+    if (pred==0) goto <done>;
+    local value:4=(reg6 << 12) s>> 12;
+    local result:4=value+1;
+    if (value!=524287) goto <write>;
+    result=xdsp_alu_overflow(0:1,value,1:4);
+    <write>
+    reg6=result & 0xfffff;
+    <done>
+}
+# Conditional wide copy candidate, distinct from unconditional self-negation.
+:MOV_WIDEcc wide_neg_dst,wide_cond_src,wide_cond is high9=0xbc & wide_neg_dst & wide_cond_src & wide_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) unimpl
+# Self conditional forms may instead negate, as in the unconditional encoding.
+:WIDE_SELFcc wide_neg_dst,wide_cond is high9=0xbc & wide_neg_dst & wide_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) & (
+    (wide_cond_dst_index=0 & wide_cond_src_index=0) | (wide_cond_dst_index=1 & wide_cond_src_index=1) |
+    (wide_cond_dst_index=2 & wide_cond_src_index=2) | (wide_cond_dst_index=3 & wide_cond_src_index=3)
+) unimpl
+
 # Candidate cyclic increment, used by WCDMA modulo-1280/15/10/5 counters
 # and fixed-size indexing. Endpoint and unusual operands are unresolved.
 :INC_MOD reg3,reg0 is high10=0xa9 & reg3 & reg0 unimpl
