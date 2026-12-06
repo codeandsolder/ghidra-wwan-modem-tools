@@ -46,9 +46,70 @@ public class VerifyXdspPcode extends GhidraScript {
             require("EXT2A".equals(getInstructionAt(toAddr(2L * (word + 2))).getMnemonicString()),
                     "Invalid overwide field must stay generic");
             println("XDSP p-code verified " + tests + " legal bitfield cases and invalid encoding fallback");
+            verifyArithmetic(emulator, Integer.parseUnsignedInt(getScriptArgs()[1], 16), rng);
         } finally {
             emulator.dispose();
         }
+    }
+
+    private void verifyArithmetic(EmulatorHelper emulator, int start, Random rng) throws Exception {
+        int word = start;
+        int cases = 0;
+        int operands = 0;
+        for (int dst = 0; dst < 8; dst++) {
+            for (int src = 0; src < 8; src++) {
+                String destination = "R" + dst;
+                String source = "R" + src;
+                String move = dst == src ? "INC_R " + destination : "MOV_R " + destination + "," + source;
+                require(move.equals(getInstructionAt(toAddr(2L * word)).toString()), "Move operands " + word);
+                operands++;
+                String[] mnemonics = {"MOV_R", "AND_R", "OR_R"};
+                for (int operation = dst == src ? 1 : 0; operation < mnemonics.length; operation++) {
+                    if (operation != 0) {
+                        require((mnemonics[operation] + " " + destination + "," + source)
+                                .equals(getInstructionAt(toAddr(2L * (word + operation))).toString()), "Logic operands");
+                        operands++;
+                    }
+                    int[] values = {0, 0xfffff, 0x80000, rng.nextInt(1 << 20)};
+                    for (int value : values) {
+                        int initial = dst == src ? value : rng.nextInt(1 << 20);
+                        emulator.writeRegister(destination, initial);
+                        emulator.writeRegister(source, value);
+                        emulator.writeRegister(emulator.getPCRegister(), 2L * (word + operation));
+                        require(emulator.step(monitor), "Arithmetic failed: " + emulator.getLastError());
+                        require(emulator.getExecutionAddress().equals(toAddr(2L * (word + operation + 1))), "Length");
+                        int expected = switch (operation) {
+                            case 0 -> value;
+                            case 1 -> initial & value;
+                            default -> initial | value;
+                        };
+                        require(emulator.readRegister(destination).intValue() == expected, "Result");
+                        require(dst == src || emulator.readRegister(source).intValue() == value, "Source clobbered");
+                        cases++;
+                    }
+                }
+                require(("INDEX_A A" + dst + "," + source)
+                        .equals(getInstructionAt(toAddr(2L * (word + 3))).toString()), "Index operands");
+                operands++;
+                word += 4;
+            }
+            for (int delta = 0; delta < 2; delta++) {
+                var instruction = getInstructionAt(toAddr(2L * word));
+                word++;
+                require("ADD_ADDR".equals(instruction.getMnemonicString()), "Address delta");
+                require(("A" + dst).equals(instruction.getDefaultOperandRepresentation(0)), "Address register");
+                require(instruction.getScalar(1).getSignedValue() == (delta == 0 ? 1 : -1), "Signed delta");
+                operands++;
+            }
+        }
+        for (int wide = 0; wide < 4; wide++) {
+            require(("CLR_WIDE W" + wide).equals(getInstructionAt(toAddr(2L * word)).toString()), "Wide selector");
+            word++;
+            operands++;
+        }
+        require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown wide arithmetic");
+        operands++;
+        println("XDSP arithmetic verified " + cases + " result cases, " + operands + " operand checks");
     }
 
     private void step(EmulatorHelper emulator, int word) throws Exception {
