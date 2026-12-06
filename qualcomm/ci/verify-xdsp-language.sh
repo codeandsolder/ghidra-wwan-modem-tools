@@ -61,7 +61,36 @@ for ((dst=0;dst<8;dst++)); do
     done
     words+=("$((0x5837|(dst<<6)))")
 done
-words+=(0x583f 0xf13f)
+words+=(0x5835 0xf13f)
+printf -v wide_start '%x' "${#words[@]}"
+# Every selector of the observed one-word families, plus reserved variants.
+for ((dst=0;dst<4;dst++)); do
+    for ((src=0;src<8;src++)); do
+        for ((other=0;other<8;other++)); do
+            words+=("$((0x2000|(dst<<8)|(src<<3)|other))")
+        done
+        words+=("$((0x5c00|(src<<3)|(dst<<1)))" "$((0x5c01|(src<<3)|(dst<<1)))"
+                "$((0x5d00|(src<<3)|(dst<<1)))" "$((0x5d01|(src<<3)|(dst<<1)))")
+    done
+    for ((src=0;src<4;src++)); do
+        words+=("$((0x65c3|(dst<<4)|(src<<2)))" "$((0x6700|(dst<<2)|src))"
+                "$((0x6710|(dst<<2)|src))" "$((0x6400|(dst<<4)|(src<<2)))"
+                "$((0x6401|(dst<<4)|(src<<2)))")
+    done
+done
+for ((dst=0;dst<8;dst++)); do
+    words+=("$((0x583f|(dst<<6)))")
+    for ((src=0;src<8;src++)); do
+        words+=("$((0x6000|(dst<<5)|(src<<2)))" "$((0x6001|(dst<<5)|(src<<2)))")
+    done
+    words+=("$((0x5f60|dst))" "$((0x5f68|dst))")
+done
+for ((bank=0;bank<2;bank++)); do
+    for ((count=0;count<64;count++)); do
+        words+=("$((0x5e80|(bank<<6)|count))")
+    done
+done
+words+=(0x2040 0x5c40 0x5d40 0x6002 0x6402 0x6440 0x65c0 0x6720 0x5f70 0xf13f)
 
 write_word() {
     local encoded
@@ -84,7 +113,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -128,6 +157,10 @@ if ! awk '/XDSP arithmetic verified 736 result cases, 289 operand checks/{found=
     exit 1
 fi
 if ! awk '/XDSP clamp verified 4608 result cases, 137 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP wide layout verified 754 operand and reserved-encoding checks/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi

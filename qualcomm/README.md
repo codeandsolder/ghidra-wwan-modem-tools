@@ -642,3 +642,49 @@ overflow and latency behavior are settled. Static-store propagation
 still resets on these instructions rather than assuming unverified
 execution behavior. The full DSP multiplier, flags and pipeline
 remain unknown.
+
+### Wide arithmetic, lane transfers and shift selectors
+
+The WCDMA CQI comparator decodes its packed ratio as two 10-bit fields,
+then transfers the low parts of W1 and W0 to R4 and R5 respectively.
+Words 2323 and 222a select candidate products W3=R4*R3 and W2=R5*R2;
+the following 65fb comparison selects W3,W2 rather than R7,R3.
+All three full bank0 stage-2 images contain the same helper. A separate
+three-step product/compare decision (multipliers 3, 5 and 8) occurs
+27 times across nine bank0 images and corroborates the multiplier fields.
+
+- MUL_WIDE: 2000..233f with bits7:6 zero, destination bits9:8,
+  scalar sources bits5:3 and bits2:0.
+- CMP_WIDE: 65c3 with low2=3, wide selectors bits5:4 and bits3:2;
+  other previously recognized CMPX encodings retain their generic form.
+- GET_WIDE_LANE / SET_WIDE_LANE: 5c00..5c3f / 5d00..5d3f,
+  scalar bits5:3, wide bits2:1, low/high selector bit0.
+- MIN_WIDE / MAX_WIDE: 6700..670f / 6710..671f, wide selectors
+  bits3:2 and bits1:0. Twenty-seven paired bounds sequences set
+  (low,high)=(0x7ffff,0) and (0x80000,0xff), then clamp.
+  This strongly suggests 20+8-bit signed wide arithmetic, but does not
+  independently establish physical accumulator precision or lane extension.
+- SET_SHIFT_I: 5e80..5eff, signed six-bit count and selector bit6.
+  SET_SHIFT_R: 5f60..5f6f, scalar bits2:0 and selector bit3.
+  SHIFT_R: 6000..60ff with bit1=0, destination bits7:5, source bits4:2,
+  selector bit0. SHIFT_WIDE: 6400..643f with bit1=0, destination
+  bits5:4, source bits3:2, selector bit0. Field packing, signed
+  scaling and paired shift-count setup sequences support the layout.
+- NEG_R: 583f plus register selector bits8:6. Twelve occurrences of
+  MOV_R, NEG_R, MAX_R corroborate absolute-value construction.
+  
+All new operations are mnemonic/operand recovery only: exact fixed-point
+multiplication, sign/round/saturation conventions, flags and latency
+are unknown. The packaged language exercises every field selector and
+reserved examples (754 operand/width checks), not DSP execution.
+Across 18 distinct donor images, 11644 formerly generic sites gain
+specific mnemonics and 561 CMPX sites gain corrected wide selectors,
+with all 152572 boundaries/flows, 324 command records and 18 static
+store reports unchanged. Specific mnemonic coverage is 145746/152572
+(95.53%).
+
+The cqiThd coefficient array at XDSP0 local words 41f6..41f9 contains
+16077,15177,14328,13527 in all three bootstraps, matching
+round(15.7*1024*10^(-0.025*i)) for i=0..3. Q10 scale is a candidate
+interpretation supported by a dynamic shift count of -10 or -14;
+exact product scaling is not yet resolved.
