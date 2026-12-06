@@ -16,6 +16,7 @@ for required in \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
   VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java \
+  VnaolteFirmware/ghidra_scripts/ExportQualcommLegacyDiag.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonFlows.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonSwitches.java \
   VnaolteFirmware/ghidra_scripts/RecoverQualcommHexagonEntries.java; do
@@ -40,6 +41,7 @@ for required in \
   vnaolte/ghidra/qcom/QualcommZlibDebugOverlayAnalyzer.class \
   vnaolte/ghidra/qcom/WlanDebugDictionary.class \
   vnaolte/ghidra/qcom/WlanDescriptorTable.class \
+  vnaolte/ghidra/qcom/LegacyDiagnosticDescriptors.class \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
   vnaolte/ghidra/unisoc/UnisocImageLayout.class \
   vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
