@@ -59,7 +59,7 @@ class XdspCqiThresholdsTest {
             assertEquals(44, words.length);
             assertEquals(0, words[0]);
             assertEquals(0xabc00000, words[43]);
-            int start = (30 - (offset / 2) * 2) / 2;
+            int start = (30 - offset / 2 * 2) / 2;
             for (int i = 1; i < 43; i++) {
                 assertEquals(ratios.get(Math.min(start + i - 1, 55)).packed(), words[i]);
             }

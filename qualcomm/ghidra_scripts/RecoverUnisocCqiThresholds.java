@@ -33,7 +33,7 @@ public class RecoverUnisocCqiThresholds extends GhidraScript {
                     continue;
                 }
                 Address start = block.getStart();
-                int leading = (int) ((4 - (start.getOffset() & 3)) & 3);
+                long leading = (4 - (start.getOffset() & 3)) & 3;
                 long size = block.getSize() - leading;
                 if (size >= XdspCqiThresholds.TABLE_BYTES) {
                     grids += scanBlock(start.add(leading), size, writer, args.length == 2);
