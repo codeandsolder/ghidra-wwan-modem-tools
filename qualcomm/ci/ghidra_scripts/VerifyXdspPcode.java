@@ -102,10 +102,13 @@ public class VerifyXdspPcode extends GhidraScript {
                 operands++;
             }
         }
-        for (int wide = 0; wide < 4; wide++) {
-            require(("CLR_WIDE W" + wide).equals(getInstructionAt(toAddr(2L * word)).toString()), "Wide selector");
-            word++;
-            operands++;
+        for (int dst = 0; dst < 4; dst++) {
+            for (int src = 0; src < 4; src++) {
+                String expected = dst == src ? "CLR_WIDE W" + dst : "XOR_WIDE W" + dst + ",W" + src;
+                require(expected.equals(getInstructionAt(toAddr(2L * word)).toString()), "Wide XOR selectors");
+                word++;
+                operands++;
+            }
         }
         require("RAW16".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()), "Unknown wide arithmetic");
         operands++;

@@ -588,8 +588,20 @@ codebooks at logical 0x2cfb/0x2d1a/0x2d39 match 3GPP TS 25.212
 Tables 15A and 15C exactly: the (20,5) code and the two five-bit
 contributions to the (20,10) code. All 279 entries and 2,883 valid
 dual-CQI combinations were checked against an independent matrix.
+The three full XDSP0 stage-2 images contain the same consumer: it reads
+I/O word 0x5203, selects single or composite CQI lookup, and in the
+composite path obtains the second CQI from I/O word 0x5200. The two
+partial codewords load W0 and W1, then opcode 0x67e1 combines them and
+W0 is saved. The independent GF(2) reference supports XOR_WIDE W0,W1,
+with destination bits 3:2 and source bits 1:0; diagonal encodings remain
+CLR_WIDE aliases. Other selector pairs are extrapolations. No wide
+p-code width or flag semantics assumed. The local static-store pass
+propagates zero only for self-XOR or two known-zero accumulators.
+The R5 CQI diagnostic reads host 0x60441518 and 0x60441520 corresponding
+to DSP locals 0x4546 and 0x4548, independently supporting the D1 mapping
+host=0x60440000+4*(local-0x4000).
 Nine previously verified 25-entry Q19 phasor tables also match. The current
 18-image corpus has 11,169 static-store candidate sites (135 repeat
 records); all 152,572 inferred instruction lengths and flow edges remain
-unchanged. There are 132,873 specific mnemonic candidates (87.09%),
+unchanged. There are 132,876 specific mnemonic candidates (87.09%),
 not 87.09% verified execution semantics.
