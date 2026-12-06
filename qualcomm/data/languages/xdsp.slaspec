@@ -35,6 +35,12 @@ define token opword (16)
     low3=(0,2)
     reg0=(0,2)
     reg3=(3,5)
+    reg6=(6,8)
+    reg3_index=(3,5)
+    reg6_index=(6,8)
+    wide_clear=(0,1)
+    delta5=(4,8) signed
+    delta_bit3=(3,3)
     addr0=(0,2)
     addr6=(6,8)
     incr0=(0,2)
@@ -67,12 +73,13 @@ define token extra (16)
     field_count_pattern=(7,15)
 ;
 
-attach variables [ reg0 reg3 reg5 reg_long ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
+attach variables [ reg0 reg3 reg5 reg6 reg_long ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach names [ wide0 wide3 ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
+attach names [ wide_clear ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
 
 abstarget: dest is extension [ dest=2*extension; ] { export *:4 dest; }
@@ -131,6 +138,9 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :ST extension,reg0 is high13=0x1420 & reg0 ; extension unimpl
 :LDA addr0,extension is high13=0x1440 & addr0 ; extension unimpl
 :LDI_STEP incr0,extension is high13=0x1441 & incr0 ; extension unimpl
+# Mode 7 adds the index register to the address rather than loading it.
+:INDEX_A addr6,reg3 is high7=0x64 & addr6 & reg3 & low3=7 unimpl
+:ADD_ADDR addr0,delta5 is high7=0x60 & delta_bit3=0 & addr0 & delta5 unimpl
 :LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 unimpl
 :ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 unimpl
 # Wide indirect and direct families, including independently regenerated Q19
@@ -207,6 +217,19 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 unimpl
 :SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
 :GET_SR reg5,special is high8=0xc3 & reg5 & special unimpl
+# Copies corroborated by the register dump; identical selectors have
+# increment-like counter idioms, but overflow and flags remain unknown.
+:MOV_R reg6,reg3 is high7=0x2c & reg6 & reg3 & low3=6 { reg6=reg3; }
+:INC_R reg6 is high7=0x2c & reg6 & low3=6 & (
+    (reg6_index=0 & reg3_index=0) | (reg6_index=1 & reg3_index=1) |
+    (reg6_index=2 & reg3_index=2) | (reg6_index=3 & reg3_index=3) |
+    (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
+    (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
+) unimpl
+# Bit-mask sequences on peripheral read/write latches corroborate result semantics.
+:AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 { reg3=(reg3 & reg0) & 0xfffff; }
+:OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 { reg3=(reg3 | reg0) & 0xfffff; }
+:CLR_WIDE wide_clear is wide_clear & (raw=0x67e0 | raw=0x67e5 | raw=0x67ea | raw=0x67ef) unimpl
 # Preserve the known two-word widths even when the opcode is not understood.
 :EXTA raw,extension is high6=0x28 & raw ; extension unimpl
 :EXT2A raw,extension is high9=0x55 & raw ; extension unimpl

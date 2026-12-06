@@ -551,3 +551,42 @@ other initialized regions are treated as data. All four observed main variants
 contain 13 initialization entries; the short-distance codec is distinct from
 the wide-distance MECP codec. No signature validation or boot authorization
 claim is made.
+### XDSP address operations and static stores
+
+The diagnostic register dump in all 13 full images stores W0..W3 and
+R01/R23/R45/R67 consecutively, then 33 scalar registers. The save/restore
+sequences corroborate 58xx mode 6 with distinct registers as MOV_R;
+identical selectors are candidate INC_R (counter read/modify/write).
+C8xx mode 7 is INDEX_A, not a memory load: the source index remains
+available after the following mode-6 lookup. C0xx/C1xx with bit 3 clear
+encodes an address-register selector in bits 2:0 and signed five-bit
+adjustment in bits 8:4. Inverse adjustment sequences independently
+corroborate the signed field. 5B00/5B40 families are AND_R/OR_R, supported
+by peripheral bit-mask read/modify/write sequences. MOV_R, AND_R and
+OR_R have result-only p-code; INDEX_A, ADD_ADDR, INC_R and CLR_WIDE
+are candidate disassembly mnemonics without p-code. Flags, increment
+overflow, address wrapping, and actual wide-register arithmetic remain
+unresolved. The packaged smoke test covers all register combinations
+and 736 arithmetic result cases.
+
+`ExportUnisocXdspStaticStores.java snapshot.raw report.tsv [--annotate]`
+
+Run on a normalized native XDSP program after the candidate listing is
+created. The local constant propagation pass exports instruction-site
+provenance, logical word addresses, primary/alternate domain, scalar
+values or individual GPR-pair lanes, and raw repeat operands for
+single-store repeat bodies. It resets at recognized branch targets,
+unknown instructions and repeat boundaries. It does not merge paths,
+assume sign extension of high-bit LDI8 immediates, infer a hardware bank
+map, or unroll repeat counts. Only increment-register values 0 and 1
+are propagated. Unknown lanes are explicitly retained as '?'. This is
+a candidate store report, not a final data-memory snapshot or a
+complete execution model. Optional comments preserve existing comments.
+
+Across the G4E, Qin and Jio bootstrap images, nine 31-entry binary linear
+codebooks at logical 0x2cfb/0x2d1a/0x2d39 are reconstructed exactly, as
+are nine previously verified 25-entry Q19 phasor tables. The current
+18-image corpus has 11,169 static-store candidate sites (135 repeat
+records); all 152,572 inferred instruction lengths and flow edges remain
+unchanged. There are 132,873 specific mnemonic candidates (87.09%),
+not 87.09% verified execution semantics.

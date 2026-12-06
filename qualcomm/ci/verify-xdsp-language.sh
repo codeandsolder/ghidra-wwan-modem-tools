@@ -38,6 +38,18 @@ for ((lsb=0;lsb<20;lsb++)); do
     done
 done
 words+=(0x2a80 0x0001 0x2a80 0x0a00)
+printf -v arithmetic_start '%x' "${#words[@]}"
+# Every register pair for copy/increment and logical operations; index and
+# signed immediate address-adjustment fields use the same one-word layout.
+for ((dst=0;dst<8;dst++)); do
+    for ((src=0;src<8;src++)); do
+        words+=("$((0x5806|(dst<<6)|(src<<3)))" "$((0x5b00|(dst<<3)|src))"
+                "$((0x5b40|(dst<<3)|src))" "$((0xc807|(dst<<6)|(src<<3)))")
+    done
+    words+=("$((0xc010|dst))" "$((0xc1f0|dst))")
+done
+words+=(0x67e0 0x67e5 0x67ea 0x67ef 0x67e1 0xf13f)
+
 write_word() {
     local encoded
     printf -v encoded '\\x%02x\\x%02x' "$(( $1 & 255 ))" "$(( ($1 >> 8) & 255 ))"
@@ -59,7 +71,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -95,6 +107,10 @@ if ! awk '/Saved [0-9]+ verified native instruction candidates/{found=1} END{exi
     exit 1
 fi
 if ! awk '/XDSP p-code verified 840 legal bitfield cases/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! awk '/XDSP arithmetic verified 736 result cases, 277 operand checks/{found=1} END{exit !found}' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi
