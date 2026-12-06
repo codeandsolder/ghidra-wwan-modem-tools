@@ -15,6 +15,7 @@ import vnaolte.ghidra.qcom.ArmInlineSwitch;
 public class RecoverArmInlineSwitches extends GhidraScript {
     private static final int CHUNK = 1 << 20;
     private static final String CATEGORY = "ARM inline Thumb switch";
+    @FunctionalInterface
     private interface Scan {
         void accept(byte[] bytes, int limit, int primary, long base) throws Exception;
     }

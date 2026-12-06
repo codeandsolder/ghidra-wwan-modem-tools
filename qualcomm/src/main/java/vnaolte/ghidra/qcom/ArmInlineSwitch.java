@@ -40,7 +40,7 @@ public final class ArmInlineSwitch {
         int i2 = 1 ^ ((second >>> 11) & 1) ^ sign;
         int imm = (sign << 24) | (i1 << 23) | (i2 << 22) |
             ((first & 0x3ff) << 12) | ((second & 0x7ff) << 1);
-        int delta = (imm << 7) >> 7;
+        int delta = imm << 7 >> 7;
         long target = ((address + 4) & ~3L) + delta;
         return target >= 0 && target < ADDRESS_LIMIT
             ? OptionalLong.of(target) : OptionalLong.empty();
