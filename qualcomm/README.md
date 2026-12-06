@@ -894,3 +894,15 @@ its value for an all-zero prefix. MC8805 SWI9X15C 05.05.16.00 and
 prefix. Where the executable header declares the payload boundary at
 `0x190`, preserve the entire CWE header ahead of the decoded payload.
 DSP2 can then be imported directly as a Hexagon ELF instead of YAFFS2.
+
+### ARM inline Thumb dispatch tables
+
+`RecoverArmInlineSwitches.java output.tsv [--annotate]` recognizes the ARM
+interworking byte-table dispatch helper (unsigned index in r3, count at LR-1,
+default in the final slot). It scans initialized executable bytes, including
+not-yet-disassembled Thumb BLX call sites, and validates table extents and
+executable case destinations. The report retains ordered duplicate cases and
+the default destination. Optional annotation adds comments and bookmarks only
+at already decoded calls; it deliberately does not replace code or override
+control flow, since a normal BLX fallthrough is not a valid representation of
+the helper's inline table.
