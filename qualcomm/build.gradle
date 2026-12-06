@@ -12,27 +12,30 @@ tasks.register('packageExtension', Exec) {
     }
 }
 
-// Compile the experimental XDSP language into build/ rather than the source tree.
-def xdspSleigh = layout.projectDirectory.file('data/languages/xdsp.slaspec')
-def xdspSla = layout.buildDirectory.file('generated/xdsp/xdsp.sla')
-tasks.register('compileXdspLanguage', JavaExec) {
-    group = 'build'
-    description = 'Compile the experimental XDSP SLEIGH language'
-    inputs.file(xdspSleigh)
-    outputs.file(xdspSla)
-    mainClass = 'ghidra.Ghidra'
-    classpath = files(providers.gradleProperty('ghidraInstallDir').map { it + '/Ghidra/Framework/Utility/lib/Utility.jar' })
-    jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true', '-Dapplication.settingsdir=' + layout.buildDirectory.dir('sleigh-settings').get().asFile.absolutePath,
-        '-Dapplication.cachedir=' + layout.buildDirectory.dir('sleigh-cache').get().asFile.absolutePath
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
-    args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', xdspSleigh.asFile.absolutePath, xdspSla.get().asFile.absolutePath
-    doFirst {
-        xdspSla.get().asFile.parentFile.mkdirs()
+// Compile experimental SLEIGH languages into build/, never into the source tree.
+['Xdsp': 'xdsp', 'QcomGnssSeq': 'qcom_gnss_seq'].each { label, language ->
+    def sleigh = layout.projectDirectory.file("data/languages/${language}.slaspec")
+    def sla = layout.buildDirectory.file("generated/${language}/${language}.sla")
+    def compileLanguage = tasks.register("compile${label}Language", JavaExec) {
+        group = 'build'
+        description = "Compile the ${language} SLEIGH language"
+        inputs.file(sleigh)
+        outputs.file(sla)
+        mainClass = 'ghidra.Ghidra'
+        classpath = files(providers.gradleProperty('ghidraInstallDir').map { it + '/Ghidra/Framework/Utility/lib/Utility.jar' })
+        jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true',
+            '-Dapplication.settingsdir=' + layout.buildDirectory.dir("sleigh-settings/${language}").get().asFile.absolutePath,
+            '-Dapplication.cachedir=' + layout.buildDirectory.dir("sleigh-cache/${language}").get().asFile.absolutePath
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', sleigh.asFile.absolutePath, sla.get().asFile.absolutePath
+        doFirst {
+            sla.get().asFile.parentFile.mkdirs()
+        }
     }
-}
-tasks.named('check') { dependsOn 'compileXdspLanguage' }
-extensionArchive.configure {
-    from(xdspSla) { into 'VnaolteFirmware/data/languages' }
+    tasks.named('check') { dependsOn compileLanguage }
+    extensionArchive.configure {
+        from(sla) { into 'VnaolteFirmware/data/languages' }
+    }
 }
 
 def verifyXdsp = tasks.register('verifyXdspLanguage', Exec) {
@@ -51,3 +54,19 @@ def verifyXdsp = tasks.register('verifyXdspLanguage', Exec) {
     }
 }
 tasks.named('packageExtension') { dependsOn verifyXdsp }
+
+def verifyGnssSeq = tasks.register('verifyQcomGnssSeqLanguage', Exec) {
+    group = 'verification'
+    description = 'Smoke-test the packaged experimental GNSS sequencer language'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-gnss-seq-language.sh')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-gnss-seq-language.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('gnss-seq-smoke').get().asFile.absolutePath
+    }
+}
+tasks.named('packageExtension') { dependsOn verifyGnssSeq }

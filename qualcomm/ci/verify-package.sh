@@ -11,6 +11,11 @@ for required in \
   VnaolteFirmware/data/languages/xdsp.ldefs \
   VnaolteFirmware/data/languages/xdsp.pspec \
   VnaolteFirmware/data/languages/xdsp.cspec \
+  VnaolteFirmware/data/languages/qcom_gnss_seq.sla \
+  VnaolteFirmware/data/languages/qcom_gnss_seq.ldefs \
+  VnaolteFirmware/data/languages/qcom_gnss_seq.pspec \
+  VnaolteFirmware/data/languages/qcom_gnss_seq.cspec \
+  VnaolteFirmware/ghidra_scripts/AnalyzeQualcommGnssSequencer.java \
   VnaolteFirmware/ghidra_scripts/MapArmScatterImage.java \
   VnaolteFirmware/ghidra_scripts/RecoverUnisocXdspNative.java \
   VnaolteFirmware/lib/VnaolteFirmware.jar \

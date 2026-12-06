@@ -1,0 +1,33 @@
+# Experimental Qualcomm GNSS sequencer layout, observed in MDM6200 and MDM9x15.
+# Program addresses are byte offsets. No execution semantics or ABI are established.
+define endian=little;
+define alignment=4;
+define space ram type=ram_space size=4 default;
+define space register type=register_space size=4;
+
+define register offset=0 size=4 [ PC SP_UNKNOWN ];
+
+define token seqword (32)
+    raw=(0,31) hex
+    op=(29,31)
+    payload=(0,28) hex
+    branchhi=(16,28)
+    target_index=(7,15) hex
+    selector=(0,6) hex
+;
+
+# Zero may be padding, not a proven NOP.
+:ZERO_WORD is raw=0 unimpl
+:CLASS0 payload is op=0 & payload unimpl
+:CLASS1 payload is op=1 & payload unimpl
+:CLASS2 payload is op=2 & payload unimpl
+:CLASS3 payload is op=3 & payload unimpl
+:CLASS4 payload is op=4 & payload unimpl
+
+# Relocation comparison confirms the target field for nonzero selectors;
+# the zero encoding's role (return, stop, dispatch, etc.) is not yet resolved.
+:FLOW_ZERO is raw=0xa0000000 unimpl
+:FLOW_INDEX target_index,selector is op=5 & branchhi=0 & target_index & selector unimpl
+:CLASS5 payload is op=5 & payload unimpl
+:UNKNOWN6 payload is op=6 & payload unimpl
+:UNKNOWN7 payload is op=7 & payload unimpl
