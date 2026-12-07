@@ -18,8 +18,10 @@ import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.LanguageCompilerSpecPair;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.ContextChangeException;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryConflictException;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
@@ -142,6 +144,7 @@ public final class MtkModemDspLoader extends AbstractProgramWrapperLoader {
                         section(layout, group, index + 1).destinationField(), "OVERLAY_DATA", false);
                 }
             }
+            Md32DelayContext.apply(program, settings.monitor());
             for (var vector : ModemDspFirmware.md32Vectors(resident)) {
                 settings.monitor().checkCancelled();
                 Address address = code.getAddress(vector.address());
@@ -162,7 +165,7 @@ public final class MtkModemDspLoader extends AbstractProgramWrapperLoader {
                 "MediaTek " + group + " normalized instruction bytes. Overlay " + selection.overlay()
                     + "; only selected overlay is mapped. MD32 processor model is incomplete.");
         } catch (LockException | MemoryConflictException | AddressOverflowException
-                | InvalidInputException | IllegalArgumentException e) {
+                | InvalidInputException | IllegalArgumentException | ContextChangeException | MemoryAccessException e) {
             throw new IOException("Cannot import MediaTek modem DSP", e);
         }
     }
