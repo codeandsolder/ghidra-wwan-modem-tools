@@ -34,9 +34,8 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
 
     private static byte[] readContainer(ByteProvider provider) throws IOException {
         long size = provider.length();
-        if (size < 0x200 || size > 16 * 1024 * 1024
-                || provider.readByte(0) != 0x41 || provider.readByte(1) != 0x54
-                || provider.readByte(2) != 0x54 || provider.readByte(3) != (byte)0xd0) {
+        if (size < CasicUbf.MIN_HEADER_BYTES + 4 || size > 16 * 1024 * 1024
+                || provider.readByte(0) != 0x41 || provider.readByte(1) != 0x54) {
             return new byte[0];
         }
         return provider.readBytes(0, size);
@@ -44,7 +43,7 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
 
     @Override public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider) throws IOException {
         try {
-            CasicUbf.discoverStartup(CasicUbf.payload(readContainer(provider)));
+            CasicUbf.discoverStartup(CasicUbf.navigationImage(readContainer(provider)));
             return List.of(new LoadSpec(this, CasicUbf.IMAGE_BASE,
                 new LanguageCompilerSpecPair(LANGUAGE, "default"), true));
         } catch (IllegalArgumentException ex) {
@@ -56,7 +55,7 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
             throws CancelledException, IOException {
         try {
             byte[] source = readContainer(settings.provider());
-            byte[] raw = CasicUbf.payload(source);
+            byte[] raw = CasicUbf.navigationImage(source);
             var startup = CasicUbf.discoverStartup(raw);
             byte[] image = CasicUbf.transform(raw, startup.region());
             var metadata = CasicUbf.metadata(source);

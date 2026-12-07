@@ -26,10 +26,12 @@ class CasicUbfTest {
         crc.update(gns, 0, gns.length - 4);
         // zlib-style CRC output complemented to give the observed 0xffffffff residue.
         little(gns).putInt(gns.length - 4, ~(int)crc.getValue());
-        byte[] ubf = new byte[256 + gns.length + 4];
+        int offset = start == 0x240 ? 0x180 : 0x100;
+        byte[] ubf = new byte[offset + gns.length + 4];
         ByteBuffer u = little(ubf);
-        u.putInt(0, 0xd0545441);
-        System.arraycopy(gns, 0, ubf, 256, gns.length);
+        u.putShort(0, (short)0x5441).putInt(2, gns.length).putInt(6, 0x8000)
+            .putInt(10, offset).putShort(14, (short)1);
+        System.arraycopy(gns, 0, ubf, offset, gns.length);
         int xor = 0;
         for (int i = 0; i < gns.length; i += 4) {
             xor ^= little(gns).getInt(i);
@@ -41,10 +43,13 @@ class CasicUbfTest {
     @Test void structuralDecodeAtDifferentOffsetsAndMasks() {
         for (int start : new int[]{0x180, 0x240, 0x400}) {
             for (int mask : new int[]{0xbec80802, 0x64c01102}) {
-                byte[] ubf = fixture(start, 0x1800, mask);
+                int end = 0x1800 + start;
+                byte[] ubf = fixture(start, end, mask);
+                assertEquals(end + 20, CasicUbf.header(ubf).length());
+                assertEquals(0x8000L, CasicUbf.header(ubf).flashOffset());
                 byte[] gns = CasicUbf.payload(ubf);
                 var layout = CasicUbf.discoverStartup(gns);
-                assertEquals(new CasicUbf.ScrambleRegion(start, 0x1800, mask), layout.region());
+                assertEquals(new CasicUbf.ScrambleRegion(start, end, mask), layout.region());
                 assertEquals(0x10008000L, layout.zeroStart());
                 assertEquals(0x1000L, layout.zeroLength());
                 byte[] decoded = CasicUbf.decode(ubf);

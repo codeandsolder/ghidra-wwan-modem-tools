@@ -10,9 +10,8 @@ import java.util.zip.CRC32;
 
 /** CASIC single-image UBF container and URANUS6 startup-layout reconstruction. */
 public final class CasicUbf {
-    public static final int HEADER_BYTES = 0x100;
+    public static final int MIN_HEADER_BYTES = 0xd0;
     public static final long IMAGE_BASE = 0x10000000L;
-    private static final int MAGIC = 0xd0545441;
     private static final int CRC_BYTES = 4;
     private static final byte[] ZERO_TAIL = {
         8, 0x34, 0, 0x22, 0, (byte)0xe0, 0x42, 0x54,
@@ -22,6 +21,7 @@ public final class CasicUbf {
     private CasicUbf() {}
 
     public record Metadata(String model, String version, String buildPath, String timestamp) {}
+    public record Header(int length, long flashOffset, int payloadOffset, int codeType, Metadata metadata) {}
     public record ScrambleRegion(int start, int end, int mask) {
         public ScrambleRegion {
             if (start < 0 || end <= start || (start & 3) != 0 || (end & 3) != 0) {
@@ -49,29 +49,57 @@ public final class CasicUbf {
         return new String(bytes, start, stop - start, StandardCharsets.US_ASCII);
     }
 
-    /** Parse the observed single-image UBF framing. Reject unsupported packages and corruption. */
-    public static byte[] payload(byte[] source) {
-        if (source.length < HEADER_BYTES + 64 + CRC_BYTES || (source.length & 3) != 0
-                || word(source, 0) != MAGIC) {
-            throw new IllegalArgumentException("Not a supported CASIC UBF container");
+    /** Parse one documented ATGM UBF block; offsets are relative to its header. */
+    public static Header header(byte[] source) {
+        if (source.length < MIN_HEADER_BYTES + CRC_BYTES
+                || source[0] != 0x41 || source[1] != 0x54) {
+            throw new IllegalArgumentException("Not a CASIC UBF container");
         }
-        byte[] image = Arrays.copyOfRange(source, HEADER_BYTES, source.length - CRC_BYTES);
+        long length = unsignedWord(source, 2);
+        long flashOffset = unsignedWord(source, 6);
+        long payloadOffset = unsignedWord(source, 10);
+        int type = Short.toUnsignedInt(ByteBuffer.wrap(source, 14, 2)
+            .order(ByteOrder.LITTLE_ENDIAN).getShort());
+        if (payloadOffset < MIN_HEADER_BYTES || payloadOffset > source.length - CRC_BYTES
+                || length == 0 || length != source.length - payloadOffset - CRC_BYTES
+                || (length & 3) != 0 || type < 1 || type > 3) {
+            throw new IllegalArgumentException("Unsupported or malformed single-block CASIC UBF");
+        }
+        return new Header((int)length, flashOffset, (int)payloadOffset, type,
+            new Metadata(text(source, 0x10, 0x20), text(source, 0x20, 0x30),
+                text(source, 0x30, 0xb0), text(source, 0xb0, 0xd0)));
+    }
+
+    /** Extract one UBF block and validate the documented XOR32 checksum. */
+    public static byte[] payload(byte[] source) {
+        Header header = header(source);
+        byte[] image = Arrays.copyOfRange(source, header.payloadOffset(), source.length - CRC_BYTES);
         int xor = 0;
         for (int i = 0; i < image.length; i += 4) {
             xor ^= word(image, i);
         }
+        if (xor != word(source, source.length - CRC_BYTES)) {
+            throw new IllegalArgumentException("CASIC UBF XOR checksum mismatch");
+        }
+        return image;
+    }
+
+    /** URANUS6 navigation image adds an internal CRC32 residue beyond the UBF XOR. */
+    public static byte[] navigationImage(byte[] source) {
+        if (header(source).codeType() != 1) {
+            throw new IllegalArgumentException("Not a CASIC navigation image");
+        }
+        byte[] image = payload(source);
         CRC32 crc = new CRC32();
         crc.update(image);
-        if (xor != word(source, source.length - 4) || crc.getValue() != 0xffffffffL) {
-            throw new IllegalArgumentException("CASIC UBF payload checksum mismatch");
+        if (crc.getValue() != 0xffffffffL) {
+            throw new IllegalArgumentException("URANUS6 image CRC mismatch");
         }
         return image;
     }
 
     public static Metadata metadata(byte[] source) {
-        payload(source);
-        return new Metadata(text(source, 0x10, 0x20), text(source, 0x20, 0x30),
-            text(source, 0x30, 0xb0), text(source, 0xb0, 0xd0));
+        return header(source).metadata();
     }
 
     /** Apply the observed address-index OR-mask XOR transform; also its own inverse. */
@@ -143,7 +171,7 @@ public final class CasicUbf {
     }
 
     public static byte[] decode(byte[] source) {
-        byte[] image = payload(source);
+        byte[] image = navigationImage(source);
         return transform(image, discoverStartup(image).region());
     }
 
