@@ -167,11 +167,12 @@ public final class GnssTimingAnalysis {
         if (index < 0 || pattern.length > words.limit() - index) {
             return false;
         }
+        int cursor = index;
         for (int value : pattern) {
-            if (value != ANY && word(words, index) != value) {
+            if (value != ANY && word(words, cursor) != value) {
                 return false;
             }
-            index++;
+            cursor++;
         }
         return true;
     }
