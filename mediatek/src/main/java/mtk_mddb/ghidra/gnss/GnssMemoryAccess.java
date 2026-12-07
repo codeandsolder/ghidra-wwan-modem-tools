@@ -1,6 +1,8 @@
 package mtk_mddb.ghidra.gnss;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -64,10 +66,7 @@ public final class GnssMemoryAccess {
     // Unknown values are absent from the map; joining a new path only removes facts.
     private static List<Map<Varnode, Expression>> propagate(PcodeOp[] ops, AddressFactory factory,
             Register page) {
-        List<Map<Varnode, Expression>> states = new ArrayList<>();
-        for (int i = 0; i < ops.length; i++) {
-            states.add(null);
-        }
+        List<Map<Varnode, Expression>> states = new ArrayList<>(Collections.nCopies(ops.length, null));
         if (ops.length == 0) {
             return states;
         }
@@ -111,7 +110,7 @@ public final class GnssMemoryAccess {
         return states;
     }
 
-    private static void merge(List<Map<Varnode, Expression>> states, ArrayDeque<Integer> queue,
+    private static void merge(List<Map<Varnode, Expression>> states, Deque<Integer> queue,
             int index, Map<Varnode, Expression> incoming) {
         if (index < 0 || index >= states.size()) {
             return;

@@ -13,10 +13,11 @@ import mtk_mddb.ghidra.gnss.MtkGnssDspLoader;
 import mtk_mddb.ghidra.gnss.MtkGnssLibraryFileSystem;
 
 public class VerifyMtkGnssImport extends GhidraScript {
+    private static final String DATA_SPACE = "DATA";
     @Override protected void run() throws Exception {
         require(MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString()), "language");
         var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var memory = currentProgram.getMemory();
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
@@ -68,7 +69,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyFrequencyConversion(Address converter) throws Exception {
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var mask = BigInteger.ONE.shiftLeft(40).subtract(BigInteger.ONE);
         // Nominal multiply mode; return through the Teak stack to word address 0x8000.
         for (long frequency : new long[] {0, 1, -1, 1000, -1000, 1023000,
@@ -132,7 +133,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void put(EmulatorHelper emu, int address, int value) throws Exception {
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         emu.writeMemory(data.getAddress(2L * address), new byte[]{(byte) value, (byte) (value >>> 8)});
     }
 
@@ -142,7 +143,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private int get(EmulatorHelper emu, int address) throws Exception {
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         byte[] bytes = emu.readMemory(data.getAddress(2L * address), 2);
         return Byte.toUnsignedInt(bytes[0]) | (Byte.toUnsignedInt(bytes[1]) << 8);
     }

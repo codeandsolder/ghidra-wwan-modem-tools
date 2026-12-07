@@ -15,6 +15,7 @@ import mtk_mddb.ghidra.gnss.MtkGnssDspLoader;
 import mtk_mddb.ghidra.gnss.GnssMemoryAccess;
 
 public class AnalyzeMtkGnssDsp extends GhidraScript {
+    private static final String CODE_SPACE = "CODE";
     @Override protected void run() throws Exception {
         if (!MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString())) {
             throw new IllegalArgumentException("Expected MediaTek GNSS DSP program");
@@ -34,7 +35,7 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
             out.write("code_word\tkind\ttarget_space\ttarget_word\tdetail\tinstruction\n");
             for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
                 monitor.checkCancelled();
-                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
+                if (!CODE_SPACE.equals(ins.getAddress().getAddressSpace().getName())) {
                     continue;
                 }
                 instructions++;
@@ -73,7 +74,7 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
                         count = "r6_count";
                     }
                     if (count != null) {
-                        row(out, ins, "block_repeat", "CODE", end, count
+                        row(out, ins, "block_repeat", CODE_SPACE, end, count
                             + ";body_start=" + hex(ins.getAddress().add(4).getAddressableWordOffset()));
                         repeats++;
                     }
@@ -96,7 +97,7 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
             out.write("code_word\tbytes\tfunction_entry\tdelay_slot\tinstruction\n");
             for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
                 monitor.checkCancelled();
-                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
+                if (!CODE_SPACE.equals(ins.getAddress().getAddressSpace().getName())) {
                     continue;
                 }
                 var function = currentProgram.getFunctionManager().getFunctionContaining(ins.getAddress());
@@ -117,7 +118,7 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
             out.write("code_word\tscope\taccess\tspace\taddress_kind\tword_offset\tbytes\tinstruction\n");
             for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
                 monitor.checkCancelled();
-                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
+                if (!CODE_SPACE.equals(ins.getAddress().getAddressSpace().getName())) {
                     continue;
                 }
                 // Owner P-code includes delay-slot effects; label it so consumers can avoid double-counting.

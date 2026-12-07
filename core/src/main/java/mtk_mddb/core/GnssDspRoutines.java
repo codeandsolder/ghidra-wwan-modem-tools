@@ -146,19 +146,19 @@ public final class GnssDspRoutines {
     }
 
     private static final class Cursor {
-        private final byte[] decoded;
+        private final java.nio.ByteBuffer decoded;
         private int index;
 
         Cursor(byte[] decoded, int index) {
-            this.decoded = decoded;
+            this.decoded = java.nio.ByteBuffer.wrap(decoded).order(java.nio.ByteOrder.LITTLE_ENDIAN).asReadOnlyBuffer().order(java.nio.ByteOrder.LITTLE_ENDIAN);
             this.index = index;
         }
 
         int read() {
-            if (index >= decoded.length / 2) {
+            if (index >= decoded.limit() / 2) {
                 return -1;
             }
-            int value = word(decoded, index);
+            int value = Short.toUnsignedInt(decoded.getShort(2 * index));
             index++;
             return value;
         }
@@ -168,8 +168,13 @@ public final class GnssDspRoutines {
         }
 
         boolean consume(int... words) {
-            if (!matchesAt(decoded, index, words)) {
+            if (words.length > decoded.limit() / 2 - index) {
                 return false;
+            }
+            for (int i = 0; i < words.length; i++) {
+                if (Short.toUnsignedInt(decoded.getShort(2 * (index + i))) != words[i]) {
+                    return false;
+                }
             }
             index += words.length;
             return true;
