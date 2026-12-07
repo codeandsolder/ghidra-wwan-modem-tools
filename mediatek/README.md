@@ -372,7 +372,10 @@ image is intended for analysis rather than programming.
 
 For the verified AT6668 V6.3.8.0 specimen, run `AnnotateCasicFirmware.java`
 after analysis. The script checks the decoded image SHA-256 before applying
-measurement, timepulse, tracking-loop, symbol synchronization and correlation labels and comments.
+measurement, timepulse, tracking-loop, symbol synchronization, PRN, acquisition
+and correlation labels and comments. It also maps five observed volatile MMIO
+ranges with typed register-bank layouts, leaving unknown offsets undefined and
+preserving existing mappings.
 It does not infer that other URANUS builds share those addresses.
 
 ### MT6761/MT8766 SSPM power-management MD32
