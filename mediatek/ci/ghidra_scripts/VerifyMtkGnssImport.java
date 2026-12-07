@@ -52,8 +52,8 @@ public class VerifyMtkGnssImport extends GhidraScript {
         verifyCommonCorrection();
         verifyBitPhase();
         verifyRoutine(code.getAddress(2L * 0x80f0), "capture_calibration");
-        require(currentProgram.getSymbolTable().getPrimarySymbol(code.getAddress(2L * 0x817b))
-            .getName().equals("gnss_capture_filter_817b"), "capture filter label");
+        require("gnss_capture_filter_817b".equals(currentProgram.getSymbolTable().getPrimarySymbol(code.getAddress(2L * 0x817b))
+            .getName()), "capture filter label");
         require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x817b)),
             "filter is an internal block");
         verifyCaptureFilter();
@@ -228,7 +228,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 try {
                     emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
                     emu.writeRegister("r0", BigInteger.valueOf(0x5053));
-                    put(emu, 0x5053, 1 | ((count >>> 15) << 1));
+                    put(emu, 0x5053, 1 | (count >>> 15 << 1));
                     put(emu, 0x5054, ((count & 0x7fff) << 1) | 1);
                     put(emu, 0xa0, 2);
                     put(emu, 0x9c, index);
@@ -256,7 +256,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
             try {
                 emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
                 emu.writeRegister("r0", BigInteger.valueOf(0x5073));
-                put(emu, 0x5073, 1 | ((count >>> 15) << 1));
+                put(emu, 0x5073, 1 | (count >>> 15 << 1));
                 put(emu, 0x5074, ((count & 0x7fff) << 1) | 1);
                 put(emu, 0xa1, 15);
                 execute(emu);
