@@ -23,7 +23,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 940, "code extent");
+        require(memory.getBlock(start).getSize() == 1448, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -58,6 +58,15 @@ public class VerifyMtkGnssImport extends GhidraScript {
             "filter is an internal block");
         verifyCaptureFilter();
         verifyCaptureCalibration();
+        verifyPredicatedDelaySlots();
+        verifyRoutine(code.getAddress(2L * 0x81e2), "carrier_nco_conversion");
+        verifyRoutine(code.getAddress(2L * 0x81f7), "carrier_phase_integration");
+        verifyRoutine(code.getAddress(2L * 0x8220), "code_doppler_correction");
+        require(currentProgram.getSymbolTable().getPrimarySymbol(code.getAddress(2L * 0x8260)).getName()
+            .startsWith("gnss_phase_discriminator"), "discriminator label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x8260)),
+            "discriminator is internal");
+        verifyCarrierTracking();
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
@@ -154,6 +163,95 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         byte[] bytes = emu.readMemory(data.getAddress(2L * address), 2);
         return Byte.toUnsignedInt(bytes[0]) | (Byte.toUnsignedInt(bytes[1]) << 8);
+    }
+
+    private void verifyPredicatedDelaySlots() throws Exception {
+        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        for (int i = 0; i < 4; i++) {
+            int entry = 0x81d6 + 3 * i;
+            disassemble(code.getAddress(2L * entry));
+            for (int carry = 0; carry <= 1; carry++) {
+                var emu = emulator(entry);
+                try {
+                    emu.writeRegister("a0", BigInteger.valueOf(2));
+                    emu.writeRegister("sv", BigInteger.ONE);
+                    emu.writeRegister("C", BigInteger.valueOf(carry));
+                    execute(emu);
+                    int expected = carry == 0 ? 2 : i < 2 ? 3 : 4;
+                    require(emu.readRegister("a0").intValue() == expected, "predicated slot result");
+                    require(emu.readRegister("sp").intValue() == 0x3f02, "return consumes one frame");
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyCarrierTracking() throws Exception {
+        for (int flags : new int[]{0, 16}) {
+            long coefficient = flags == 0 ? 33318534L : 15061803L;
+            for (int frequency : new int[]{-100000000, -65536, -1, 0, 1, 65536, 100000000}) {
+                var emu = emulator(0x81e2);
+                try {
+                    put(emu, 4, flags);
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    emu.writeRegister("a0", BigInteger.valueOf(frequency).and(BigInteger.ONE.shiftLeft(40).subtract(BigInteger.ONE)));
+                    execute(emu);
+                    long expected = ((frequency * coefficient + (1L << 31)) >> 32) << 8;
+                    require(emu.readRegister("a0").intValue() == expected, "carrier tuning conversion");
+                } finally {
+                    emu.dispose();
+                }
+            }
+            for (long phase : new long[]{0L, 0x12345678fffffff0L, -15L, Long.MAX_VALUE}) {
+                for (int tuning : new int[]{-100000000, -1, 1, 100000000}) {
+                    var emu = emulator(0x81f7);
+                    try {
+                        emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                        emu.writeRegister("r7", BigInteger.valueOf(0x6000));
+                        put(emu, 4, flags);
+                        put(emu, 0x29, 0);
+                        put(emu, 0x2f, 20);
+                        putPair(emu, 0x6010, tuning);
+                        for (int j = 0; j < 4; j++) {
+                            put(emu, 0x13 + j, (int) (phase >>> (48 - 16 * j)));
+                        }
+                        execute(emu);
+                        long actual = 0;
+                        for (int j = 0; j < 4; j++) {
+                            actual = (actual << 16) | get(emu, 0x13 + j);
+                        }
+                        long expected = phase - (long) tuning * 20 * (flags == 0 ? 33 : 73);
+                        require(actual == expected, "carrier accumulated phase");
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+        verifyCodeDoppler();
+    }
+
+    private void verifyCodeDoppler() throws Exception {
+        for (int flags : new int[]{0, 16, 32}) {
+            for (int frequency : new int[]{-65536000, -65536, 0, 65536, 65536000}) {
+                var emu = emulator(0x8220);
+                try {
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    emu.writeRegister("r1", BigInteger.valueOf(flags));
+                    emu.writeRegister("a0", BigInteger.valueOf(frequency).and(BigInteger.ONE.shiftLeft(40).subtract(BigInteger.ONE)));
+                    emu.writeRegister("a1", BigInteger.valueOf(20));
+                    put(emu, 3, 8);
+                    putPair(emu, 0xc8, 0);
+                    execute(emu);
+                    double ratio = flags == 0 ? 1540.0 : flags == 16 ? 1602000.0 / 511.0 : 763.0;
+                    long expected = Math.round(frequency * 20 / (1000 * ratio));
+                    require(Math.abs(emu.readRegister("a0").intValue() - expected) <= 1, "code Doppler correction");
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
     }
 
     private void verifyCommonCorrection() throws Exception {
