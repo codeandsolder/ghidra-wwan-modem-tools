@@ -25,6 +25,24 @@ class MainTest {
     Path tempDir;
 
     @Test
+    void reportsFmStorageAndExecutionAddressesSeparately() throws Exception {
+        Path input = tempDir.resolve("fm.bin");
+        ByteBuffer data = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN);
+        data.putShort((short) 0x2000).putShort((short) 0x2002)
+            .putShort((short) 0xbc02).putShort((short) 0x4002).putShort((short) 0x8eb8);
+        Files.write(input, data.array());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (PrintStream stream = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            assertEquals(0, Main.run(new String[]{"fm-asip", input.toString(), "0x4000"}, stream, stream));
+            String report = output.toString(StandardCharsets.UTF_8);
+            assertTrue(report.contains("\"storage_first_word\": 8192"));
+            assertTrue(report.contains("\"execution_base\": 16384"));
+            assertTrue(report.contains("\"target_status\": \"BOUNDARY\""));
+            assertEquals(2, Main.run(new String[]{"fm-asip", input.toString(), "coefficients"}, stream, stream));
+        }
+    }
+
+    @Test
     void scansAndExtractsAdditiveGnssImageWithoutOverwriting() throws Exception {
         Path input = tempDir.resolve("gnss.bin");
         Path decoded = tempDir.resolve("decoded.bin");

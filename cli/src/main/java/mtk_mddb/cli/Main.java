@@ -15,6 +15,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
+import mtk_mddb.core.FmAsipFirmware;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
@@ -38,6 +39,7 @@ public final class Main {
           mtk-mddb tv-pkg <firmware.pkg>
           mtk-mddb tv-extract <firmware.pkg> <entry-index> <new-output-file>
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
+          mtk-mddb fm-asip <image.bin> <execution-word-address|coefficients>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
           mtk-mddb modem-dsp <md1dsp>
@@ -73,6 +75,7 @@ public final class Main {
                 case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "fm-asip" -> fmAsip(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
@@ -258,6 +261,19 @@ public final class Main {
         Files.write(Path.of(args[3]), decoded, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         out.printf(Locale.ROOT, "%d words, load 0x%04x, entry 0x%04x -> %s%n",
             image.wordCount(), image.loadAddress(), image.entryAddress(), args[3]);
+        return 0;
+    }
+
+    private static int fmAsip(String[] args, PrintStream out) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("Expected FM image and execution address or coefficients");
+        }
+        var image = FmAsipFirmware.parse(Files.readAllBytes(Path.of(args[1])));
+        var report = "coefficients".equals(args[2])
+            ? FmAsipFirmware.coefficients(image)
+            : FmAsipFirmware.analyze(image, Integer.decode(args[2]));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(report));
         return 0;
     }
 
