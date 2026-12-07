@@ -32,7 +32,9 @@ public class VerifyMtkModemImport extends GhidraScript {
             throw new IllegalStateException("Missing reset entry");
         }
         verifyDelayWidths(pmem.getAddress(0x90));
+        verifyPairedDelay(pmem.getAddress(0xb8));
         verifyIo(pmem.getAddress(0xd0));
+        verifyByteStore(pmem.getAddress(0xdc));
         verifyPairs(pmem.getAddress(0xe0));
         println("MTK_MODEM_IMPORT_OK " + group);
     }
@@ -51,6 +53,29 @@ public class VerifyMtkModemImport extends GhidraScript {
                 throw new IllegalStateException("Incorrect MD32 delayed return at " + start);
             }
         }
+    }
+
+    private void verifyPairedDelay(Address start) throws Exception {
+        disassemble(start);
+        var first = getInstructionAt(start.add(2));
+        var second = getInstructionAt(start.add(6));
+        if (first == null || second == null || first.getLength() != 4 || second.getLength() != 2
+                || !first.isInDelaySlot() || !second.isInDelaySlot()) {
+            throw new IllegalStateException("Incorrect native pair as first delay instruction");
+        }
+    }
+
+    private void verifyByteStore(Address start) throws Exception {
+        disassemble(start);
+        var insn = getInstructionAt(start);
+        var r1 = currentProgram.getRegister("r1");
+        for (var op : insn.getPcode()) {
+            if (op.getOpcode() == PcodeOp.STORE && op.getInput(2).getSize() == 1
+                    && op.getInput(2).getAddress().equals(r1.getAddress())) {
+                return;
+            }
+        }
+        throw new IllegalStateException("MD32 byte store did not read the low register byte");
     }
 
     private void verifyIo(Address start) throws Exception {

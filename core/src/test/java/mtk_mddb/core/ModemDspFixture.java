@@ -64,9 +64,15 @@ public final class ModemDspFixture {
             byte[] body = HexFormat.of().parseHex(cases[i]);
             System.arraycopy(body, 0, data, 0x90 + 0x10 * i, body.length);
         }
+        // A native pair can itself occupy the first delay slot.
+        byte[] pairedDelay = HexFormat.of().parseHex("a02f400020008000");
+        System.arraycopy(pairedDelay, 0, data, 0xb8, pairedDelay.length);
         // Compact register read, bit set, and write in the return delay slots.
         byte[] io = HexFormat.of().parseHex("00003401f328a02fc905f228");
         System.arraycopy(io, 0, data, 0xd0, io.length);
+        // Little-endian register byte truncation despite big-endian instruction tokens.
+        byte[] byteStore = HexFormat.of().parseHex("a381a03f");
+        System.arraycopy(byteStore, 0, data, 0xdc, byteStore.length);
         // Native issue groups: a dependent store must read the old r1;
         // relative control flow is based on the pair, not its suffix.
         byte[] pairs = HexFormat.of().parseHex("4c00ac51a03f80004c10a1838000a03f"

@@ -58,6 +58,7 @@ public final class Md32DelayContext {
                     }
                 } catch (InsufficientBytesException | UnknownInstructionException | UnknownContextException e) {
                     // Unknown first delay instruction: retain the base decoder's limitation.
+                    continue;
                 }
             }
         }
