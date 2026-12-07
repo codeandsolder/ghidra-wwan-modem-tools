@@ -357,15 +357,12 @@ The included MD32 processor is derived from cyrozap's Apache-2.0
 Ghidra model; instruction bundles, delay slots and SCQ16 vector operations
 are incomplete. USIP has a separate ISA and is not imported as MD32.
 
-### CASIC GNSS firmware
+### CASIC GNSS UBF
 
-The CASIC URANUS6 GNSS firmware loader accepts UBF containers, raw GNS
-images and aligned navigation images embedded in flash dumps. It validates
-all concatenated package XOR trailers when present, locates a unique
-navigation image using the vector table, startup epilogue and internal CRC,
+The CASIC URANUS6 GNSS UBF loader validates all concatenated package XOR
+trailers, selects a unique navigation image and validates its internal CRC,
 then reconstructs the address-dependent word transform using the
 compiler startup table, maps the Cortex-M image and zero-init RAM, and seeds
 the interrupt vectors. Detection is structural for the recovered layout; it
-does not claim support for unrelated package generations. Raw input offsets
-are file offsets, not asserted physical flash addresses. The decoded
+does not claim support for unrelated UBF package generations. The decoded
 image is intended for analysis rather than programming.

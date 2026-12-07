@@ -1,4 +1,4 @@
-define endian=big;
+define endian=little;
 define alignment=2;
 
 define space PMEM type=ram_space size=4 default;
@@ -26,21 +26,28 @@ define register offset=0x200 size=8 [
 	a0
 ];
 
+# Internal pre-pair register snapshots. These are p-code temporaries,
+# not extra architecturally visible CPU registers.
+define register offset=0x300 size=4 [
+    old_r0 old_r1 old_r2 old_r3 old_r4 old_r5 old_r6 old_r7
+    old_r8 old_r9 old_r10 old_r11 old_r12 old_r13 old_r14 old_r15
+];
+
 define register offset=0x1000 size=4 pc;
 
 define register offset=0x2000 size=4 contextreg;
 
 define context contextreg
-	bundle = (0, 0) noflow
-
 	# Instruction decoding phase.
 	phase = (1, 1)
 
 	# Indicate that this is the last instruction in a loop.
 	end_of_loop = (2, 2) noflow
+	# Set by the loader when the first of two delay instructions is 32 bits.
+	delay2_long_first = (3, 3) noflow
 ;
 
-define token instr32(32)
+define token instr32(32) endian=big
 	op_31_25 = (25, 31)
 	op_31_24 = (24, 31)
 	op_31_23 = (23, 31)
@@ -88,7 +95,7 @@ define token instr32(32)
 	rd = (0, 3)
 ;
 
-define token instr16(16)
+define token instr16(16) endian=big
 	op_15_15 = (15, 15)
 	op_15_11 = (11, 15)
 	op_15_10 = (10, 15)
@@ -114,6 +121,7 @@ define token instr16(16)
 	imm_8_4 = (4, 8)
 	imm_8_3 = (3, 8)
 	imm_7_4 = (4, 7)
+	imm_7_6 = (6, 7)
 	imm_7_0 = (0, 7)
 	imm_6_6 = (6, 6)
 	imm_6_3 = (3, 6)
@@ -130,8 +138,6 @@ define token instr16(16)
 	rm_r1_r8_5_3 = (3, 5)
 	csrn = (0, 3)
 	rn = (0, 3)
-	rn_even = (0, 2)
-	rn_odd = (0, 2)
 	rn_r1_r8 = (0, 2)
 ;
 
@@ -143,18 +149,87 @@ attach variables [ rn_r1_r8 rm_r1_r8_5_3 rm_r1_r8_6_4 rm_r1_r8_8_6 ] [
 	r1 r2 r3 r4 r5 r6 r7 r8
 ];
 
-attach variables [ rn_even ] [
-	r0 r2 r4 r6 r8 r10 r12 r14
-];
-
-attach variables [ rn_odd ] [
-	r1 r3 r5 r7 r9 r11 r13 r15
-];
-
 attach variables [ csrd csrs1 csrn csrm_6_3 ] [
 	sr ipc isr _ lf ls0 le0 lc0 ls1 le1 lc1 ls2 le2 lc2 _ _
 ];
 
+
+define token instrpair(32) endian=big
+    pair_tag = (30, 31)
+    p_op_15_11 = (26, 30)
+    p_op_15_10 = (25, 30)
+    p_op_15_9 = (24, 30)
+    p_op_15_8 = (23, 30)
+    p_op_15_7 = (22, 30)
+    p_op_15_3 = (18, 30)
+    p_op_15_0 = (15, 30)
+    p_op_8_6 = (21, 23)
+    p_imm_9_6 = (21, 24)
+    p_imm_9_4 = (19, 24)
+    p_imm_8_6 = (21, 23)
+    p_imm_7_4 = (19, 22)
+    p_imm_7_0 = (15, 22)
+    p_imm_6_6 = (21, 21)
+    p_imm_6_3 = (18, 21)
+    p_simm_10_4 = (19, 25) signed
+    p_simm_8_4 = (19, 23) signed
+    p_rm_r1_r8_8_6 = (21, 23)
+    p_rm = (19, 22)
+    p_rm_r1_r8_6_4 = (19, 21)
+    p_csrm_6_3 = (18, 21)
+    p_rm_r1_r8_5_3 = (18, 20)
+    p_csrn = (15, 18)
+    p_rn = (15, 18)
+    p_rn_r1_r8 = (15, 17)
+    s_op_14_10 = (10, 14)
+    s_op_14_9 = (9, 14)
+    s_op_14_8 = (8, 14)
+    s_op_14_7 = (7, 14)
+    s_op_14_6 = (6, 14)
+    s_op_14_4 = (4, 14)
+    s_op_14_0 = (0, 14)
+    s_imm_9_7 = (7, 9)
+    s_imm_8_4 = (4, 8)
+    s_imm_7_6 = (6, 7)
+    s_simm_9_7 = (7, 9) signed
+    s_simm_8_6 = (6, 8) signed
+    s_simm_6_0 = (0, 6) signed
+    s_rm = (4, 7)
+    old_s_rm = (4, 7)
+    s_rm_r1_r8_6_4 = (4, 6)
+    old_s_rm_r1_r8_6_4 = (4, 6)
+    s_rm_6_3 = (3, 6)
+    old_s_rm_6_3 = (3, 6)
+    s_rm_r1_r8_5_3 = (3, 5)
+    old_s_rm_r1_r8_5_3 = (3, 5)
+    s_rn = (0, 3)
+    old_s_rn = (0, 3)
+    s_rn_r1_r8 = (0, 2)
+    old_s_rn_r1_r8 = (0, 2)
+;
+attach variables [ p_rn p_rm ] [
+	r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15
+];
+attach variables [ p_rn_r1_r8 p_rm_r1_r8_5_3 p_rm_r1_r8_6_4 p_rm_r1_r8_8_6 ] [
+	r1 r2 r3 r4 r5 r6 r7 r8
+];
+attach variables [ p_csrn p_csrm_6_3 ] [
+	sr ipc isr _ lf ls0 le0 lc0 ls1 le1 lc1 ls2 le2 lc2 _ _
+];
+attach variables [ s_rn s_rm s_rm_6_3 ] [
+	r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15
+];
+attach variables [ s_rn_r1_r8 s_rm_r1_r8_5_3 s_rm_r1_r8_6_4 ] [
+	r1 r2 r3 r4 r5 r6 r7 r8
+];
+
+attach variables [ old_s_rn old_s_rm old_s_rm_6_3 ] [
+    old_r0 old_r1 old_r2 old_r3 old_r4 old_r5 old_r6 old_r7
+    old_r8 old_r9 old_r10 old_r11 old_r12 old_r13 old_r14 old_r15
+];
+attach variables [ old_s_rn_r1_r8 old_s_rm_r1_r8_5_3 old_s_rm_r1_r8_6_4 ] [
+    old_r1 old_r2 old_r3 old_r4 old_r5 old_r6 old_r7 old_r8
+];
 
 define pcodeop halt;
 define pcodeop ieon;
@@ -180,8 +255,6 @@ with: phase=1 {
 
 
 # 32-bit instructions
-
-with: bundle=0 {
 
 # Move signed immediate to register.
 :mv rd, #simm_24_4 is op_31_25=0 & simm_24_4 & rd {
@@ -581,148 +654,135 @@ with: bundle=0 {
 	rd = imm_23_8 << 16;
 }
 
-:ble.d1 rs1, rd, #jump_dest is op_31_23=0b000100000 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+rel_simm_17_9: target is simm_17_9 [ target = inst_start + simm_17_9 * 2; ] { export *[PMEM]:4 target; }
+
+rel_simm_20_0: target is simm_20_0 [ target = inst_start + simm_20_0 * 2; ] { export *[PMEM]:4 target; }
+
+rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { export *[PMEM]:4 target; }
+
+:ble.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000100000 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 s<= rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:ble.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001000010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:ble.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001000010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 s<= r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if register less than or equal to immediate, signed, delayed by 1.
-:ble.d1 r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001000011 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:ble.d1 r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001000011 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (r_8_5 s<= calc_imm:4);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:bleu.d1 rs1, rd, #jump_dest is op_31_23=0b000100010 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:bleu.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000100010 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 <= rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:bleu.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001000110 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bleu.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001000110 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 <= r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if register less than or equal to immediate, signed, delayed by 1.
-:bleu.d1 r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001000111 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bleu.d1 r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001000111 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (r_8_5 <= calc_imm:4);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:blt.d1 rs1, rd, #jump_dest is op_31_23=0b000100100 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:blt.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000100100 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 s< rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:blt.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001001010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:blt.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001001010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 s< r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if register less than immediate, signed, delayed by 1.
-:blt.d1 r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001001011 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:blt.d1 r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001001011 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (r_8_5 s< calc_imm:4);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if less-than, unsigned.
-:bltu.d1 rs1, rd, #jump_dest is op_31_23=0b000100110 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:bltu.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000100110 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 < rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:bltu.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001001110 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bltu.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001001110 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 < r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:bltu.d1 r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001001111 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bltu.d1 r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001001111 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (r_8_5 < calc_imm:4);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:beq.d1 rs1, rd, #jump_dest is op_31_23=0b000101000 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:beq.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000101000 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 == rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:beq.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001010010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:beq.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001010010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 == r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # FIXME: Handle nested loops.
-# FIXME: See j16.d2.
-:do.d2 #imm32_7_0, #loop_end is op_31_20=0x14c & imm_19_8 & imm32_7_0 [
+# Delay byte count is selected by first decoded instruction width.
+:do.d2 #imm32_7_0, #loop_end is delay2_long_first=0 & op_31_20=0x14c & imm_19_8 & imm32_7_0 [
 	loop_end = inst_start + imm_19_8;
 	end_of_loop = 1;
 	globalset(loop_end, end_of_loop);
@@ -733,9 +793,20 @@ with: bundle=0 {
 	le0 = loop_end;
 }
 
+:do.d2 #imm32_7_0, #loop_end is delay2_long_first=1 & op_31_20=0x14c & imm_19_8 & imm32_7_0 [
+	loop_end = inst_start + imm_19_8;
+	end_of_loop = 1;
+	globalset(loop_end, end_of_loop);
+] {
+	delayslot(6);
+	ls0 = inst_next;
+	lc0 = imm32_7_0;
+	le0 = loop_end;
+}
+
 # FIXME: Handle nested loops.
-# FIXME: See j16.d2.
-:do.d2 rd, #loop_end is op_31_20=0x14e & imm_19_8 & rd [
+# Delay byte count is selected by first decoded instruction width.
+:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & imm_19_8 & rd [
 	loop_end = inst_start + imm_19_8;
 	end_of_loop = 1;
 	globalset(loop_end, end_of_loop);
@@ -746,163 +817,148 @@ with: bundle=0 {
 	le0 = loop_end;
 }
 
-:bne.d1 rs1, rd, #jump_dest is op_31_23=0b000101010 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
+:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & imm_19_8 & rd [
+	loop_end = inst_start + imm_19_8;
+	end_of_loop = 1;
+	globalset(loop_end, end_of_loop);
 ] {
+	delayslot(6);
+	ls0 = inst_next;
+	lc0 = rd;
+	le0 = loop_end;
+}
+
+:bne.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000101010 & rel_simm_22_8 & rs1 & rd {
 	local delayflag = (rs1 != rd);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:bne.d1 #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001010110 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bne.d1 #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001010110 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local delayflag = (calc_imm:4 != r_8_5);
 	delayslot(2);
 	if !delayflag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Unconditional relative jump.
-:j.d1 #jump_dest is op_31_21=0b00010110000 & simm_20_0 [
-	jump_dest = inst_start + simm_20_0 * 2;
-] {
+:j.d1 rel_simm_20_0 is op_31_21=0b00010110000 & rel_simm_20_0 {
 	delayslot(2);
-	goto [jump_dest:4];
+	goto rel_simm_20_0;
 }
 
 # Unconditional relative jump with link.
-:jal.d1 #jump_dest is op_31_21=0b00010111000 & simm_20_0 [
-	jump_dest = inst_start + simm_20_0 * 2;
-] {
+:jal.d1 rel_simm_20_0 is op_31_21=0b00010111000 & rel_simm_20_0 {
 	delayslot(2);
 	r15 = inst_next;
-	call [jump_dest:4];
+	call rel_simm_20_0;
 }
 
-:ble rs1, rd, #jump_dest is op_31_23=0b000110000 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:ble rs1, rd, rel_simm_22_8 is op_31_23=0b000110000 & rel_simm_22_8 & rs1 & rd {
 	local flag = (rs1 s<= rd);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:ble #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001100010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:ble #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001100010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 s<= r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:ble r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001100011 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:ble r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001100011 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (r_8_5 s<= calc_imm:4);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:bleu rs1, rd, #jump_dest is op_31_23=0b000110010 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:bleu rs1, rd, rel_simm_22_8 is op_31_23=0b000110010 & rel_simm_22_8 & rs1 & rd {
 	local flag = (rs1 <= rd);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:bleu #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001100110 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bleu #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001100110 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 <= r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:bleu r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001100111 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bleu r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001100111 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (r_8_5 <= calc_imm:4);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:blt rs1, rd, #jump_dest is op_31_23=0b000110100 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:blt rs1, rd, rel_simm_22_8 is op_31_23=0b000110100 & rel_simm_22_8 & rs1 & rd {
 	local flag = (rs1 s< rd);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:blt #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001101010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:blt #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001101010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 s< r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:blt r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001101011 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:blt r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001101011 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (r_8_5 s< calc_imm:4);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if less-than, unsigned.
-:bltu rs1, rd, #jump_dest is op_31_23=0b000110110 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:bltu rs1, rd, rel_simm_22_8 is op_31_23=0b000110110 & rel_simm_22_8 & rs1 & rd {
 	local flag = (rs1 < rd);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
-:bltu #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001101110 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bltu #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001101110 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 < r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
-:bltu r_8_5, #calc_imm, #jump_dest is op_31_22=0b0001101111 & imm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bltu r_8_5, #calc_imm, rel_simm_17_9 is op_31_22=0b0001101111 & imm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (imm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (r_8_5 < calc_imm:4);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Branch if registers are equal.
-:beq rs1, rd, #jump_dest is op_31_23=0b000111000 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:beq rs1, rd, rel_simm_22_8 is op_31_23=0b000111000 & rel_simm_22_8 & rs1 & rd {
 	if !(rs1 == rd) goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
 # Branch if immediate equal to register.
-:beq #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001110010 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:beq #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001110010 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 == r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # FIXME: Handle nested loops.
@@ -928,36 +984,29 @@ with: bundle=0 {
 }
 
 # Branch if registers are not equal.
-:bne rs1, rd, #jump_dest is op_31_23=0b000111010 & simm_22_8 & rs1 & rd [
-	jump_dest = inst_start + simm_22_8 * 2;
-] {
+:bne rs1, rd, rel_simm_22_8 is op_31_23=0b000111010 & rel_simm_22_8 & rs1 & rd {
 	if !(rs1 != rd) goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_22_8;
 }
 
 # Branch if immediate not equal to register.
-:bne #calc_imm, r_8_5, #jump_dest is op_31_22=0b0001110110 & simm_21_18 & simm_17_9 & r_8_5 & imm_4_0 [
+:bne #calc_imm, r_8_5, rel_simm_17_9 is op_31_22=0b0001110110 & simm_21_18 & rel_simm_17_9 & r_8_5 & imm_4_0 [
 	calc_imm = (simm_21_18 << 5) | imm_4_0;
-	jump_dest = inst_start + simm_17_9 * 2;
 ] {
 	local flag = (calc_imm:4 != r_8_5);
 	if !flag goto inst_next;
-	goto [jump_dest:4];
+	goto rel_simm_17_9;
 }
 
 # Unconditional relative jump.
-:j #jump_dest is op_31_21=0b00011110000 & simm_20_0 [
-	jump_dest = inst_start + simm_20_0 * 2;
-] {
-	goto [jump_dest:4];
+:j rel_simm_20_0 is op_31_21=0b00011110000 & rel_simm_20_0 {
+	goto rel_simm_20_0;
 }
 
 # Unconditional relative jump with link.
-:jal #jump_dest is op_31_21=0b00011111000 & simm_20_0 [
-	jump_dest = inst_start + simm_20_0 * 2;
-] {
+:jal rel_simm_20_0 is op_31_21=0b00011111000 & rel_simm_20_0 {
 	r15 = inst_next;
-	call [jump_dest:4];
+	call rel_simm_20_0;
 }
 
 # Unconditional absolute jump to register with link.
@@ -1039,482 +1088,84 @@ with: bundle=0 {
 
 :fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000000 & imm_21_17 & imm_16_12 & imm_11_4 & rd unimpl
 
+
+# Standalone scalar halfwords.
+@define HALF_TABLE ""
+@define HALF_FIELDS ""
+@define HALF_READS ""
+@define STACK_READ "r14"
+@define READ_PATTERN_rn ""
+@define READ_PATTERN_rm ""
+@define READ_PATTERN_rm_6_3 ""
+@define READ_PATTERN_rn_r1_r8 ""
+@define READ_PATTERN_rm_r1_r8_5_3 ""
+@define READ_PATTERN_rm_r1_r8_6_4 ""
+@include "md32_16a.sinc"
+with: op_15_15=1 {
+@include "md32_16b.sinc"
 }
+@undef HALF_TABLE
+@undef HALF_FIELDS
+@undef HALF_READS
+@undef STACK_READ
+@undef READ_PATTERN_rn
+@undef READ_PATTERN_rm
+@undef READ_PATTERN_rm_6_3
+@undef READ_PATTERN_rn_r1_r8
+@undef READ_PATTERN_rm_r1_r8_5_3
+@undef READ_PATTERN_rm_r1_r8_6_4
 
+# A pair is a single 32-bit issue group. The first logical halfword
+# occupies bits 30:15; the second has an implicit high bit of one.
+# Both constructors use the same semantics as their scalar equivalents.
+@define HALF_TABLE "pair_first"
+@define HALF_FIELDS "p_"
+@include "md32_16a.sinc"
+@undef HALF_TABLE
+@undef HALF_FIELDS
+@define HALF_TABLE "pair_second"
+@define HALF_FIELDS "s_"
+@define HALF_READS "old_s_"
+@define STACK_READ "old_r14"
+@define READ_PATTERN_rn "& old_s_rn"
+@define READ_PATTERN_rm "& old_s_rm"
+@define READ_PATTERN_rm_6_3 "& old_s_rm_6_3"
+@define READ_PATTERN_rn_r1_r8 "& old_s_rn_r1_r8"
+@define READ_PATTERN_rm_r1_r8_5_3 "& old_s_rm_r1_r8_5_3"
+@define READ_PATTERN_rm_r1_r8_6_4 "& old_s_rm_r1_r8_6_4"
+@include "md32_16b.sinc"
+@undef HALF_TABLE
+@undef HALF_FIELDS
+@undef HALF_READS
+@undef STACK_READ
+@undef READ_PATTERN_rn
+@undef READ_PATTERN_rm
+@undef READ_PATTERN_rm_6_3
+@undef READ_PATTERN_rn_r1_r8
+@undef READ_PATTERN_rm_r1_r8_5_3
+@undef READ_PATTERN_rm_r1_r8_6_4
 
-# Stand-alone 16-bit instructions (unbundled/unpaired only).
-
-with: bundle=0 {
-
-# 16-bit NOP.
-:nop16 is op_15_0=0x8000 {}
-
-# AND an unsigned immediate with a register between r1 and r8 to a register between r1 and r8.
-with: op_15_9=0b1000000 {
-	:and16 rn_r1_r8, rm_r1_r8_5_3, #mask is (op_8_6=1 | op_8_6=2 | op_8_6=3 | op_8_6=4) & op_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [ mask = (1 << op_8_6) - 1; ] { rn_r1_r8 = rm_r1_r8_5_3 & mask; }
-	:and16 rn_r1_r8, rm_r1_r8_5_3, #mask is op_8_6=5 & rm_r1_r8_5_3 & rn_r1_r8 [ mask = 0xff; ] { rn_r1_r8 = rm_r1_r8_5_3 & mask; }
-	:and16 rn_r1_r8, rm_r1_r8_5_3, #mask is op_8_6=6 & rm_r1_r8_5_3 & rn_r1_r8 [ mask = 0xff00; ] { rn_r1_r8 = rm_r1_r8_5_3 & mask; }
-	:and16 rn_r1_r8, rm_r1_r8_5_3, #mask is op_8_6=7 & rm_r1_r8_5_3 & rn_r1_r8 [ mask = 0xffff; ] { rn_r1_r8 = rm_r1_r8_5_3 & mask; }
+:^pair_first^" || "^pair_second is pair_tag=1 & pair_first & pair_second {
+    # Both slots consume the original register values. Firmware contains
+    # pairs such as mv16 r1,0 || load r8,[r1] that read the old pointer.
+    old_r0 = r0;
+    old_r1 = r1;
+    old_r2 = r2;
+    old_r3 = r3;
+    old_r4 = r4;
+    old_r5 = r5;
+    old_r6 = r6;
+    old_r7 = r7;
+    old_r8 = r8;
+    old_r9 = r9;
+    old_r10 = r10;
+    old_r11 = r11;
+    old_r12 = r12;
+    old_r13 = r13;
+    old_r14 = r14;
+    old_r15 = r15;
+    build pair_first;
+    build pair_second;
 }
-
-# Shift register left (logical) by an immediate.
-:sll16 rn_r1_r8, rm_r1_r8_5_3, #imm_8_6 is op_15_9=0b1000001 & imm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 {
-	rn_r1_r8 = rm_r1_r8_5_3 << imm_8_6;
-}
-
-# ADD two registers.
-:add16 rn_r1_r8, rm_r1_r8_5_3, rm_r1_r8_8_6 is op_15_9=0b1000010 & rm_r1_r8_8_6 & rm_r1_r8_5_3 & rn_r1_r8 { rn_r1_r8 = rm_r1_r8_5_3 + rm_r1_r8_8_6; }
-
-# Add a signed immediate to a register.
-:add16 rn, #simm_8_4 is op_15_9=0b1000011 & simm_8_4 & rn {
-	rn = rn + simm_8_4;
-}
-
-# ADD two registers.
-:add16 rn, rm is op_15_8=0x88 & rm & rn { rn = rn + rm; }
-
-# SUB two registers.
-:sub16 rn, rm is op_15_8=0x89 & rm & rn { rn = rn - rm; }
-
-# AND two registers.
-:and16 rn, rm is op_15_8=0x8a & rm & rn { rn = rn & rm; }
-
-# OR two registers.
-:or16  rn, rm is op_15_8=0x8b & rm & rn { rn = rn | rm; }
-
-# XOR two registers.
-:xor16 rn, rm is op_15_8=0x8c & rm & rn { rn = rn ^ rm; }
-
-# Count leading zeros. Starting from the most significant bit in rm, count the
-# number of contiguous zero bits and store that count in rn.
-:clz16 rn, rm is op_15_8=0x8d & rm & rn {
-	rn = 0;
-	if (rm & (1 << 31)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 30)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 29)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 28)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 27)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 26)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 25)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 24)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 23)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 22)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 21)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 20)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 19)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 18)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 17)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 16)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 15)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 14)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 13)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 12)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 11)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 10)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 9)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 8)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 7)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 6)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 5)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 4)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 3)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 2)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 1)) != 0 goto inst_next;
-	rn = rn + 1;
-	if (rm & (1 << 0)) != 0 goto inst_next;
-	rn = rn + 1;
-}
-
-# Shift register right (arithmetic) by an immediate.
-:sra16 rn, #imm_7_4 is op_15_8=0x90 & imm_7_4 & rn {
-	rn = rn s>> imm_7_4;
-}
-
-# Shift register left by an immediate.
-:sll16 rn, #imm_7_4 is op_15_8=0x91 & imm_7_4 & rn {
-	rn = rn << imm_7_4;
-}
-
-# Add an unsigned immediate to the stack pointer.
-:addsp16 r14, #offset is r14 & op_15_8=0x92 & imm_7_0 [
-	offset = imm_7_0 * 4;
-] {
-	r14 = r14 + offset;
-}
-
-# Move data from register to register.
-:mv16 rn, rm is op_15_8=0x93 & rm & rn {
-	rn = rm;
-}
-
-# Add an unsigned immediate to the stack pointer and store it in a register.
-:add16 rn, r14, #offset is r14 & op_15_10=0b100101 & imm_9_4 & rn [
-	offset = -0x100 + imm_9_4 * 4;
-] {
-	rn = r14 + offset;
-}
-
-# Move immediate to register.
-:mv16 rn, #simm_10_4 is op_15_11=0b10011 & simm_10_4 & rn {
-	rn = simm_10_4;
-}
-
-:xtd16 rn_r1_r8, rm_r1_r8_5_3, #const is op_15_7=0b110000000 & imm_6_6 & rm_r1_r8_5_3 & rn_r1_r8 [ const = 8 + 8 * imm_6_6; ] unimpl
-
-:mv16 a0l, rn_r1_r8 is op_15_3=0b1100000010000 & rn_r1_r8 & a0l { a0l = rn_r1_r8; }
-:mv16 a0h, rn_r1_r8 is op_15_3=0b1100000010001 & rn_r1_r8 & a0h { a0h = rn_r1_r8; }
-:mv16 rn_r1_r8, a0l is op_15_3=0b1100000010010 & rn_r1_r8 & a0l { rn_r1_r8 = a0l; }
-:mv16 rn_r1_r8, a0h is op_15_3=0b1100000010011 & rn_r1_r8 & a0h { rn_r1_r8 = a0h; }
-
-:mac16 rn, rm is op_15_8=0xc1 & rm & rn { a0 = a0 + (sext(rn) * sext(rm)); }
-
-:maxv16 rn, rm is op_15_8=0xc2 & rm & rn { local rm_shift = rm << 16; local lo:2 = rm_shift(2); local hi:2 = rm(2); rn = sext(lo); if (lo s>= hi) goto inst_next; rn = sext(hi); }
-:minv16 rn, rm is op_15_8=0xc3 & rm & rn { local rm_shift = rm << 16; local lo:2 = rm_shift(2); local hi:2 = rm(2); rn = sext(lo); if (lo s<= hi) goto inst_next; rn = sext(hi); }
-
-:max16 rn, rm is op_15_8=0xc4 & rm & rn { if (rn s>= rm) goto inst_next; rn = rm; }
-:min16 rn, rm is op_15_8=0xc5 & rm & rn { if (rn s<= rm) goto inst_next; rn = rm; }
-
-:maxd16 rn, rm is op_15_8=0xc6 & rm & rn unimpl
-:mind16 rn, rm is op_15_8=0xc7 & rm & rn unimpl
-
-:mv16 csrn, rm_r1_r8_6_4 is op_15_7=0b110010000 & rm_r1_r8_6_4 & csrn { csrn = rm_r1_r8_6_4; }
-:mv16 rn_r1_r8, csrm_6_3 is op_15_7=0b110010001 & csrm_6_3 & rn_r1_r8 { rn_r1_r8 = csrm_6_3; }
-
-:bset16 rn_r1_r8, #imm_6_3 is op_15_7=0b110010010 & imm_6_3 & rn_r1_r8 unimpl
-:bclr16 rn_r1_r8, #imm_6_3 is op_15_7=0b110010011 & imm_6_3 & rn_r1_r8 unimpl
-:btgl16 rn_r1_r8, #imm_6_3 is op_15_7=0b110010100 & imm_6_3 & rn_r1_r8 unimpl
-
-:rnds16 rn_r1_r8, rm_r1_r8_5_3, rm_r1_r8_8_6 is op_15_9=0b1100110 & rm_r1_r8_8_6 & rm_r1_r8_5_3 & rn_r1_r8 unimpl
-:rndu16 rn_r1_r8, rm_r1_r8_5_3, rm_r1_r8_8_6 is op_15_9=0b1100111 & rm_r1_r8_8_6 & rm_r1_r8_5_3 & rn_r1_r8 unimpl
-
-:osl16 rn_r1_r8, rm_r1_r8_5_3, #imm_9_6 is op_15_10=0b110100 & imm_9_6 & rm_r1_r8_5_3 & rn_r1_r8 unimpl
-
-}
-
-
-# 16-bit instructions that may either stand alone or be the second instruction in a bundle.
-
-with: (bundle=0 & op_15_15=1) | bundle=1 {
-
-# Another 16-bit NOP.
-:nop16.l is op_14_0=0x2000 {}
-
-# Unconditional absolute jump to register 15 (link register), delayed by 2.
-# FIXME: See below.
-:j16.d2 rn is op_14_4=0x202 & rn & rn=15 {
-	delayslot(4);
-	return [rn];
-}
-
-# Unconditional absolute jump to register, delayed by 2.
-# FIXME: The "delayslot(4)" statement only covers half of the possibilities
-# (a 2-byte instruction followed by either a 2-byte or 4-byte instruction),
-# and does not handle the case where a 4-byte instruction is followed by
-# either a 2-byte or 4-byte instruction.
-:j16.d2 rn is op_14_4=0x202 & rn {
-	delayslot(4);
-	goto [rn];
-}
-
-# Unconditional absolute jump to register 15 (link register).
-:j16 rn is op_14_4=0x203 & rn & rn=15 {
-	return [rn];
-}
-
-# Unconditional absolute jump to register.
-:j16 rn is op_14_4=0x203 & rn {
-	goto [rn];
-}
-
-# Unconditional relative jump by immediate, delayed by 1.
-:j16.d1 #jump_dest is op_14_7=0b01000010 & simm_6_0 [
-	jump_dest = inst_start + simm_6_0 * 2;
-] {
-	delayslot(2);
-	goto [jump_dest:4];
-}
-
-# Unconditional relative jump by immediate.
-:j16 #jump_dest is op_14_7=0b01000011 & simm_6_0 [
-	jump_dest = inst_start + simm_6_0 * 2;
-] {
-	goto [jump_dest:4];
-}
-
-# Load sign-extended half word relative to a register between r1 and r8.
-:lh16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_6=0b010001000 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = 0;
-] {
-	rn_r1_r8 = sext(*[DMEM]:2 (rm_r1_r8_5_3));
-}
-
-# Load zero-extended half word relative to a register between r1 and r8.
-:lhu16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_6=0b010001001 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = 0;
-] {
-	rn_r1_r8 = zext(*[DMEM]:2 (rm_r1_r8_5_3));
-}
-
-# Load sign-extended byte relative to a register between r1 and r8.
-:lb16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_6=0b010001010 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = 0;
-] {
-	rn_r1_r8 = sext(*[DMEM]:1 (rm_r1_r8_5_3));
-}
-
-# Load zero-extended byte relative to a register between r1 and r8.
-:lbu16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_6=0b010001011 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = 0;
-] {
-	rn_r1_r8 = zext(*[DMEM]:1 (rm_r1_r8_5_3));
-}
-
-# Store half word at an offset relative to a register between r1 and r8.
-:sh16 rn, #offset^(rm_r1_r8_6_4) is op_14_7=0b01000110 & rm_r1_r8_6_4 & rn [
-	offset = 0;
-] {
-	*[DMEM](rm_r1_r8_6_4 + offset) = rn:2;
-}
-
-# Store byte at an offset relative to a register between r1 and r8.
-:sb16 rn, #offset^(rm_r1_r8_6_4) is op_14_7=0b01000111 & rm_r1_r8_6_4 & rn [
-	offset = 0;
-] {
-	*[DMEM](rm_r1_r8_6_4 + offset) = rn:1;
-}
-
-# Load word from an offset relative to the stack pointer.
-:lw16 rn, #offset^(r14) is r14 & op_14_9=0b010010 & imm_8_4 & rn [
-	offset = -0x80 + imm_8_4 * 4;
-] {
-	rn = *[DMEM](r14 + offset);
-}
-
-# Store word at an offset relative to the stack pointer.
-:sw16 rn, #offset^(r14) is r14 & op_14_9=0b010011 & imm_8_4 & rn [
-	offset = -0x80 + imm_8_4 * 4;
-] {
-	*[DMEM](r14 + offset) = rn;
-}
-
-# Load word from an offset relative to a register between r1 and r8.
-:lw16 rn, #offset^(rm_r1_r8_6_4) is op_14_10=0b01010 & imm_9_7 & rm_r1_r8_6_4 & rn [
-	offset = imm_9_7 * 4;
-] {
-	rn = *[DMEM](rm_r1_r8_6_4 + offset);
-}
-
-# Store word at an offset relative to a register between r1 and r8.
-:sw16 rn, #offset^(rm_r1_r8_6_4) is op_14_10=0b01011 & imm_9_7 & rm_r1_r8_6_4 & rn [
-	offset = imm_9_7 * 4;
-] {
-	*[DMEM](rm_r1_r8_6_4 + offset) = rn;
-}
-
-# Load word from an address in a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:lw16 rn, (rm_r1_r8_6_4+=#offset) is op_14_10=0b01100 & simm_9_7 & rm_r1_r8_6_4 & rn [
-	offset = simm_9_7 * 4;
-] {
-	rn = *[DMEM](rm_r1_r8_6_4);
-	rm_r1_r8_6_4 = rm_r1_r8_6_4 + offset;
-}
-
-# Store word at an address in a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:sw16 rn, (rm_r1_r8_6_4+=#offset) is op_14_10=0b01101 & simm_9_7 & rm_r1_r8_6_4 & rn [
-	offset = simm_9_7 * 4;
-] {
-	*[DMEM](rm_r1_r8_6_4) = rn;
-	rm_r1_r8_6_4 = rm_r1_r8_6_4 + offset;
-}
-
-# Branch if register equal to zero, delayed by 1.
-:beq16.d1 #zero, rn, #jump_dest is op_14_9=0b011100 & imm_8_4 & rn [
-	zero = 0;
-	jump_dest = inst_start + imm_8_4 * 2;
-] {
-	local delayflag = (0 == rn);
-	delayslot(2);
-	if !delayflag goto inst_next;
-	goto [jump_dest:4];
-}
-
-# Branch if register not equal to zero, delayed by 1.
-:bne16.d1 #zero, rn, #jump_dest is op_14_9=0b011101 & imm_8_4 & rn [
-	zero = 0;
-	jump_dest = inst_start + imm_8_4 * 2;
-] {
-	local delayflag = (0 != rn);
-	delayslot(2);
-	if !delayflag goto inst_next;
-	goto [jump_dest:4];
-}
-
-# Branch if register equal to zero.
-:beq16 #zero, rn, #jump_dest is op_14_9=0b011110 & imm_8_4 & rn [
-	zero = 0;
-	jump_dest = inst_start + imm_8_4 * 2;
-] {
-	local flag = (0 == rn);
-	if !flag goto inst_next;
-	goto [jump_dest:4];
-}
-
-# Branch if register not equal to zero.
-:bne16 #zero, rn, #jump_dest is op_14_9=0b011111 & imm_8_4 & rn [
-	zero = 0;
-	jump_dest = inst_start + imm_8_4 * 2;
-] {
-	local flag = (0 != rn);
-	if !flag goto inst_next;
-	goto [jump_dest:4];
-}
-
-# Load sign-extended half word relative to a register between r1 and r8.
-:lh16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_9=0b110000 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 2;
-] {
-	rn_r1_r8 = sext(*[DMEM]:2 (rm_r1_r8_5_3 + offset));
-}
-
-# Load zero-extended half word relative to a register between r1 and r8.
-:lhu16 rn_r1_r8, #offset^(rm_r1_r8_5_3) is op_14_9=0b110001 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 2;
-] {
-	rn_r1_r8 = zext(*[DMEM]:2 (rm_r1_r8_5_3 + offset));
-}
-
-# Store half word at an offset relative to a register between r1 and r8.
-:sh16 rn, #offset^(rm_r1_r8_6_4) is op_14_10=0b11001 & simm_9_7 & rm_r1_r8_6_4 & rn [
-	offset = simm_9_7 * 2;
-] {
-	*[DMEM](rm_r1_r8_6_4 + offset) = rn:2;
-}
-
-# Store half word at an address in a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:sh16 rm_6_3, (rn_r1_r8+=#offset) is op_14_10=0b11010 & simm_9_7 & rm_6_3 & rn_r1_r8 [
-	offset = simm_9_7 * 2;
-] {
-	*[DMEM](rn_r1_r8) = rm_6_3:2;
-	rn_r1_r8 = rn_r1_r8 + offset;
-}
-
-# Load sign-extended half word relative to a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:lh16 rn_r1_r8, (rm_r1_r8_5_3+=#offset) is op_14_9=0b110110 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 2;
-] {
-	rn_r1_r8 = sext(*[DMEM]:2 (rm_r1_r8_5_3));
-	rm_r1_r8_5_3 = rm_r1_r8_5_3 + offset;
-}
-
-# Load zero-extended half word relative to a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:lhu16 rn_r1_r8, (rm_r1_r8_5_3+=#offset) is op_14_9=0b110111 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 2;
-] {
-	rn_r1_r8 = zext(*[DMEM]:2 (rm_r1_r8_5_3));
-	rm_r1_r8_5_3 = rm_r1_r8_5_3 + offset;
-}
-
-# Move data from register to register.
-:mv16.l rn, rm is op_14_8=0x70 & rm & rn {
-	rn = rm;
-}
-
-# Store byte at an address in a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:sb16 rm_6_3, (rn_r1_r8+=#offset) is op_14_10=0b11110 & simm_9_7 & rm_6_3 & rn_r1_r8 [
-	offset = simm_9_7 * 1;
-] {
-	*[DMEM](rn_r1_r8) = rm_6_3:1;
-	rn_r1_r8 = rn_r1_r8 + offset;
-}
-
-# Load sign-extended byte relative to a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:lb16 rn_r1_r8, (rm_r1_r8_5_3+=#offset) is op_14_9=0b111110 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 1;
-] {
-	rn_r1_r8 = sext(*[DMEM]:1 (rm_r1_r8_5_3));
-	rm_r1_r8_5_3 = rm_r1_r8_5_3 + offset;
-}
-
-# Load zero-extended byte relative to a register between r1 and r8, then offset the address in that register.
-# TODO: Confirm the semantics of this instruction on hardware.
-:lbu16 rn_r1_r8, (rm_r1_r8_5_3+=#offset) is op_14_9=0b111111 & simm_8_6 & rm_r1_r8_5_3 & rn_r1_r8 [
-	offset = simm_8_6 * 1;
-] {
-	rn_r1_r8 = zext(*[DMEM]:1 (rm_r1_r8_5_3));
-	rm_r1_r8_5_3 = rm_r1_r8_5_3 + offset;
-}
-
-}
-
-
-# 16-bit instruction bundles/pairs, prefix instructions.
-
-with: bundle=0 {
-
-# 16-bit NOP.
-:nop16 is op_15_0=0x4000 [ bundle = 1; globalset(inst_next, bundle); ] {}
-
-:mv16 rn_odd, rm_6_3 is op_15_7=0b010010011 & rm_6_3 & rn_odd [
-	bundle = 1;
-	globalset(inst_next, bundle);
-] {
-	rn_odd = rm_6_3;
-}
-
-# Add stack pointer to immediate and store in register.
-:add16 rn_even, r14, #calc_imm is r14 & op_15_9=0b0100101 & imm_8_3 & rn_even [
-	calc_imm = -0x100 | (imm_8_3 << 2);
-	bundle = 1;
-	globalset(inst_next, bundle);
-] {
-	rn_even = r14 + calc_imm:4;
-}
-
-}
-
-
-# 16-bit instruction bundles/pairs, postfix instructions.
-
-with: bundle=1 {
-
-}
-
 
 }

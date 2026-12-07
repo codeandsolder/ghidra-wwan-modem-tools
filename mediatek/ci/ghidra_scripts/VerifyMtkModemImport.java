@@ -1,5 +1,6 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.pcode.PcodeOp;
 
 public class VerifyMtkModemImport extends GhidraScript {
     @Override public void run() throws Exception {
@@ -30,6 +31,78 @@ public class VerifyMtkModemImport extends GhidraScript {
         if (getSymbolAt(entry) == null) {
             throw new IllegalStateException("Missing reset entry");
         }
+        verifyDelayWidths(pmem.getAddress(0x90));
+        verifyIo(pmem.getAddress(0xd0));
+        verifyPairs(pmem.getAddress(0xe0));
         println("MTK_MODEM_IMPORT_OK " + group);
+    }
+
+    private void verifyDelayWidths(Address base) throws Exception {
+        int[] firstWidths = {2, 2, 4, 4};
+        int[] secondWidths = {2, 4, 2, 4};
+        for (int i = 0; i < firstWidths.length; i++) {
+            Address start = base.add(0x10L * i);
+            disassemble(start);
+            var first = getInstructionAt(start.add(2));
+            var second = getInstructionAt(start.add(2L + firstWidths[i]));
+            if (first == null || second == null || !first.isInDelaySlot()
+                    || !second.isInDelaySlot() || first.getLength() != firstWidths[i]
+                    || second.getLength() != secondWidths[i]) {
+                throw new IllegalStateException("Incorrect MD32 delayed return at " + start);
+            }
+        }
+    }
+
+    private void verifyIo(Address start) throws Exception {
+        disassemble(start);
+        var read = getInstructionAt(start.add(4));
+        var bit = getInstructionAt(start.add(8));
+        var write = getInstructionAt(start.add(10));
+        if (read == null || bit == null || write == null
+                || !"ior16".equals(read.getMnemonicString())
+                || !"bset16".equals(bit.getMnemonicString().replace("_", ""))
+                || !"iow16".equals(write.getMnemonicString().replace("_", ""))
+                || !bit.isInDelaySlot() || !write.isInDelaySlot()) {
+            throw new IllegalStateException("Incorrect compact I/O decoding");
+        }
+        // Verify the 3-bit register fields, not just opcode names.
+        if (!"r6".equals(read.getDefaultOperandRepresentation(0))
+                || !"r6".equals(write.getDefaultOperandRepresentation(0))) {
+            throw new IllegalStateException("Incorrect compact I/O operand mapping");
+        }
+    }
+
+    private void verifyPairs(Address start) throws Exception {
+        disassemble(start);
+        var pair = getInstructionAt(start);
+        if (pair == null || pair.getLength() != 4 || !pair.toString().contains("||")) {
+            throw new IllegalStateException("Incorrect native MD32 pair decoding");
+        }
+        var old = currentProgram.getRegister("old_r1");
+        boolean storeOldValue = false;
+        for (var op : pair.getPcode()) {
+            if (op.getOpcode() == PcodeOp.STORE && op.getInput(2).isRegister()
+                    && op.getInput(2).getAddress().equals(old.getAddress())) {
+                storeOldValue = true;
+            }
+        }
+        if (!storeOldValue) {
+            throw new IllegalStateException("MD32 pair store used the newly written register");
+        }
+        Address branch = start.add(8);
+        disassemble(branch);
+        var relative = getInstructionAt(branch);
+        if (relative.getLength() != 4 || relative.getFlows().length != 1
+                || !relative.getFlows()[0].equals(branch.add(6))) {
+            throw new IllegalStateException("MD32 pair-relative target was not pair-based");
+        }
+        Address delayed = start.add(16);
+        disassemble(delayed);
+        var first = getInstructionAt(delayed.add(4));
+        var second = getInstructionAt(delayed.add(8));
+        if (first == null || second == null || !first.isInDelaySlot()
+                || !second.isInDelaySlot() || first.getLength() != 4 || second.getLength() != 4) {
+            throw new IllegalStateException("Incorrect paired delayed return");
+        }
     }
 }

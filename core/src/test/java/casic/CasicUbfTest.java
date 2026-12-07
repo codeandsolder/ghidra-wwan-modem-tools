@@ -91,33 +91,6 @@ class CasicUbfTest {
         assertThrows(IllegalArgumentException.class, () -> CasicUbf.decode(combined));
     }
 
-    @Test void locateRawImagesAndFlashDumps() {
-        for (int scrambleStart : new int[]{0x180, 0x240, 0x400}) {
-            byte[] ubf = fixture(scrambleStart, 0x2400, 0xbec80802);
-            byte[] stored = CasicUbf.payload(ubf);
-            byte[] decoded = CasicUbf.decode(ubf);
-            var packaged = CasicUbf.locate(ubf);
-            assertEquals(CasicUbf.header(ubf).payloadOffset(), packaged.sourceOffset());
-            assertEquals(0x8000L, packaged.containerHeader().orElseThrow().flashOffset());
-            for (int prefix : new int[]{0, 0x1000, 0x8000, 0xc234}) {
-                byte[] flash = new byte[prefix + stored.length + 0x204];
-                java.util.Arrays.fill(flash, (byte)0xff);
-                System.arraycopy(stored, 0, flash, prefix, stored.length);
-                var located = CasicUbf.locate(flash);
-                assertEquals(prefix, located.sourceOffset());
-                assertEquals(stored.length, located.length());
-                assertTrue(located.containerHeader().isEmpty());
-                assertArrayEquals(decoded, located.decoded(flash));
-                flash[prefix + scrambleStart + 32] ^= 1;
-                assertThrows(IllegalArgumentException.class, () -> CasicUbf.locate(flash));
-            }
-            assertArrayEquals(decoded, CasicUbf.decode(stored));
-            assertThrows(IllegalArgumentException.class, () -> CasicUbf.locate(concatenate(stored, stored)));
-            assertThrows(IllegalArgumentException.class,
-                () -> CasicUbf.locate(java.util.Arrays.copyOf(stored, stored.length - 4)));
-        }
-    }
-
     @Test void rejectsCorruptAndUnrecognizedInputs() {
         byte[] ubf = fixture(0x180, 0x1800, 0xbec80802);
         ubf[0x300] ^= 1;
