@@ -18,7 +18,7 @@ import ghidra.util.task.TaskMonitor;
 public final class Md32DelayContext {
     private Md32DelayContext() {}
 
-    public static int apply(Program program, TaskMonitor monitor)
+    public static int apply(Program program, boolean vectorProfile, TaskMonitor monitor)
             throws CancelledException, MemoryAccessException, ContextChangeException {
         var context = program.getProgramContext();
         var selector = context.getRegister("delay2_long_first");
@@ -41,7 +41,7 @@ public final class Md32DelayContext {
                     | Byte.toUnsignedInt(data[offset + 1]);
                 int second = (Byte.toUnsignedInt(data[offset + 2]) << 8)
                     | Byte.toUnsignedInt(data[offset + 3]);
-                int length = delayedInstructionLength(halfword, second);
+                int length = delayedInstructionLength(halfword, second, vectorProfile);
                 int first = offset + length;
                 if (length == 0 || first + 4 > data.length) {
                     continue;
@@ -65,11 +65,13 @@ public final class Md32DelayContext {
         return changed;
     }
 
-    private static int delayedInstructionLength(int halfword, int second) {
+    private static int delayedInstructionLength(int halfword, int second, boolean vectorProfile) {
         if ((halfword & 0xfff0) == 0xa020) {
             return 2;
         }
-        if ((halfword & 0xc000) == 0x4000 && (second & 0x7ff0) == 0x2020) {
+        boolean pair = vectorProfile ? (halfword & 0xe000) == 0x2000
+            : (halfword & 0xc000) == 0x4000;
+        if (pair && (second & 0x7ff0) == 0x2020) {
             return 4;
         }
         int prefix = halfword >>> 4;

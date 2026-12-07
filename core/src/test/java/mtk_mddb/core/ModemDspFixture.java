@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
+import java.util.Arrays;
 
 /** Shared synthetic image for parser tests and packaged Ghidra smoke tests. */
 public final class ModemDspFixture {
@@ -81,11 +82,32 @@ public final class ModemDspFixture {
         return data;
     }
 
+    static byte[] scqCode() {
+        byte[] data = Arrays.copyOf(code(), 0x120);
+        // Same scalar pairs using native SCQ16 encodings, including ALU class 110.
+        byte[] firstDelay = HexFormat.of().parseHex("a02f200020008000");
+        System.arraycopy(firstDelay, 0, data, 0xb8, firstDelay.length);
+        byte[] pairs = HexFormat.of().parseHex("2c00ac51a03f80002c10a1838000a03f"
+            + "2000202f0f1234010d56781180008000");
+        System.arraycopy(pairs, 0, data, 0xe0, pairs.length);
+        // Read bank 2 index 15 into r1, write bank 6 index 1 from r7,
+        // bit set in first slot of class 110 followed by return.
+        byte[] vu = HexFormat.of().parseHex("020012f1020006173482203f");
+        System.arraycopy(vu, 0, data, 0x100, vu.length);
+        // Scaled array address and unsigned/signed bit-field extraction.
+        byte[] scalar = HexFormat.of().parseHex("078021760780317607a0606807a15536a03f");
+        System.arraycopy(scalar, 0, data, 0x10c, scalar.length);
+        return data;
+    }
+
     static byte[] encodedCode() {
-        byte[] data = code();
+        return encodeCode(code(), true);
+    }
+
+    static byte[] encodeCode(byte[] data, boolean resident) {
         for (int i = 0; i < data.length; i++) {
             data[i] ^= MASK[i % MASK.length];
-            if (i >= 0x80 && i % 4 == 0) {
+            if ((!resident || i >= 0x80) && i % 4 == 0) {
                 data[i] ^= 0x1e;
             }
         }
@@ -122,19 +144,14 @@ public final class ModemDspFixture {
         descriptor(data, USIP + 0xb0, 0x1800, overlay, 0x10, 0x20, 0xadc4);
         descriptor(data, USIP + 0xf0, 0x1900, overlay, 0x0c, 0x40, 0x7440);
         descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x100, 0x100, 0);
-        descriptor(data, SCQ + 0x20, 0x2100, encodedCode(), 0x100, 0x100, 0);
-        byte[] encodedOverlay = new byte[0x100];
-        byte[] decodedOverlay = code();
-        for (int i = 0; i < encodedOverlay.length; i++) {
-            encodedOverlay[i] = (byte) (decodedOverlay[i] ^ MASK[i % MASK.length]
-                ^ (i % 4 == 0 ? 0x1e : 0));
-        }
+        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x120, 0x120, 0);
+        byte[] encodedOverlay = encodeCode(code(), false);
         descriptor(data, RAKE + 0x40, 0x2200, encodedOverlay, 0x100, 0x100, 0x5180);
         descriptor(data, RAKE + 0x30, 0x2300, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, RAKE + 0x50, 0x2340, new byte[0x20], 0x20, 0x20, 0x2798);
         descriptor(data, SCQ + 0x30, 0x2380, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, SCQ + 0x40, 0x23c0, new byte[0x20], 0x20, 0x20, 0);
-        descriptor(data, SCQ + 0x50, 0x2400, encodedOverlay, 0x100, 0x100, 0x20100);
+        descriptor(data, SCQ + 0x50, 0x2400, encodeCode(scqCode(), false), 0x120, 0x120, 0x20100);
         return data;
     }
 
