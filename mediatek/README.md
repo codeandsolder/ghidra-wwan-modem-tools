@@ -327,3 +327,9 @@ instruction listing with raw bytes, function entry and delay-slot membership.
 The MediaTek model decodes delayed returns with two fetched words, including
 the one two-word and two single-word forms observed in firmware. This avoids
 dropping register stores and arithmetic performed immediately before return.
+
+Complete relocation-independent signatures of recovered DSP algorithms are
+recognized during import. The initial signature identifies the nominal
+Hz-to-tuning-word conversion (including delayed-return arithmetic). It
+seeds an entry point and labels the match; a signature is not evidence that
+the code executes on the selected hardware or establishes a physical clock.
