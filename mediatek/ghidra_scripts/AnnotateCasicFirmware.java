@@ -123,6 +123,38 @@ public class AnnotateCasicFirmware extends GhidraScript {
         registers(timer, 0xc0, 8, "latched_snapshot", "First word used by timepulse alignment.");
         peripheral(0x50008000L, "CASIC_GNSS_TIMER", timer, 1);
 
+        var rf = layout("RfSerialController", 0x20);
+        registers(rf, 0, 3, "initialization", "Stock writes 4, 10, 14.");
+        register(rf, 0xc, "transmit", "Register address, then big-endian data bytes.");
+        register(rf, 0x10, "receive", "Receive byte.");
+        register(rf, 0x14, "status", "Bits 0 and 1 tested by transaction routines.");
+        register(rf, 0x1c, "chip_select", "Active-low CS0/CS1.");
+        peripheral(0x40150000L, "CASIC_RF_SERIAL", rf, 1);
+
+        var bb = layout("BasebandFrontEnd", 0x100);
+        register(bb, 0, "mode", "Stock 0x300e or 0x304e depending on configured mode.");
+        register(bb, 4, "configuration", "Stock 0x0f08bbbb.");
+        register(bb, 8, "calibration", "Five six-bit fields from wrapping calibration accumulators.");
+        registers(bb, 0xc, 4, "input_config", "Per-input packed configuration.");
+        register(bb, 0x3c, "detector_threshold", "Packed mode and threshold parameters.");
+        register(bb, 0x40, "input_reset", "Cleared by input initialization.");
+        register(bb, 0x44, "detector_period", "Packed period configuration.");
+        registers(bb, 0x80, 8, "peak_frequency", "High4 source index, signed low28 normalized frequency.");
+        registers(bb, 0xa0, 8, "peak_status", "Bit31 valid, signed metric bits8..14.");
+        registers(bb, 0xe0, 3, "calibration_status", "Low bytes exported in calibration report.");
+        registers(bb, 0xf0, 4, "calibration_correction", "Signed low10 corrections; final word also has signed bits16..25.");
+        peripheral(0x50000000L, "CASIC_BASEBAND_FRONTEND", bb, 1);
+
+        var detector = layout("InterferenceMonitor", 0x5c);
+        register(detector, 0, "control", "Stock initialization 0x5863.");
+        registers(detector, 4, 4, "source_nco", "Per-source NCO command.");
+        registers(detector, 0x14, 4, "source_config", "Per-source configuration words.");
+        registers(detector, 0x24, 4, "source_threshold", "0xc0001a7a OR threshold shifted left 14.");
+        registers(detector, 0x34, 4, "source_constant", "Stock 0x1b0018ed.");
+        registers(detector, 0x44, 4, "complex_monitor", "Packed signed 16-bit I and Q.");
+        register(detector, 0x58, "status_snapshot", "Copied into calibration/monitor status.");
+        peripheral(0x50010700L, "CASIC_INTERFERENCE_MONITOR", detector, 1);
+
         var nav = layout("NavigationCodec", 0xd4);
         register(nav, 0x00, "beidou_bch_word", "Bidirectional D1/D2 BCH word transaction; upper result bits signal error.");
         register(nav, 0x04, "gps_parity_word", "Bidirectional GPS LNAV word, including preceding D29/D30.");
@@ -159,6 +191,34 @@ public class AnnotateCasicFirmware extends GhidraScript {
         if (!HASH.equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image)))) {
             throw new IllegalStateException("Labels apply only to verified AT6668 V6.3.8.0 specimen");
         }
+        label(0x100235e6L, "casic_init_rf_serial", "Initialize RF serial controller at 0x40150000.");
+        label(0x10010e04L, "casic_write_rf_register", "7-bit address and four big-endian data bytes, active-low chip select.");
+        label(0x10010e44L, "casic_read_rf_register", "Address OR 0x80, then four zero transmit bytes; return big-endian data word.");
+        label(0x100235faL, "casic_patch_rf_dividers", "Patch register 5 from packed clock configuration; overflowing fields are not clipped.");
+        label(0x10023622L, "casic_apply_rf_profile", "Write RF registers 0..10 after patching divider word.");
+        label(0x10023646L, "casic_read_rf_profile", "Read sixteen live RF registers without register writes.");
+        label(0x10029b4eL, "casic_decode_pll_ratios", "Build rational RF frequency ratios from packed primary and auxiliary RF words.");
+        label(0x10007e4cL, "casic_compute_clock_scales", "Rounded sample and auxiliary rates, exact ratio residual, f64 reciprocals; scaled sample rate truncated.");
+        label(0x1001d1feL, "casic_compute_carrier_alias", "Compute LO, IF and NCO; single Nyquist fold shifts both stored LO and IF in same direction.");
+        label(0x10020f54L, "casic_select_rf_path_variant", "Fixed mapping 0xa210; variant 2 enables 0xb instead of 7, replacing GLONASS path with L5-frequency descriptor.");
+        label(0x100045ecL, "casic_signal_mask_for_paths", "Union of supported signal bits for enabled frequency paths.");
+        label(0x10004678L, "casic_filter_signal_selection", "Intersect capability and requested masks, apply variant, return effective mask and mapping-change bit30.");
+        label(0x10008018L, "casic_init_monitor_sources", "Select four clock descriptors and NCOs for interference monitor.");
+        label(0x10011338L, "casic_select_rf_aux_profile", "Select RF register 7 profile from third frequency mapping nibble.");
+        label(0x10003dd0L, "casic_init_baseband_frontend", "Initialize mode, configuration and calibration MMIO.");
+        label(0x10003cecL, "casic_apply_input_config", "Four packed input words; clear input reset register.");
+        label(0x10003c9cL, "casic_configure_detector_mode", "Pack mode, period and threshold controls.");
+        label(0x10003c58L, "casic_init_interference_monitor", "Program four source configurations and start monitor at 0x50010700.");
+        label(0x1001c2d0L, "casic_collect_interference_peaks", "Eight slots; valid bit, signed Q28 frequency, signed7 metric; compact report.");
+        label(0x10006170L, "casic_update_monitor_power", "Four packed signed complex samples; f32 power IIR and count-based shift.");
+        label(0x10003d58L, "casic_update_frontend_calibration", "Five signed10 corrections, wrapping u16 accumulators, packed six-bit outputs.");
+        label(0x10003d4cL, "casic_read_calibration_status", "Read low bytes of three baseband status registers.");
+        label(0x1002ae2aL, "casic_rf_profile_command", "06/F0 empty live read, four-byte cached read, 0x38-byte write.");
+        label(0x1002ae9eL, "casic_control_snapshot_command", "06/F1 empty reads control registers; 0x38-byte payload writes controls.");
+        label(0x100221caL, "casic_factory_snapshot_command", "06/F2 returns first 128 cached factory bytes.");
+        label(0x10015a3cL, "casic_emit_rf_diagnostics", "0A/00 68-byte peak report and 0A/01 40-byte calibration report, one-shot or periodic.");
+        label(0x100158fcL, "casic_dispatch_binary_command", "Dispatch validated command body, emit response and ACK/NAK.");
+        label(0x100154c0L, "casic_emit_binary_frame", "Serialize payload with BA CE sync and additive 32-bit checksum.");
         label(0x10023afaL, "casic_reference_phase_integrate", "Exact rational IF-cycle integration; retained 64-bit remainder, Q20 fraction exported in Q26 representation.");
         label(0x10004c78L, "casic_ingest_tracking_snapshot", "Reads elapsed samples/tag and 48 tracking channel cycle and phase snapshots.");
         label(0x10004b74L, "casic_finalize_phase_increment", "Subtracts hardware accumulated cycles from reference; resets per-channel accumulator. Uses elapsed report ticks.");
