@@ -298,6 +298,24 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x10012178L, "casic_select_gps_group_delay", "Fresh signed cache or LNAV TGD fallback; L2 scaled by squared frequency ratio; L5 needs valid cache.");
         label(0x10012218L, "casic_select_beidou_group_delay", "Two signed cache pairs with separate validity and legacy/modern fallback; status0 may leave stale value.");
         label(0x1001234cL, "casic_dispatch_signal_group_delay", "Constellation-specific group delay correction and validity.");
+        label(0x1001d6b4L, "casic_configure_navigation_state_layout", "Position, optional velocity and previous position, common clock rate, compact constellation clock offsets.");
+        label(0x100253e6L, "casic_propagate_navigation_state", "Save prior position when enabled; advance position and all five clock offsets with binary32 increments.");
+        label(0x1000a1ecL, "casic_initialize_navigation_covariance", "Initial compact constellation state mapping and diagonal covariance from coarse solution. Rewinds state by one interval.");
+        label(0x10025a5eL, "casic_plan_constellation_state_remap", "Plan retain/drop/reseed of five constellation clock states from observation presence and reference validity.");
+        label(0x10025b5eL, "casic_apply_constellation_state_remap", "Preserve retained covariance principal submatrix; seed new clock biases and independent diagonal covariance.");
+        label(0x1001da4cL, "casic_build_navigation_transition_matrix", "Identity, optional position-velocity integration and prior-position copy, shared clock-rate integration into offsets.");
+        label(0x10008d58L, "casic_build_navigation_process_covariance", "Integrated process noise; clock block pointer bug at 0x10008ee2 overwrites first offset row and misses transpose.");
+        label(0x10008cecL, "casic_propagate_navigation_covariance", "F P F-transpose times prior multiplier plus Q; asymmetric Q survives propagation.");
+        label(0x100081ecL, "casic_select_acquisition_process_noise", "Motion noise by mode; clock offset and clock rate spectral densities both 0.001.");
+        label(0x10008268L, "casic_select_tracking_process_noise", "Dynamic/mode-dependent motion noise, fixed clock densities 0.001.");
+        label(0x1001d8c6L, "casic_sequential_navigation_kalman_update", "Sequential scalar conditioning; subtractive binary32 covariance, symmetrized with absolute diagonals; PSD not guaranteed.");
+        label(0x10008ef4L, "casic_apply_navigation_state_correction", "Local-coordinate corrections transformed to ECEF; update velocity, position, previous position, common rate and active offsets.");
+        label(0x100210caL, "casic_select_navigation_observations", "Elevation, flag mask 0x61==0x21, signal mask, quality threshold; no carrier validity check.");
+        label(0x1001db58L, "casic_select_grouped_navigation_observations", "Groups admitted signal observations by satellite.");
+        label(0x10025d0aL, "casic_group_observations_by_clock_state", "Groups selected observations by five constellation clock IDs.");
+        label(0x1001d564L, "casic_build_navigation_measurement_jacobian", "Code and optional Doppler/TDCP rows. Previous-position TDCP Jacobian uses negative current LOS; no per-row phase provenance check.");
+        label(0x100258d6L, "casic_inflate_measurement_variance", "Per scalar row max(configured floor, residual squared) times scale.");
+        label(0x10008720L, "casic_update_navigation_filter_per_observation", "Reject row group for active absolute residual >1000; sequential update. Doppler-derived phase fallback admitted as independent scalar row.");
         mapPeripherals();
         println("CASIC_FIRMWARE_ANNOTATIONS_OK");
     }
