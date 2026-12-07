@@ -1,11 +1,15 @@
 package mtk_mddb.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +23,33 @@ class MainTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void scansAndExtractsAdditiveGnssImageWithoutOverwriting() throws Exception {
+        Path input = tempDir.resolve("gnss.bin");
+        Path decoded = tempDir.resolve("decoded.bin");
+        int[] words = {0x4180, 0x8006, 0x4180, 0x8007, 0x4180, 0x8006, 0x4580, 0xffff};
+        ByteBuffer data = ByteBuffer.allocate(9 + 2 * words.length).order(ByteOrder.LITTLE_ENDIAN);
+        data.position(1);
+        data.putShort((short) words.length).putShort((short) 0x8000)
+            .putShort((short) 0x8004).putShort((short) 0x7b);
+        ByteBuffer expected = ByteBuffer.allocate(2 * words.length).order(ByteOrder.LITTLE_ENDIAN);
+        for (int word : words) {
+            data.putShort((short) (word + 0x7b));
+            expected.putShort((short) word);
+        }
+        Files.write(input, data.array());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (PrintStream stream = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            assertEquals(0, Main.run(new String[]{"gnss-dsp", input.toString()}, stream, stream));
+            assertTrue(output.toString(StandardCharsets.UTF_8).contains("\"offset\": 1"));
+            String[] args = {"gnss-dsp-extract", input.toString(), "0x1", decoded.toString()};
+            assertEquals(0, Main.run(args, stream, stream));
+            assertArrayEquals(expected.array(), Files.readAllBytes(decoded));
+            assertEquals(1, Main.run(args, stream, stream));
+            assertArrayEquals(expected.array(), Files.readAllBytes(decoded));
+        }
+    }
 
     @Test
     void queriesRealRocksDatabaseAndRejectsInvalidOptions() throws Exception {

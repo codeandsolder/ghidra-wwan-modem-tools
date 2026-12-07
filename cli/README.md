@@ -38,3 +38,18 @@ formats are independent of MDDB. Encrypted payloads are not decoded.
 - `tv-extract <firmware.pkg> <entry-index> <new-output-file>`: extract a
   clear payload, including the supported segmented LZ4/zero layout; encrypted
   and unsupported compression records are not decoded.
+
+## MediaTek GNSS DSP images
+
+`mtk-mddb gnss-dsp libmnl.so` scans for the observed three-branch boot-vector
+layout, reporting candidate container file offsets, payload word counts, DSP
+word load/entry addresses, and additive keys. Identical images at distinct
+offsets are retained. The scan is a structural heuristic, not chip identification.
+
+`mtk-mddb gnss-dsp-extract libmnl.so 0x19d2ce decoded.bin` decodes an explicitly
+selected image to little-endian 16-bit words, without overwriting existing files.
+The header is four little-endian words: payload word count, load word address,
+entry word address, additive key. Subtract the key modulo 65536 from every
+payload word, including operands. Import the decoded bytes as a Teak/Oak-family
+word-addressed DSP image at the reported load address using an appropriate
+processor extension. The example offset is specific to one MT6761 library.
