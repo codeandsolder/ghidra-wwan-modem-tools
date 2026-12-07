@@ -24,9 +24,9 @@ write_word() {
     printf '%b' "$encoded"
 }
 {
-    for word in 20 0x8000 0x8004 0x7b; do write_word "$word"; done
+    for word in 28 0x8000 0x8004 0x7b; do write_word "$word"; done
     for word in 0x4180 0x8009 0x4180 0x8009 0x4180 0x8009 0x41c0 0x8009 0x4580 \
-        0xd4b8 0x412d 0xd4bc 0x4129 0x5c3c 0x8010 0 0 0x41c0 0x0123 0x4580; do
+        0xd4b8 0x412d 0xd4bc 0x4129 0x5c3c 0x8010 0 0 0x41c0 0x0123 0x41c0 0x8019 0xd780 0xd4bc 0x412a 0x4580 0xd780 0x2101 0x3801; do
         write_word "$((word + 0x7b))"
     done
 } > "$work/synthetic.dsp"
@@ -41,7 +41,7 @@ write_word() {
     ghidra.app.util.headless.AnalyzeHeadless "$work/project" gnss-dsp-smoke \
     -import "$work/synthetic.dsp" -scriptPath "$script_dir" \
     -postScript VerifyMtkGnssImport.java "$work/libsynthetic.so" "$work/synthetic.dsp" \
-    -postScript AnalyzeMtkGnssDsp.java "$work/report.tsv" \
+    -postScript AnalyzeMtkGnssDsp.java "$work/report.tsv" "$work/listing.tsv" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 rg -q 'MTK_GNSS_IMPORT_OK' "$work/headless.log" || { cat "$work/headless.log"; exit 1; }
@@ -50,6 +50,13 @@ $1=="8009" && $2=="direct_read" && $3=="DATA" && $4=="412d" { r++ }
 $1=="800b" && $2=="direct_write" && $3=="DATA" && $4=="4129" { w++ }
 $1=="800d" && $2=="block_repeat" && $4=="8010" && $5=="immediate_iterations=61;body_start=800f" { b++ }
 $1=="8011" && $2=="call" && $4=="0123" && $5=="outside_image" { c++ }
-END { if (r!=1 || w!=1 || b!=1 || c!=1) exit 1 }
+$1=="8016" && $2=="direct_write" && $4=="412a" { d++ }
+END { if (r!=1 || w!=1 || b!=1 || c!=1 || d!=1) exit 1 }
 ' "$work/report.tsv" || { cat "$work/headless.log" "$work/report.tsv"; exit 1; }
+awk -F '\t' '
+$1=="8016" && $4=="true" { d++ }
+$1=="801a" && $4=="true" { s++ }
+$1=="801b" && $4=="true" { s++ }
+END { if (d!=1 || s!=2) exit 1 }
+' "$work/listing.tsv" || { cat "$work/headless.log" "$work/listing.tsv"; exit 1; }
 echo "Packaged MediaTek GNSS DSP import and analysis smoke test passed"

@@ -18,13 +18,23 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 40, "code extent");
+        require(memory.getBlock(start).getSize() == 56, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
         require(currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(0x10008)), "entry vector");
         require(currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(0x1000c)), "dispatch entry");
         require(currentProgram.getListing().getInstructionAt(code.getAddress(0x10012)) != null, "body analysis");
+        var listing = currentProgram.getListing();
+        var delayedLong = listing.getInstructionAt(code.getAddress(2L * 0x8015));
+        var delayedShort = listing.getInstructionAt(code.getAddress(2L * 0x8019));
+        require(delayedLong != null && delayedLong.getDelaySlotDepth() > 0, "long delayed return");
+        require(delayedShort != null && delayedShort.getDelaySlotDepth() > 0, "short delayed return");
+        require(listing.getInstructionAt(code.getAddress(2L * 0x8016)).isInDelaySlot(), "two-word slot");
+        require(listing.getInstructionAt(code.getAddress(2L * 0x801a)).isInDelaySlot(), "first single-word slot");
+        require(listing.getInstructionAt(code.getAddress(2L * 0x801b)).isInDelaySlot(), "second single-word slot");
+        require(Arrays.stream(delayedLong.getPcode()).anyMatch(op ->
+            op.getOpcode() == ghidra.program.model.pcode.PcodeOp.STORE), "slot store included in return p-code");
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();

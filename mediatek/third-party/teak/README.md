@@ -10,3 +10,9 @@ default symbols, RAM/MMIO layout, and language-ID collision. The instruction
 semantics are unchanged; actual MediaTek DSP ABI, exact core variant and
 hardware register semantics still require verification. The upstream block
 repeat limitation also applies here.
+
+MediaTek adaptation: delayed return instructions now execute two fetched words
+before transferring control (RETD, RETID, RETIDC). This is supported by the
+OakDSPCore instruction manual and by MT6761 return-slot stores and arithmetic.
+Both one two-word and two single-word forms are tested in packaged Ghidra.
+Other interrupt/context-switch semantics remain provisional.

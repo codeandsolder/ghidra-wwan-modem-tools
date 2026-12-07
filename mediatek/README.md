@@ -321,3 +321,9 @@ defaults. MediaTek ABI, exact core variant and hardware semantics are
 provisional; block repeat backedges are exported as evidence because the
 upstream SLEIGH cannot express them in p-code. The scanner does not identify
 the chipset selected by a host library. No vendor firmware is distributed.
+
+The evidence script accepts an optional second output path for a complete
+instruction listing with raw bytes, function entry and delay-slot membership.
+The MediaTek model decodes delayed returns with two fetched words, including
+the one two-word and two single-word forms observed in firmware. This avoids
+dropping register stores and arithmetic performed immediately before return.
