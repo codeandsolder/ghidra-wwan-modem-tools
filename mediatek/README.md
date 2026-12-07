@@ -464,3 +464,21 @@ compressed ISA modes before following calls, and reports conflicts instead
 of clearing existing disassembly. See
 [the microMIPS tooling notes](../tooling/ghidra-micromips/README.md) for
 a separate Ghidra system-instruction repair and behavioral tests.
+### Legacy WMT SOC1_0 Bluetooth NDS32 firmware
+
+Open `soc1_0_ram_bt_*_hdr.bin` with **MediaTek WMT SOC1_0 Bluetooth NDS32**
+for the legacy dual-segment format. The loader validates the 48-byte WMT
+header, segment descriptor extents, padding and NDS32 entry stubs; it maps
+the EMI segment at the header-derived address and the local segment at the
+SOC1_0 execution address 0x28000. The build trailer is metadata, not code.
+An embedded PICUS XZ dictionary, if present, is decompressed with bounded
+memory and output size, and saved in program options. Duplicate IDs are
+preserved.
+
+After autoanalysis, run `AnnotateWmtBluetoothLogs.java`. It identifies log
+wrapper candidates from distinct embedded diagnostic IDs reaching the third
+argument of direct calls, requires a high matching proportion and multiple
+distinct non-system IDs, and annotates the call sites with diagnostic names.
+Only local straight-line immediate definitions are used; unresolved or
+ambiguous reaching definitions are not guessed. This supports the verified
+SOC1_0 Bluetooth container, not every later MediaTek Bluetooth firmware.
