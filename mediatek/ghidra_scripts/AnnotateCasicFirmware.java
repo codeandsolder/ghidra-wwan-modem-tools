@@ -123,6 +123,32 @@ public class AnnotateCasicFirmware extends GhidraScript {
         registers(timer, 0xc0, 8, "latched_snapshot", "First word used by timepulse alignment.");
         peripheral(0x50008000L, "CASIC_GNSS_TIMER", timer, 1);
 
+        var uart = layout("UartController", 0x100);
+        register(uart, 0, "format_control", "Stock enables bits 0 and 1.");
+        register(uart, 4, "configuration_4", "Stock 0x18a.");
+        register(uart, 8, "configuration_8", "Stock 0xe0.");
+        register(uart, 0x18, "tx_data", "Fixed DMA destination.");
+        register(uart, 0x1c, "rx_data", "Fixed DMA source.");
+        register(uart, 0x20, "baud_divider", "Nearest integer clock/baud.");
+        peripheral(0x40140000L, "CASIC_UART", uart, 4);
+
+        var dma = layout("DmaChannel", 0x100);
+        register(dma, 0, "source", "Source start address.");
+        register(dma, 4, "source_fixed", "Stock 1 for peripheral source, 0 for incrementing buffer.");
+        register(dma, 8, "destination", "Destination start address.");
+        register(dma, 0xc, "destination_fixed", "Stock 1 for peripheral destination, 0 for incrementing buffer.");
+        register(dma, 0x10, "length_and_config", "Low20 count; UART0/1 0x60c00000, UART2/3 0x63c00000.");
+        register(dma, 0x1c, "current_destination", "UART RX producer pointer.");
+        register(dma, 0x20, "control_status", "Write 2 to start/acknowledge; bit1 busy. TX setup writes 4.");
+        peripheral(0x41000000L, "CASIC_DMA", dma, 12);
+
+        var periodicTimer = layout("PeriodicTimer", 0x14);
+        register(periodicTimer, 0, "control", "Stock 0x000c00ff.");
+        register(periodicTimer, 4, "period", "Stock initialization 208000000.");
+        register(periodicTimer, 0xc, "irq_ack", "IRQ58 writes 1.");
+        register(periodicTimer, 0x10, "configuration_10", "Stock clears before start.");
+        peripheral(0x40110000L, "CASIC_PERIODIC_TIMER", periodicTimer, 1);
+
         var rf = layout("RfSerialController", 0x20);
         registers(rf, 0, 3, "initialization", "Stock writes 4, 10, 14.");
         register(rf, 0xc, "transmit", "Register address, then big-endian data bytes.");
@@ -191,6 +217,29 @@ public class AnnotateCasicFirmware extends GhidraScript {
         if (!HASH.equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image)))) {
             throw new IllegalStateException("Labels apply only to verified AT6668 V6.3.8.0 specimen");
         }
+        label(0x10020f2aL, "casic_init_uart", "Set format OR 3, 0x18a, 0xe0 and rounded baud divider.");
+        label(0x1001b6d8L, "casic_init_uart_with_dma", "Initialize UART, RX DMA and TX DMA in that order.");
+        label(0x10004170L, "casic_set_uart_baud", "Baud range 1200 through 1843200, nearest integer divider.");
+        label(0x100235d6L, "casic_set_uart_format", "Write format OR 3.");
+        label(0x100112e8L, "casic_init_uart_rx_dma", "UART indices 0..3 use DMA channels 1, 2, 8, 10.");
+        label(0x10011230L, "casic_init_uart_tx_dma", "UART indices 0..3 use DMA channels 0, 3, 9, 11.");
+        label(0x10011280L, "casic_start_uart_tx_dma", "Set buffer source and low20 count, then write control 2.");
+        label(0x100112b8L, "casic_uart_tx_dma_idle", "Test DMA control bit1 clear.");
+        label(0x10004120L, "casic_uart_rx_producer_index", "Current DMA destination minus ring base, clamp out-of-range to zero.");
+        label(0x10004150L, "casic_uart_rx_dma_ack", "Write RX DMA control 2.");
+        label(0x1001b45cL, "casic_enqueue_uart_bytes", "7000-byte TX ring; per-call admission reserves 100 bytes, not in-flight DMA ownership.");
+        label(0x1002358eL, "casic_schedule_uart_tx_chunk", "Submit at most 1024 contiguous bytes and advance consumer immediately; possible in-flight overwrite.");
+        label(0x1001b030L, "casic_parse_uart_byte", "Stateful BA CE scanner and length gate, payload up to 3084 aligned bytes.");
+        label(0x10023446L, "casic_linearize_uart_frame", "Copy body from RX ring with wrap.");
+        label(0x100221e4L, "casic_validate_uart_checksum", "Validate exact body size and additive little-endian 32-bit checksum.");
+        label(0x10022216L, "casic_drain_uart_rx", "Consume until captured producer index, dispatch validated frames.");
+        label(0x10021e80L, "casic_signal_selection_command", "Empty 06/0F returns 12-byte configuration; last word is active signal mask.");
+        label(0x100044f0L, "casic_init_clock_controls", "Write packed clock configuration and nine all-ones words.");
+        label(0x10004510L, "casic_init_soc_config", "Initialize six words at 0x40130000; exact fields uncharacterized.");
+        label(0x10004594L, "casic_apply_control_profile", "Write six profile words to RTC, IO and SoC control registers.");
+        label(0x10004350L, "casic_init_periodic_timer", "Program timer at 0x40110000; IRQ58 acknowledges +0xc.");
+        label(0x100044b8L, "casic_request_reset_mailbox", "Six-word mailbox, COM port tag, then SoC control bit3.");
+        label(0x10004474L, "casic_consume_reset_reason", "Check reset-status bits and two magic words; consume reset reason.");
         label(0x100235e6L, "casic_init_rf_serial", "Initialize RF serial controller at 0x40150000.");
         label(0x10010e04L, "casic_write_rf_register", "7-bit address and four big-endian data bytes, active-low chip select.");
         label(0x10010e44L, "casic_read_rf_register", "Address OR 0x80, then four zero transmit bytes; return big-endian data word.");
@@ -218,7 +267,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x100221caL, "casic_factory_snapshot_command", "06/F2 returns first 128 cached factory bytes.");
         label(0x10015a3cL, "casic_emit_rf_diagnostics", "0A/00 68-byte peak report and 0A/01 40-byte calibration report, one-shot or periodic.");
         label(0x100158fcL, "casic_dispatch_binary_command", "Dispatch validated command body, emit response and ACK/NAK.");
-        label(0x100154c0L, "casic_emit_binary_frame", "Serialize payload with BA CE sync and additive 32-bit checksum.");
+        label(0x100154c0L, "casic_emit_binary_frame", "Serialize payload with BA CE sync and additive 32-bit checksum; header, body and checksum are separately admitted, so a partial frame can be queued.");
         label(0x10023afaL, "casic_reference_phase_integrate", "Exact rational IF-cycle integration; retained 64-bit remainder, Q20 fraction exported in Q26 representation.");
         label(0x10004c78L, "casic_ingest_tracking_snapshot", "Reads elapsed samples/tag and 48 tracking channel cycle and phase snapshots.");
         label(0x10004b74L, "casic_finalize_phase_increment", "Subtracts hardware accumulated cycles from reference; resets per-channel accumulator. Uses elapsed report ticks.");
