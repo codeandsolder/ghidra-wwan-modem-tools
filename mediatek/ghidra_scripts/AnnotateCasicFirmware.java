@@ -122,6 +122,16 @@ public class AnnotateCasicFirmware extends GhidraScript {
         register(timer, 0x8c, "pulse_control", "Mode/config applied at tag1.");
         registers(timer, 0xc0, 8, "latched_snapshot", "First word used by timepulse alignment.");
         peripheral(0x50008000L, "CASIC_GNSS_TIMER", timer, 1);
+
+        var nav = layout("NavigationCodec", 0xd4);
+        register(nav, 0x00, "beidou_bch_word", "Bidirectional D1/D2 BCH word transaction; upper result bits signal error.");
+        register(nav, 0x04, "gps_parity_word", "Bidirectional GPS LNAV word, including preceding D29/D30.");
+        registers(nav, 0x08, 3, "glonass_input", "Three words written in descending address order.");
+        registers(nav, 0x14, 3, "glonass_result", "Three result words; last word bit31 is returned as status.");
+        register(nav, 0xc0, "b1c_soh_low", "Low 32 bits of 51-bit coded SOH.");
+        register(nav, 0xc4, "b1c_soh_high", "High 19 bits of coded SOH.");
+        register(nav, 0xd0, "b1c_soh_status", "Bit26 is checked; no corrected SOH is read.");
+        peripheral(0x500c8000L, "CASIC_NAVIGATION_CODEC", nav, 1);
     }
 
     private void label(long address, String name, String note) throws Exception {
@@ -220,6 +230,34 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x1002393aL, "casic_schedule_b1c_from_b1i", "Uses B1I source to initialize B1C if enabled and not already assigned; independent carrier arc.");
         label(0x10023982L, "casic_schedule_related_band", "Schedules supported related-band signal using source epoch and assignment bitmaps.");
         label(0x1001a79cL, "casic_advance_tracking_integration", "Advances coherent integration stages at code boundaries.");
+        label(0x10003814L, "casic_gps_word_parity_mmio", "Write/read at 0x500c8004; previous D29/D30 included in input.");
+        label(0x10003820L, "casic_glonass_string_codec_mmio", "Three input words and three result words; returns high status bit.");
+        label(0x10003844L, "casic_b1c_soh_check_mmio", "Packs 51-bit SOH BCH word; returns status bit26, not a corrected SOH.");
+        label(0x1000385cL, "casic_crc24q_msb", "Zero-initialized CRC-24Q remainder of MSB-first packed words.");
+        label(0x1002352eL, "casic_beidou_d1_d2_bch_mmio", "Write/read at 0x500c8000; top two result bits tested by callers.");
+        label(0x1000d6c0L, "casic_gps_validate_tlm_how", "Validates preamble, parity status, HOW time and subframe consistency.");
+        label(0x1002807eL, "casic_gps_validate_subframe_words", "Nine word checks, atomic normalization on success; error marked in first word.");
+        label(0x10027c7aL, "casic_gps_unpack_lnav_ephemeris", "Extracts 64-byte raw ephemeris from three 10-word normalized subframes.");
+        label(0x1000e904L, "casic_adjust_week_for_ephemeris", "Selects adjacent week for time of ephemeris relative to transmission time.");
+        label(0x1000d84cL, "casic_gps_advance_navigation_time", "Advances GPS navigation time by 20 ms per symbol.");
+        label(0x1001aa70L, "casic_dispatch_navigation_symbols", "Dispatches 32 packed hard navigation bits by signal family and sequence.");
+        label(0x1000c7bcL, "casic_b1c_match_prn_header", "Exact PRN BCH(21,6) sequence or complement; no error correction.");
+        label(0x1002647eL, "casic_b1c_validate_sf1", "PRN pattern plus SOH hardware check; determines frame polarity.");
+        label(0x1001e60cL, "casic_b1c_deinterleave_index", "Maps 1728 interleaved symbols into SF2/SF3 packed destinations.");
+        label(0x1002650eL, "casic_b1c_deinterleave_buffer", "Copies buffered hard symbols into deinterleaved frame.");
+        label(0x1001e676L, "casic_b1c_acquire_frame", "Searches 1800-symbol frame window for SF1 and restores buffered data.");
+        label(0x1002654eL, "casic_b1c_accept_systematic_subframes", "Checks CRC over 600/264 systematic bits; observed path does not decode LDPC parity.");
+        label(0x10026362L, "casic_b1c_extract_week_tow", "13-bit BDT week; hour times 3600 plus SOH times 18 seconds.");
+        label(0x100264e2L, "casic_b1c_frame_epoch_10ms", "100 times frame-start TOW plus received-symbol offset plus one.");
+        label(0x1000c7f0L, "casic_b1c_advance_navigation_time", "10 ms symbol ticks, week rollover, initial time from accepted SF2.");
+        label(0x100266e6L, "casic_b1c_consume_symbol_batch", "Processes 32 hard navigation bits and advances time.");
+        label(0x10028f8aL, "casic_convolution_inverse_check", "Rate-1/2 K=7 inverse filters; stops at disagreement, not Viterbi.");
+        label(0x1001fbbaL, "casic_sbas_convolution_inverse_check", "Inverse convolution filters with initial state and output-bit offset.");
+        label(0x1001fc74L, "casic_galileo_transpose_interleaver", "Reorders packed symbols for Galileo page decode.");
+        label(0x10027626L, "casic_galileo_decode_inav_pages", "Decodes two page halves, ignoring inverse-filter return; caller checks CRC.");
+        label(0x100276f2L, "casic_galileo_store_inav_word", "Stores decoded I/NAV word and reception metadata.");
+        label(0x10027206L, "casic_b1c_dispatch_ephemeris", "Routes newly received SF2/SF3 and calls orbit record unpacker.");
+        label(0x1001e354L, "casic_b1c_unpack_ephemeris", "Unpacks B-CNAV1 raw orbit/clock record; individual fields not yet independently verified.");
         mapPeripherals();
         println("CASIC_FIRMWARE_ANNOTATIONS_OK");
     }
