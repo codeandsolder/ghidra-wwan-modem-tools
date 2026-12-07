@@ -16,6 +16,8 @@ import com.google.gson.GsonBuilder;
 import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.DbmdxFirmware;
+import mtk_mddb.core.DbmdxFilters;
+import mtk_mddb.core.DbmdxRegisterAccess;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
@@ -41,6 +43,7 @@ public final class Main {
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
           mtk-mddb dbmdx-info <image.bin>
           mtk-mddb dbmdx-rechecksum <image.bin> <new-image.bin>
+          mtk-mddb dbmdx-sinc5 <even-averaging-factor>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
           mtk-mddb modem-dsp <md1dsp>
@@ -77,6 +80,7 @@ public final class Main {
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
                 case "dbmdx-info", "dbmdx-rechecksum" -> dbmdx(args, out);
+                case "dbmdx-sinc5" -> dbmdxSinc5(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
@@ -265,6 +269,18 @@ public final class Main {
         return 0;
     }
 
+    private static int dbmdxSinc5(String[] args, PrintStream out) {
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected an even FIR averaging factor");
+        }
+        int factor = Integer.decode(args[1]);
+        var half = DbmdxFilters.generateSinc5Half(factor);
+        out.println(new GsonBuilder().setPrettyPrinting().create().toJson(java.util.Map.of(
+            "averaging_factor", factor, "full_taps", 2 * half.size(),
+            "half_coefficients", half, "normalization", DbmdxFilters.normalization(half))));
+        return 0;
+    }
+
     private static int dbmdx(String[] args, PrintStream out) throws IOException {
         boolean repair = "dbmdx-rechecksum".equals(args[0]);
         if (args.length != (repair ? 3 : 2)) {
@@ -281,7 +297,9 @@ public final class Main {
         var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
             "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
             "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
-            "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image));
+            "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image),
+            "sar_filters", DbmdxFilters.inspect(source, image),
+            "register_accesses", DbmdxRegisterAccess.inspect(source, image));
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(report));
         return 0;

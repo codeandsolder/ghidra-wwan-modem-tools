@@ -475,8 +475,10 @@ A program-memory address is a word address, not a byte offset.
 Blocks remain non-executable by default because only a small subset of the
 TL3/Quark instruction model is recovered. Explicit disassembly decodes
 absolute branches, relative control-flow candidates and FC48 immediates;
-only the unconditional absolute branch has defined p-code. The loader
-makes no claim of a recovered ABI.
+absolute and FC59 relative jumps have control-flow p-code, FC5B and short
+relative calls have call-flow p-code, and 4580 has return-flow p-code.
+Unresolved link and return-target semantics are explicit user operations;
+the loader makes no claim of a recovered ABI.
 
 The CLI provides `dbmdx-info <image.bin>` (memory map, reset vector and
 raw absolute branch candidates) and
@@ -498,3 +500,22 @@ The named register-dump arguments are recovered from both 16- and 32-bit
 string references; audio and peripheral bus addresses may overlap. The
 loader adds these diagnostic strings as data references and comments,
 without manufacturing register widths or mapping unverified memory ranges.
+
+DBMD8 SAR-DDF filter descriptors are independently identified through
+their coefficient pointers and normalization. `dbmdx-info` includes the
+six raw descriptor words, the half of the symmetric unsigned 18-bit FIR,
+four signed 18-bit Q16 biquads, stored/computed normalization, pointer
+tables and direct coefficient uploads. The FIR generator
+`dbmdx-sinc5 <even-averaging-factor>` returns JSON with the first half of
+the five-boxcar convolution, scaled by the 18-bit peak and 23-bit
+total-sum limits before rounding, and its exact normalization.
+All 33 descriptors in three independent firmware builds reproduce the
+coefficient arrays. An older alternative descriptor has a differing
+stored normalization; both values are preserved. These are digital filter
+parameters, not a claim about the ADC resolution or conversion rate.
+
+Register-access indexing distinguishes FA40 indirect peripheral access
+from FC50 direct data/audio access. It resolves contiguous literal loads
+without propagating across unknown opcodes, retains unresolved candidates,
+and annotates named diagnostic banks and mapped data references in Ghidra.
+Register widths, side effects and timer tick rates remain unverified.

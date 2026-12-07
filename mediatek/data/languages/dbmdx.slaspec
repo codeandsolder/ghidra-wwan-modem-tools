@@ -5,18 +5,28 @@ define space DMEM type=ram_space size=4 wordsize=2;
 define space register type=register_space size=4;
 # Placeholder registers only, not a claimed processor register model or ABI.
 define register offset=0 size=4 [ pc sp ];
+# Flow is known; link-register, stack and parallel packet effects are not.
+define pcodeop dbmdx_call_unknown;
+define pcodeop dbmdx_return_target_unknown;
 define token instr(16)
   opcode=(0,15)
   prefix=(8,15)
   targetHigh=(6,7)
   condBits=(0,5)
   condTest=(0,5)
+  ioGroup=(3,15)
+  ioReg=(0,2)
 ;
 define token operand(16)
   lowWord=(0,15)
   signedWord=(0,15) signed
   selLow=(0,12)
   selTop=(15,15)
+  indirectGroup=(3,15)
+  indirectReg=(0,2)
+  directGroup=(4,15)
+  directReg=(0,3)
+  exactSelector=(0,15)
 ;
 define token wideHigh(16)
   highWord=(0,15)
@@ -58,12 +68,51 @@ WideRelative: target is signedHigh ; wideLowWord
 {
   goto AbsoluteWord;
 }
-# The condition meanings and relative branch/call effects remain unresolved.
+# Conditional predicates remain unresolved.
 :br_cond ConditionalWord is ConditionalWord unimpl
-:flow_d29b RelativeWord is opcode=0xd29b ; RelativeWord unimpl
-:flow_d69b RelativeWord is opcode=0xd69b ; RelativeWord unimpl
-:flow_da9b RelativeWord is opcode=0xda9b ; RelativeWord unimpl
-:flow_de9b RelativeWord is opcode=0xde9b ; RelativeWord unimpl
-:flow_fc59 FlowSelector,WideRelative is opcode=0xfc59 ; FlowSelector ; WideRelative unimpl
-:flow_fc5b FlowSelector,WideRelative is opcode=0xfc5b ; FlowSelector ; WideRelative unimpl
+:call_d29b RelativeWord is opcode=0xd29b ; RelativeWord
+{
+  local resume:4 = inst_next;
+  dbmdx_call_unknown(0xd29b:2, resume);
+  call RelativeWord;
+}
+:call_d69b RelativeWord is opcode=0xd69b ; RelativeWord
+{
+  local resume:4 = inst_next;
+  dbmdx_call_unknown(0xd69b:2, resume);
+  call RelativeWord;
+}
+:call_da9b RelativeWord is opcode=0xda9b ; RelativeWord
+{
+  local resume:4 = inst_next;
+  dbmdx_call_unknown(0xda9b:2, resume);
+  call RelativeWord;
+}
+:call_de9b RelativeWord is opcode=0xde9b ; RelativeWord
+{
+  local resume:4 = inst_next;
+  dbmdx_call_unknown(0xde9b:2, resume);
+  call RelativeWord;
+}
+# Every FC59/0180 target in the corpus is a shared function epilogue.
+:br_rel WideRelative is opcode=0xfc59 ; exactSelector=0x0180 ; WideRelative
+{
+  goto WideRelative;
+}
+:call_rel FlowSelector,WideRelative is opcode=0xfc5b ; FlowSelector ; WideRelative
+{
+  local resume:4 = inst_next;
+  dbmdx_call_unknown(FlowSelector, resume);
+  call WideRelative;
+}
+:ret is opcode=0x4580
+{
+  local target:4 = dbmdx_return_target_unknown();
+  return [target];
+}
 :imm_fc48 Selector,WideImmediate is opcode=0xfc48 ; Selector ; WideImmediate unimpl
+# Numeric selectors, not a guessed architectural register model.
+:read_io ioReg,indirectReg is ioGroup=0x1f48 & ioReg ; indirectGroup=0x38 & indirectReg unimpl
+:write_io ioReg,indirectReg is ioGroup=0x1f48 & ioReg ; indirectGroup=0xb8 & indirectReg unimpl
+:read_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x1c & directReg ; WideImmediate unimpl
+:write_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x5c & directReg ; WideImmediate unimpl

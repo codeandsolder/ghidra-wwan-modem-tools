@@ -20,8 +20,9 @@ public final class DbmdxFirmware {
         }
     }
     public enum FlowKind { ABSOLUTE, RELATIVE_16, RELATIVE_32 }
+    public enum FlowEffect { JUMP, CONDITIONAL_JUMP, CALL }
     public record Branch(long sourceWord, long targetWord, FlowKind kind, int opcode,
-                         Integer selector, boolean mapped) {}
+                         Integer selector, boolean mapped, FlowEffect effect) {}
     public record Immediate(long sourceWord, int selector, long value, boolean mappedData) {}
     public enum DumpBus { AUDIO, PERIPHERAL }
     public record DiagnosticBank(DumpBus bus, String name, long base, int dumpLimit,
@@ -163,8 +164,8 @@ public final class DbmdxFirmware {
     }
 
     private static boolean relative32(int opcode, int selector) {
-        return (opcode == 0xfc59 || opcode == 0xfc5b)
-            && (selector & 0x9fff) == 0x0180;
+        return opcode == 0xfc59 && selector == 0x0180
+            || opcode == 0xfc5b && (selector & 0x9fff) == 0x0180;
     }
 
     /** Evidence from relocated code across DBMD8 images. Raw word positions may
@@ -197,7 +198,14 @@ public final class DbmdxFirmware {
                 } else {
                     continue;
                 }
-                result.add(new Branch(address, target, kind, opcode, selector, containsProgram(image, target)));
+                FlowEffect effect;
+                if (kind == FlowKind.ABSOLUTE) {
+                    effect = (opcode & 0x3f) == 0 ? FlowEffect.JUMP : FlowEffect.CONDITIONAL_JUMP;
+                } else {
+                    effect = opcode == 0xfc59 ? FlowEffect.JUMP : FlowEffect.CALL;
+                }
+                result.add(new Branch(address, target, kind, opcode, selector,
+                    containsProgram(image, target), effect));
             }
         }
         return List.copyOf(result);

@@ -32,6 +32,38 @@ public class VerifyDbmdxImport extends GhidraScript {
                 || decoded.getFlows().length != 1 || !decoded.getFlows()[0].equals(entry)) {
             throw new IllegalStateException("DBMDx reset branch decoder mismatch: " + decoded);
         }
+        var decoder = new ghidra.app.util.PseudoDisassembler(currentProgram);
+        verifyFlow(decoder, pm.getAddress(0x103, true), entry, false, 8);
+        verifyFlow(decoder, pm.getAddress(0x107, true), entry, true, 8);
+        verifyFlow(decoder, pm.getAddress(0x10b, true), entry, true, 4);
+        var ret = decoder.disassemble(pm.getAddress(0x10d, true));
+        if (!ret.getFlowType().isTerminal() || ret.getLength() != 2) {
+            throw new IllegalStateException("DBMDx return decoder mismatch: " + ret);
+        }
+        var io = decoder.disassemble(pm.getAddress(0x112, true));
+        var direct = decoder.disassemble(pm.getAddress(0x114, true));
+        if (!"read_io".equals(io.getMnemonicString()) || io.getLength() != 4
+                || !"read_direct".equals(direct.getMnemonicString()) || direct.getLength() != 8) {
+            throw new IllegalStateException("DBMDx access decoder mismatch");
+        }
+        var dataRefs = currentProgram.getReferenceManager().getReferencesFrom(pm.getAddress(0x114, true));
+        if (dataRefs.length != 1 || !dataRefs[0].getToAddress().equals(data)
+                || !dataRefs[0].getReferenceType().isRead()) {
+            throw new IllegalStateException("DBMDx direct data reference mismatch");
+        }
         println("DBMDX_MAP_FIXTURE_PASS");
+    }
+
+    private void verifyFlow(ghidra.app.util.PseudoDisassembler decoder,
+                            ghidra.program.model.address.Address source,
+                            ghidra.program.model.address.Address target,
+                            boolean call, int length) throws Exception {
+        var instruction = decoder.disassemble(source);
+        if (instruction.getLength() != length || instruction.getFlows().length != 1
+                || !instruction.getFlows()[0].equals(target)
+                || instruction.getFlowType().isCall() != call
+                || instruction.getFlowType().isJump() == call) {
+            throw new IllegalStateException("DBMDx flow mismatch: " + instruction);
+        }
     }
 }

@@ -16,13 +16,16 @@ class DbmdxFirmwareTest {
         byte[] source = DbmdxFixture.image();
         var image = DbmdxFirmware.parse(source);
         assertEquals(4, image.segments().size());
-        assertEquals("85b30305", image.checksumHex());
+        assertEquals("3a310f05", image.checksumHex());
         assertEquals(0x0501c000, image.segments().getFirst().wordAddress());
         assertArrayEquals(new byte[] {(byte) 0xef, (byte) 0xbe, (byte) 0xff, (byte) 0xff},
             DbmdxFirmware.extract(source, image.segments().get(2)));
         assertEquals(0x100, DbmdxFirmware.resetTarget(source, image));
-        assertEquals(List.of(new DbmdxFirmware.Branch(0x101, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true),
-            new DbmdxFirmware.Branch(0, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true)), DbmdxFirmware.branchCandidates(source, image));
+        assertEquals(List.of(new DbmdxFirmware.Branch(0x101, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true, DbmdxFirmware.FlowEffect.JUMP),
+            new DbmdxFirmware.Branch(0x103, 0x100, DbmdxFirmware.FlowKind.RELATIVE_32, 0xfc59, 0x0180, true, DbmdxFirmware.FlowEffect.JUMP),
+            new DbmdxFirmware.Branch(0x107, 0x100, DbmdxFirmware.FlowKind.RELATIVE_32, 0xfc5b, 0x6180, true, DbmdxFirmware.FlowEffect.CALL),
+            new DbmdxFirmware.Branch(0x10b, 0x100, DbmdxFirmware.FlowKind.RELATIVE_16, 0xde9b, null, true, DbmdxFirmware.FlowEffect.CALL),
+            new DbmdxFirmware.Branch(0, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true, DbmdxFirmware.FlowEffect.JUMP)), DbmdxFirmware.branchCandidates(source, image));
     }
 
     @Test
@@ -38,11 +41,11 @@ class DbmdxFirmwareTest {
         var image = DbmdxFirmware.parse(source);
         assertEquals(0x10010, DbmdxFirmware.resetTarget(source, image));
         assertEquals(List.of(
-            new DbmdxFirmware.Branch(0, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e40, null, true),
-            new DbmdxFirmware.Branch(0x10010, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_16, 0xd29b, null, true),
-            new DbmdxFirmware.Branch(0x10012, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_32, 0xfc5b, 0x6180, true),
-            new DbmdxFirmware.Branch(0x10016, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e45, null, true),
-            new DbmdxFirmware.Branch(0x10018, 0x20010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e80, null, false)),
+            new DbmdxFirmware.Branch(0, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e40, null, true, DbmdxFirmware.FlowEffect.JUMP),
+            new DbmdxFirmware.Branch(0x10010, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_16, 0xd29b, null, true, DbmdxFirmware.FlowEffect.CALL),
+            new DbmdxFirmware.Branch(0x10012, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_32, 0xfc5b, 0x6180, true, DbmdxFirmware.FlowEffect.CALL),
+            new DbmdxFirmware.Branch(0x10016, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e45, null, true, DbmdxFirmware.FlowEffect.CONDITIONAL_JUMP),
+            new DbmdxFirmware.Branch(0x10018, 0x20010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e80, null, false, DbmdxFirmware.FlowEffect.JUMP)),
             DbmdxFirmware.branchCandidates(source, image));
         assertEquals(List.of(new DbmdxFirmware.Immediate(0x1001a, 0x0188, 0x0501c000, true)),
             DbmdxFirmware.immediateCandidates(source, image));

@@ -18,7 +18,10 @@ import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
+import ghidra.util.task.TaskMonitor;
+import mtk_mddb.core.DbmdxFilters;
 import mtk_mddb.core.DbmdxFirmware;
+import mtk_mddb.core.DbmdxRegisterAccess;
 
 /** Maps a verified DBMDx boot stream without assigning unverified DSP opcodes. */
 public final class DbmdxLoader extends AbstractProgramWrapperLoader {
@@ -83,6 +86,8 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
                         + Long.toHexString(bank.base()) + ", limit argument 0x"
                         + Integer.toHexString(bank.dumpLimit()));
             }
+            annotateFilters(program, DbmdxFilters.inspect(bytes, image), settings.monitor());
+            annotateAccesses(program, DbmdxRegisterAccess.inspect(bytes, image), settings.monitor());
             var vector = pm.getAddress(0, true);
             var target = pm.getAddress(reset, true);
             program.getSymbolTable().createLabel(vector, "reset_vector", SourceType.IMPORTED);
@@ -95,6 +100,71 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
         } catch (IllegalArgumentException | AddressOverflowException | LockException
                 | MemoryConflictException | InvalidInputException e) {
             throw new IOException("Cannot map DBMDx boot stream", e);
+        }
+    }
+
+    private static void annotateFilters(Program program, DbmdxFilters.Report report, TaskMonitor monitor)
+            throws CancelledException, InvalidInputException {
+        var dm = program.getAddressFactory().getAddressSpace("DMEM");
+        var pm = program.getAddressFactory().getAddressSpace("PMEM");
+        var symbols = program.getSymbolTable();
+        var refs = program.getReferenceManager();
+        var listing = program.getListing();
+        for (var config : report.configurations()) {
+            monitor.checkCancelled();
+            long word = config.descriptorWord();
+            var descriptor = dm.getAddress(word, true);
+            symbols.createLabel(descriptor, "sar_filter_" + Long.toHexString(word), SourceType.IMPORTED);
+            refs.addMemoryReference(dm.getAddress(word + 6, true), dm.getAddress(config.firWord(), true),
+                RefType.DATA, SourceType.IMPORTED, 0);
+            refs.addMemoryReference(dm.getAddress(word + 8, true), dm.getAddress(config.iirWord(), true),
+                RefType.DATA, SourceType.IMPORTED, 0);
+            listing.setComment(descriptor, CommentType.PRE, "SAR filter descriptor; "
+                + config.firHalf().size() * 2 + " symmetric FIR taps, sinc5 factor "
+                + config.sinc5Factor() + "; 4 biquads, normalization 0x"
+                + Long.toHexString(config.storedNormalization()) + " (computed 0x"
+                + Long.toHexString(config.computedNormalization()) + ")");
+        }
+        for (var table : report.tables()) {
+            monitor.checkCancelled();
+            symbols.createLabel(dm.getAddress(table.pointerWord(), true),
+                "sar_filter_table_" + Long.toHexString(table.pointerWord()), SourceType.IMPORTED);
+            for (int i = 0; i < table.descriptorWords().size(); i++) {
+                refs.addMemoryReference(dm.getAddress(table.pointerWord() + 2L * i, true),
+                    dm.getAddress(table.descriptorWords().get(i), true), RefType.DATA, SourceType.IMPORTED, 0);
+            }
+        }
+        for (var upload : report.iirUploads()) {
+            monitor.checkCancelled();
+            var address = pm.getAddress(upload.sourceWord(), true);
+            refs.addMemoryReference(pm.getAddress(upload.sourceWord() + 4, true),
+                dm.getAddress(upload.coefficientWord(), true), RefType.DATA, SourceType.IMPORTED, 0);
+            listing.setComment(address, CommentType.PRE, "SAR-DDF IIR coefficient upload to audio register 0x"
+                + Long.toHexString(upload.audioRegister()) + "; 4 biquads, signed 18-bit Q16");
+        }
+    }
+
+
+    private static void annotateAccesses(Program program, List<DbmdxRegisterAccess.Access> accesses,
+                                         TaskMonitor monitor) throws CancelledException {
+        var pm = program.getAddressFactory().getAddressSpace("PMEM");
+        var dm = program.getAddressFactory().getAddressSpace("DMEM");
+        for (var access : accesses) {
+            monitor.checkCancelled();
+            if (access.literalAddress() == null) {
+                continue;
+            }
+            var source = pm.getAddress(access.sourceWord(), true);
+            if (access.mappedData()) {
+                var type = access.direction() == DbmdxRegisterAccess.Direction.READ ? RefType.READ : RefType.WRITE;
+                program.getReferenceManager().addMemoryReference(source,
+                    dm.getAddress(access.literalAddress(), true), type, SourceType.IMPORTED, 1);
+            } else if (access.diagnosticBank() != null) {
+                String note = "Raw access candidate: " + access.direction() + " " + access.diagnosticBank()
+                    + "+0x" + Long.toHexString(access.bankOffset())
+                    + (access.literalValue() == null ? "" : " = 0x" + Long.toHexString(access.literalValue()));
+                program.getListing().setComment(source, CommentType.PRE, note);
+            }
         }
     }
 }
