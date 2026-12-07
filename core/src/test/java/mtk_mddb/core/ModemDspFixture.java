@@ -56,6 +56,28 @@ public final class ModemDspFixture {
         // sethi r1, #0xd034; or r1, r1, #0xac; lw16 r1, 0(r1); j16 r15
         byte[] instructions = HexFormat.of().parseHex("0fd034010d00ac11a801a03f");
         System.arraycopy(instructions, 0, data, 0x80, instructions.length);
+        // Return with two delay instructions of each width combination.
+        // sethi/or materialize r1; 16-bit mv/nop provide short slots.
+        String[] cases = {"a02f98118000", "a02f98110d002211",
+            "a02f0f1234018000", "a02f0f1234010d567811"};
+        for (int i = 0; i < cases.length; i++) {
+            byte[] body = HexFormat.of().parseHex(cases[i]);
+            System.arraycopy(body, 0, data, 0x90 + 0x10 * i, body.length);
+        }
+        // A native pair can itself occupy the first delay slot.
+        byte[] pairedDelay = HexFormat.of().parseHex("a02f400020008000");
+        System.arraycopy(pairedDelay, 0, data, 0xb8, pairedDelay.length);
+        // Compact register read, bit set, and write in the return delay slots.
+        byte[] io = HexFormat.of().parseHex("00003401f328a02fc905f228");
+        System.arraycopy(io, 0, data, 0xd0, io.length);
+        // Little-endian register byte truncation despite big-endian instruction tokens.
+        byte[] byteStore = HexFormat.of().parseHex("a381a03f");
+        System.arraycopy(byteStore, 0, data, 0xdc, byteStore.length);
+        // Native issue groups: a dependent store must read the old r1;
+        // relative control flow is based on the pair, not its suffix.
+        byte[] pairs = HexFormat.of().parseHex("4c00ac51a03f80004c10a1838000a03f"
+            + "4000202f0f1234010d56781180008000");
+        System.arraycopy(pairs, 0, data, 0xe0, pairs.length);
         return data;
     }
 
