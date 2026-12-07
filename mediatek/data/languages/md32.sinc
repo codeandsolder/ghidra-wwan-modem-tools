@@ -89,6 +89,23 @@ define token instr32(32) endian=big
     v_clear_count = (14, 24)
     v_clear_slot = (9, 13)
     v_clear_low = (0, 8)
+    v_element_mode = (8, 9)
+    v_element_low = (10, 14)
+    v_element_index = (15, 19)
+    v_element_high = (20, 24)
+    v_element_low_even = (10, 10)
+    v_element_high_even = (20, 20)
+    v_element_low_word = (11, 14)
+    v_element_high_word = (21, 24)
+    v_address_dst = (20, 22)
+    v_address_src = (10, 12)
+    v_address_tag = (13, 19)
+    v_address_prefix = (23, 31)
+    v_address_low = (0, 9)
+    v_addr_second = (17, 19)
+    v_zero_16 = (16, 16)
+    v_zero_20 = (20, 20)
+    v_zero_25_21 = (21, 25)
 	op_15_13 = (13, 15)
 	op_8_8 = (8, 8)
 	imm_23_8 = (8, 23)
@@ -281,6 +298,11 @@ define pcodeop vu_execute_unknown;
 define pcodeop vu_mask_count_unknown;
 define pcodeop vu_load_unknown;
 define pcodeop vu_vrf_write;
+define pcodeop vu_element_read;
+define pcodeop vu_element_write;
+define pcodeop vu_indexed_load_unknown;
+define pcodeop vu_indexed_store_unknown;
+define pcodeop vu_transfer_unknown;
 define pcodeop vu_store_unknown;
 define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
@@ -1229,6 +1251,82 @@ with: scq16=1 {
     vu_vrf_write(index, 0:4);
     index = index + 1;
     if (index < end) goto <clear>;
+}
+
+# Scalar/VRF element moves. The c1 form has a five-bit scalar selector
+# split between banks 0 and 1. The 41 form addresses bank 2 with even
+# encoded selectors. Modes 0/1 use an immediate element index; modes
+# 2/3 get the index from the 0/1 scalar banks. Preserve the format and
+# index in userops: physical element widths, extension, index units,
+# and the relationship between the two VRF representations are open.
+# Read index and source before writing a potentially aliased scalar.
+:vget_c1 #v_element_high, #v_element_low, #v_element_index is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low & v_element_mode=0 & v_opcode=0xc1 {
+    local value:4 = vu_element_read(0xc1:4, v_element_low:4, v_element_index:4);
+    vu_write((v_element_high:4 >> 4), (v_element_high:4 & 15), value);
+}
+:vput_c1 #v_element_high, #v_element_index, #v_element_low is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low & v_element_mode=1 & v_opcode=0xc1 {
+    local value:4 = vu_read((v_element_low:4 >> 4), (v_element_low:4 & 15));
+    vu_element_write(0xc1:4, v_element_high:4, v_element_index:4, value);
+}
+:vgetx_c1 #v_element_high, #v_element_low, #v_element_index is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low & v_element_mode=2 & v_opcode=0xc1 {
+    local index:4 = vu_read((v_element_index:4 >> 4), (v_element_index:4 & 15));
+    local value:4 = vu_element_read(0xc1:4, v_element_low:4, index);
+    vu_write((v_element_high:4 >> 4), (v_element_high:4 & 15), value);
+}
+:vputx_c1 #v_element_high, #v_element_index, #v_element_low is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low & v_element_mode=3 & v_opcode=0xc1 {
+    local index:4 = vu_read((v_element_index:4 >> 4), (v_element_index:4 & 15));
+    local value:4 = vu_read((v_element_low:4 >> 4), (v_element_low:4 & 15));
+    vu_element_write(0xc1:4, v_element_high:4, index, value);
+}
+:vget_41 #v_element_high_word, #v_element_low, #v_element_index is v_clear_tag=0x20 & v_element_high_even=0 & v_element_high_word & v_element_index & v_element_low & v_element_mode=0 & v_opcode=0x41 {
+    local value:4 = vu_element_read(0x41:4, v_element_low:4, v_element_index:4);
+    vu_write(2:4, v_element_high_word:4, value);
+}
+:vput_41 #v_element_high, #v_element_index, #v_element_low_word is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low_even=0 & v_element_low_word & v_element_mode=1 & v_opcode=0x41 {
+    local value:4 = vu_read(2:4, v_element_low_word:4);
+    vu_element_write(0x41:4, v_element_high:4, v_element_index:4, value);
+}
+:vgetx_41 #v_element_high_word, #v_element_low, #v_element_index is v_clear_tag=0x20 & v_element_high_even=0 & v_element_high_word & v_element_index & v_element_low & v_element_mode=2 & v_opcode=0x41 {
+    local index:4 = vu_read((v_element_index:4 >> 4), (v_element_index:4 & 15));
+    local value:4 = vu_element_read(0x41:4, v_element_low:4, index);
+    vu_write(2:4, v_element_high_word:4, value);
+}
+:vputx_41 #v_element_high, #v_element_index, #v_element_low_word is v_clear_tag=0x20 & v_element_high & v_element_index & v_element_low_even=0 & v_element_low_word & v_element_mode=3 & v_opcode=0x41 {
+    local index:4 = vu_read((v_element_index:4 >> 4), (v_element_index:4 & 15));
+    local value:4 = vu_read(2:4, v_element_low_word:4);
+    vu_element_write(0x41:4, v_element_high:4, index, value);
+}
+
+# Address-register copy. A real alpha filter sets A1, copies A1 to A0,
+# loads A1 and stores A0. The destination is subsequently used without
+# intervening initialization in 211 corpus occurrences.
+:vmovaddr #v_address_dst, #v_address_src is v_address_prefix=0x80 & v_address_dst & v_address_tag=4 & v_address_src & v_address_low=0x120 {
+    local address:4 = vu_read(8:4, v_address_src:4);
+    vu_write(8:4, v_address_dst:4, address);
+}
+
+# Two-address variants: keep the complete descriptor values. 0x93 is
+# used in the TDD buffer clear with one address holding a special descriptor
+# and the other holding a memory address or encoded descriptor. Do not assign
+# physical source/destination direction, packing or stride to either
+# address until the hardware transfer format is independently resolved.
+:vload92 #v_load_dst, #v_addr, #v_addr_second, #v_count is v_prefix=2 & v_count & v_load_dst & v_zero_20=0 & v_addr_second & v_zero_16=0 & v_addr & v_zero_12_8=0 & v_opcode=0x92 {
+    local control:4 = vu_read(6:4, v_count:4);
+    local a:4 = vu_read(8:4, v_addr:4);
+    local b:4 = vu_read(8:4, v_addr_second:4);
+    vu_indexed_load_unknown(v_load_dst:4, v_count:4, v_addr:4, v_addr_second:4, control, a, b);
+}
+:vstore93 #v_store_src, #v_addr, #v_addr_second, #v_count is v_prefix=2 & v_count & v_zero_25_21=0 & v_zero_20=0 & v_addr_second & v_zero_16=0 & v_addr & v_store_src & v_opcode=0x93 {
+    local control:4 = vu_read(6:4, v_count:4);
+    local a:4 = vu_read(8:4, v_addr:4);
+    local b:4 = vu_read(8:4, v_addr_second:4);
+    vu_indexed_store_unknown(v_store_src:4, v_count:4, v_addr:4, v_addr_second:4, control, a, b);
+}
+:vtransferfc #v_addr, #v_addr_second, #v_count is v_prefix=2 & v_count & v_zero_25_21=0 & v_zero_20=0 & v_addr_second & v_zero_16=0 & v_addr & v_zero_12_8=0 & v_opcode=0xfc {
+    local control:4 = vu_read(6:4, v_count:4);
+    local a:4 = vu_read(8:4, v_addr:4);
+    local b:4 = vu_read(8:4, v_addr_second:4);
+    vu_transfer_unknown(v_count:4, v_addr:4, v_addr_second:4, control, a, b);
 }
 
 # All observed 0x82/0x8a loads and 0x83/0x8b stores use these
