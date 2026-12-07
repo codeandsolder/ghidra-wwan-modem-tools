@@ -333,3 +333,26 @@ recognized during import. The initial signature identifies the nominal
 Hz-to-tuning-word conversion (including delayed-return arithmetic). It
 seeds an entry point and labels the match; a signature is not evidence that
 the code executes on the selected hardware or establishes a physical clock.
+
+### MT6761/MT8766 modem MD32 DSP
+
+Import the original GFH/DSP! `md1dsp` using **MediaTek modem DSP (MD32 group)**.
+Choose RAKE or SCQ16 and an optional overlay index (RAKE: 0 FDD, 1 C2K;
+SCQ16: 0 LTE, 1 FDD, 2 TDD, 3 C2K; -1 resident only).
+The loader checks container integrity, normalizes the instruction stream with
+the separate vector and instruction XOR masks, maps PMEM and DMEM separately,
+and labels vector targets. It maps only one mutually exclusive overlay per program.
+
+Headless example:
+
+```sh
+analyzeHeadless /path/to/projects modem-rake -import md1dsp \
+  -loader MtkModemDspLoader -loader-dspGroup RAKE -loader-overlayIndex 0 \
+  -postScript ImportMtkModemDspSymbols.java /path/to/dsp-symbols.txt
+```
+
+The optional symbol script accepts the sectioned DSP symbol dump from
+`mtk_bp`, importing only resident and selected overlay symbols.
+The included MD32 processor is derived from cyrozap's Apache-2.0
+Ghidra model; instruction bundles, delay slots and SCQ16 vector operations
+are incomplete. USIP has a separate ISA and is not imported as MD32.

@@ -1,0 +1,119 @@
+package mtk_mddb.core;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+
+/** Shared synthetic image for parser tests and packaged Ghidra smoke tests. */
+public final class ModemDspFixture {
+    private ModemDspFixture() {}
+
+    public static void main(String[] args) throws java.io.IOException {
+        Files.write(Path.of(args[0]), image());
+    }
+
+    static final String USIP_NAME = "USIP";
+    private static final int DSP = 8;
+    static final int USIP = DSP + 0x48;
+    private static final int RAKE = USIP + 0x240;
+    private static final int SCQ = RAKE + 0x1d0;
+    static final byte[] MASK = HexFormat.of().parseHex("b7b77eb5ee18ab2d4873c906424acbc8");
+
+    static ByteBuffer le(byte[] data) {
+        return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static void tag(byte[] data, int offset, String value) {
+        byte[] raw = value.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(raw, 0, data, offset, raw.length);
+    }
+
+    private static int xor32(byte[] data) {
+        ByteBuffer view = le(data);
+        int checksum = 0;
+        while (view.hasRemaining()) {
+            checksum ^= view.getInt();
+        }
+        return checksum;
+    }
+
+    private static void descriptor(byte[] image, int at, int offset, byte[] payload,
+            int chunk, int stride, int dest) {
+        le(image).putInt(at, offset).putInt(at + 4, payload.length)
+            .putInt(at + 8, xor32(payload)).putInt(at + 12, dest);
+        for (int i = 0; i < payload.length; i += chunk) {
+            System.arraycopy(payload, i, image, offset + i / chunk * stride,
+                Math.min(chunk, payload.length - i));
+        }
+    }
+
+    static byte[] code() {
+        byte[] data = new byte[0x100];
+        ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN).putInt(0, 0x40).putInt(4, 0x48);
+        // sethi r1, #0xd034; or r1, r1, #0xac; lw16 r1, 0(r1); j16 r15
+        byte[] instructions = HexFormat.of().parseHex("0fd034010d00ac11a801a03f");
+        System.arraycopy(instructions, 0, data, 0x80, instructions.length);
+        return data;
+    }
+
+    static byte[] encodedCode() {
+        byte[] data = code();
+        for (int i = 0; i < data.length; i++) {
+            data[i] ^= MASK[i % MASK.length];
+            if (i >= 0x80 && i % 4 == 0) {
+                data[i] ^= 0x1e;
+            }
+        }
+        return data;
+    }
+
+    static byte[] image() {
+        byte[] data = new byte[0x2800];
+        tag(data, 0, "MMM");
+        data[3] = 1;
+        data[4] = 8;
+        tag(data, DSP, "DSP!");
+        ByteBuffer b = le(data);
+        b.putInt(DSP + 12, data.length);
+        for (int i = 0; i < 3; i++) {
+            int at = DSP + 0x18 + i * 16;
+            int base = new int[] {USIP, RAKE, SCQ}[i];
+            b.putInt(at, i).putInt(at + 4, base - DSP);
+        }
+        tag(data, USIP, USIP_NAME);
+        tag(data, RAKE, "RAKE");
+        tag(data, SCQ, "SCQ16");
+        b.putInt(USIP + 0x90, 0x20).putInt(USIP + 0x94, 0x10).putInt(USIP + 0x98, 0x10);
+        b.putInt(USIP + 0xa0, 0x40).putInt(USIP + 0xa4, 0x0c).putInt(USIP + 0xa8, 0x34);
+        byte[] resident = new byte[0x800];
+        ByteBuffer.wrap(resident).order(ByteOrder.BIG_ENDIAN).putInt(0, 0x400ee020)
+            .putInt(4, 0x400ee01c).putInt(8, 0x400ee000).putInt(12, 0x400fd7e8);
+        descriptor(data, USIP + 0x30, 0x800, resident, resident.length, resident.length, 0);
+        descriptor(data, USIP + 0x40, 0x1000, resident, resident.length, resident.length, 0);
+        byte[] overlay = new byte[0x28];
+        for (int i = 0; i < overlay.length; i++) {
+            overlay[i] = (byte) (i + 1);
+        }
+        descriptor(data, USIP + 0xb0, 0x1800, overlay, 0x10, 0x20, 0xadc4);
+        descriptor(data, USIP + 0xf0, 0x1900, overlay, 0x0c, 0x40, 0x7440);
+        descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x100, 0x100, 0);
+        descriptor(data, SCQ + 0x20, 0x2100, encodedCode(), 0x100, 0x100, 0);
+        byte[] encodedOverlay = new byte[0x100];
+        byte[] decodedOverlay = code();
+        for (int i = 0; i < encodedOverlay.length; i++) {
+            encodedOverlay[i] = (byte) (decodedOverlay[i] ^ MASK[i % MASK.length]
+                ^ (i % 4 == 0 ? 0x1e : 0));
+        }
+        descriptor(data, RAKE + 0x40, 0x2200, encodedOverlay, 0x100, 0x100, 0x5180);
+        descriptor(data, RAKE + 0x30, 0x2300, new byte[0x20], 0x20, 0x20, 0);
+        descriptor(data, RAKE + 0x50, 0x2340, new byte[0x20], 0x20, 0x20, 0x2798);
+        descriptor(data, SCQ + 0x30, 0x2380, new byte[0x20], 0x20, 0x20, 0);
+        descriptor(data, SCQ + 0x40, 0x23c0, new byte[0x20], 0x20, 0x20, 0);
+        descriptor(data, SCQ + 0x50, 0x2400, encodedOverlay, 0x100, 0x100, 0x20100);
+        return data;
+    }
+
+}
