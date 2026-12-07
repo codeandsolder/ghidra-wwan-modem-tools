@@ -119,3 +119,10 @@ candidate direct SST trace endpoint instructions. The latter distinguish
 four core/thread channels, start, 8/16/32-bit payload and end operations.
 The encoded endpoint field is not asserted to be a physical MMIO address;
 other trace forms and unclassified endpoint values are omitted.
+
+The diagnostic scan also recognizes two observed inlined SST start forms
+and six-byte linked register-transfer candidates. Each transfer preserves
+both raw instruction halfwords, the encoded Cxxx source operand, and the
+matching four-bit value selector. These patterns are found in named
+diagnostic and CUIF routines on both cores. The decoder does not yet know
+the underlying base-register values, physical addresses, or transfer width.
