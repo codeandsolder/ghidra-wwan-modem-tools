@@ -133,6 +133,27 @@ public final class EdbArchive {
         return List.copyOf(sections);
     }
 
+    /** Decode DATAA from a CATD container without assuming a RocksDB DATAI section. */
+    static byte[] decodeDataA(byte[] blob) throws IOException {
+        byte[] magic = "CATD".getBytes(StandardCharsets.US_ASCII);
+        if (blob.length < magic.length || !Arrays.equals(blob, 0, magic.length, magic, 0, magic.length)) {
+            throw new IOException("Not a MediaTek CATD EDB file");
+        }
+        byte[] tag = (DATAA + "\0\0\0").getBytes(StandardCharsets.US_ASCII);
+        int at = indexOf(blob, tag, magic.length, Math.min(blob.length, MAX_FILENAME_BYTES));
+        if (at < 0 || at > blob.length - 20) {
+            throw new IOException("Missing DATAA descriptor");
+        }
+        long offset = Integer.toUnsignedLong(u32(blob, at + 8));
+        long compressed = Integer.toUnsignedLong(u32(blob, at + 12));
+        long expanded = Integer.toUnsignedLong(u32(blob, at + 16));
+        if (offset < at + 20L || compressed <= 5 || offset + compressed > blob.length
+                || expanded > MAX_SECTION_BYTES) {
+            throw new IOException("Invalid DATAA bounds or decoded size exceeds limit");
+        }
+        return decompress(blob, new Section(DATAA, (int) offset, (int) compressed, (int) expanded));
+    }
+
     private static byte[] decompress(byte[] blob, Section section) throws IOException {
         int at = section.offset();
         int prop = Byte.toUnsignedInt(blob[at]);

@@ -53,3 +53,20 @@ entry word address, additive key. Subtract the key modulo 65536 from every
 payload word, including operands. Import the decoded bytes as a Teak/Oak-family
 word-addressed DSP image at the reported load address using an appropriate
 processor extension. The example offset is specific to one MT6761 library.
+
+## Legacy LTED databases
+
+Older CATD firmware archives (including MT6761/MT8766) may contain an LTED v2
+DATAA database instead of a RocksDB DATAI archive. Use `lted-info` to enumerate
+validated sections, `lted-extract` to extract the expanded LTED file, and
+`lted-query <input> <text> [limit]` to search indexed NUL-terminated ASCII
+leaf values. Matches preserve section group/slot, physical page and record
+numbers, and absolute decompressed offsets. Both CATD and extracted LTED
+inputs are accepted. Indirect records and other binary schemas are not decoded. In Ghidra, run
+QueryLegacyMddb or QueryLegacyMddbTraces.
+
+`lted-traces <input> <text> [limit]` resolves legacy group-12 trace
+definitions, format strings, and parameter descriptors by their indexed
+page/record references. Pass an empty string to enumerate all definitions.
+The three parameter metadata words and the definition's size/module words
+are retained as raw values; their complete semantics are not yet known.
