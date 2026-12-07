@@ -42,8 +42,7 @@ public class ImportMtkModemDspSymbols extends GhidraScript {
         int skipped = 0;
         boolean active = false;
         try (BufferedReader reader = Files.newBufferedReader(path)) {
-            String line;
-            while ((line = reader.readLine()) != null) {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 monitor.checkCancelled();
                 if (line.startsWith("# 0x")) {
                     String[] header = line.strip().split("\\s+");
