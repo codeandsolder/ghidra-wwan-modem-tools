@@ -112,7 +112,8 @@ public class AnnotateUnisocTl420Image extends GhidraScript {
         }
         // Bookmarks are separate from existing disassembly, comments and user labels.
         currentProgram.getBookmarkManager().setBookmark(site, "Analysis", CATEGORY + " " + c.kind(), message);
-        if (c.kind() == Tl420Image.Kind.RELATIVE_TARGET) {
+        if (c.kind() == Tl420Image.Kind.RELATIVE_TARGET || c.kind() == Tl420Image.Kind.VECTOR_TARGET
+                || c.kind() == Tl420Image.Kind.ABSOLUTE_TARGET) {
             Address target = c.targetByte() < core.localLength ? local.getStart().add(c.targetByte())
                 : c.targetByte() >= core.ddrBase && c.targetByte() - core.ddrBase < length
                     ? base.add(c.targetByte() - core.ddrBase) : null;

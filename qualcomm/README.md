@@ -962,7 +962,12 @@ anchors and relocation metadata in G4E, Qin and Jio firmware. GDSP file
 byte-addressed local program overlay at zero. The original source bytes are
 preserved. The report distinguishes full direct halfword operands, immediate
 byte/word pointers, recurring indirect-access sequences and relative target
-anchors. Bookmarks and analysis data references do not establish executable
+anchors. Exact `A700/A740/A780/A7C0` forms use an 18-bit absolute word
+address (opcode bits 7:6 supply address bits 17:16). `VECTOR_TARGET` marks
+recognized aligned slots in the sparse local vector region; `ABSOLUTE_TARGET`
+marks additional plausible local targets. Low-bit opcode variants remain
+unresolved. Both kinds create analysis data references, not executable flow.
+Bookmarks and analysis data references do not establish executable
 instruction boundaries, direction of indirect access, or control flow. This
 is not the XDSP language and does not provide TL420 P-code. Omit `--apply`
 for report-only operation. `MASK_EFFECT` rows additionally summarize complete
