@@ -26,3 +26,14 @@ for group in RAKE SCQ16; do
         > "$work/$group.log" 2>&1 || { cat "$work/$group.log"; exit 1; }
     rg -q "MTK_MODEM_IMPORT_OK $group" "$work/$group.log" || { cat "$work/$group.log"; exit 1; }
 done
+
+# Use the same extracted package and isolated runtime for the SSPM import.
+"$java" "$script_dir/../../../core/src/test/java/mtk_mddb/core/SspmFixture.java" "$work/synthetic.sspm"
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" SSPM \
+    -import "$work/synthetic.sspm" -loader MtkSspmLoader -noanalysis \
+    -scriptPath "$script_dir" -postScript VerifyMtkSspmImport.java \
+    > "$work/sspm.log" 2>&1 || { cat "$work/sspm.log"; exit 1; }
+rg -q "MTK_SSPM_IMPORT_OK" "$work/sspm.log" || { cat "$work/sspm.log"; exit 1; }
