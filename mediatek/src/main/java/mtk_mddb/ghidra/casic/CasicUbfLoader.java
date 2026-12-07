@@ -25,17 +25,16 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
-/** Import checksum-valid CASIC UBF with a recognized Cortex-M startup layout. */
+/** Import checksum-valid CASIC firmware with a recognized Cortex-M startup layout. */
 public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
-    public static final String NAME = "CASIC URANUS6 GNSS UBF";
+    public static final String NAME = "CASIC URANUS6 GNSS firmware";
     private static final String LANGUAGE = "ARM:LE:32:Cortex";
 
     @Override public String getName() { return NAME; }
 
-    private static byte[] readContainer(ByteProvider provider) throws IOException {
+    private static byte[] readSource(ByteProvider provider) throws IOException {
         long size = provider.length();
-        if (size < CasicUbf.MIN_HEADER_BYTES + 4 || size > 16 * 1024 * 1024
-                || provider.readByte(0) != 0x41 || provider.readByte(1) != 0x54) {
+        if (size < 0x114 || size > 16 * 1024 * 1024) {
             return new byte[0];
         }
         return provider.readBytes(0, size);
@@ -43,7 +42,7 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
 
     @Override public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider) throws IOException {
         try {
-            CasicUbf.discoverStartup(CasicUbf.navigationImage(readContainer(provider)));
+            CasicUbf.locate(readSource(provider));
             return List.of(new LoadSpec(this, CasicUbf.IMAGE_BASE,
                 new LanguageCompilerSpecPair(LANGUAGE, "default"), true));
         } catch (IllegalArgumentException ex) {
@@ -54,11 +53,14 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
     @Override protected void load(Program program, ImporterSettings settings)
             throws CancelledException, IOException {
         try {
-            byte[] source = readContainer(settings.provider());
-            byte[] raw = CasicUbf.navigationImage(source);
-            var startup = CasicUbf.discoverStartup(raw);
-            byte[] image = CasicUbf.transform(raw, startup.region());
-            var metadata = CasicUbf.metadata(source);
+            byte[] source = readSource(settings.provider());
+            var located = CasicUbf.locate(source);
+            var startup = located.startup();
+            byte[] image = located.decoded(source);
+            String provenance = located.containerHeader().map(header -> String.format(Locale.ROOT,
+                "%s %s; %s; UBF XOR verified; flash offset 0x%x",
+                header.metadata().model(), header.metadata().version(),
+                header.metadata().timestamp(), header.flashOffset())).orElse("Raw image; physical flash offset unknown");
             var space = program.getAddressFactory().getDefaultAddressSpace();
             Address base = space.getAddress(CasicUbf.IMAGE_BASE);
             var memory = program.getMemory();
@@ -73,10 +75,10 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
             zero.setWrite(true);
             zero.setExecute(false);
             program.getListing().setComment(base, CommentType.PLATE,
-                String.format(Locale.ROOT, "%s %s; %s; UBF integrity verified. "
+                String.format(Locale.ROOT, "%s; image at source file offset 0x%x; stored CRC verified. "
                     + "Decoded region [0x%x,0x%x), mask 0x%08x; initial SP 0x%08x. "
                     + "CRC is for stored image; not a flashable reconstruction.",
-                    metadata.model(), metadata.version(), metadata.timestamp(), startup.region().start(),
+                    provenance, located.sourceOffset(), startup.region().start(),
                     startup.region().end(), startup.region().mask(), startup.stackTop()));
             var listing = program.getListing();
             listing.createData(base, DWordDataType.dataType);
@@ -92,7 +94,7 @@ public final class CasicUbfLoader extends AbstractProgramWrapperLoader {
             }
         } catch (IllegalArgumentException | AddressOverflowException | LockException
                 | MemoryConflictException | InvalidInputException | CodeUnitInsertionException | ContextChangeException e) {
-            throw new IOException("Cannot import CASIC UBF", e);
+            throw new IOException("Cannot import CASIC firmware", e);
         }
     }
 }

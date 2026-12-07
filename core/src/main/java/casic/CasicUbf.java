@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.CRC32;
 
 /** CASIC UBF container and URANUS6 startup-layout reconstruction. */
@@ -33,9 +34,19 @@ public final class CasicUbf {
     public record Startup(long stackTop, long reset, long zeroStart, long zeroLength,
                           long trampoline, ScrambleRegion region) {}
     public record Vector(int index, long address) {}
+    public record LocatedImage(int sourceOffset, int length, Optional<Header> containerHeader, Startup startup) {
+        public byte[] stored(byte[] source) {
+            return Arrays.copyOfRange(source, sourceOffset, sourceOffset + length);
+        }
+
+        public byte[] decoded(byte[] source) {
+            return transform(stored(source), startup.region());
+        }
+    }
 
     private static int word(byte[] data, int offset) {
-        return ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        return Byte.toUnsignedInt(data[offset]) | Byte.toUnsignedInt(data[offset + 1]) << 8
+            | Byte.toUnsignedInt(data[offset + 2]) << 16 | data[offset + 3] << 24;
     }
 
     private static long unsignedWord(byte[] data, int offset) {
@@ -128,15 +139,89 @@ public final class CasicUbf {
         return candidates.getFirst();
     }
 
+    private static boolean navigationCrc(byte[] source, int start, int length) {
+        CRC32 crc = new CRC32();
+        crc.update(source, start, length);
+        return crc.getValue() == 0xffffffffL;
+    }
+
     /** URANUS6 navigation image adds an internal CRC32 residue beyond the UBF XOR. */
     public static byte[] navigationImage(byte[] source) {
-        byte[] image = payload(source, navigationBlock(source));
-        CRC32 crc = new CRC32();
-        crc.update(image);
-        if (crc.getValue() != 0xffffffffL) {
+        Block block = navigationBlock(source);
+        int start = block.fileOffset() + block.header().payloadOffset();
+        if (!navigationCrc(source, start, block.header().length())) {
             throw new IllegalArgumentException("URANUS6 image CRC mismatch");
         }
-        return image;
+        return payload(source, block);
+    }
+
+    /**
+     * Locate a checksum-valid navigation image in a vendor package or in a raw GNS/flash dump.
+     * Raw flash positions are file offsets, not claimed physical flash addresses. The observed
+     * startup epilogue and Cortex-M vector/zero-init constraints apply to every candidate.
+     */
+    public static LocatedImage locate(byte[] source) {
+        if (source.length >= 2 && source[0] == 0x41 && source[1] == 0x54) {
+            Block block = navigationBlock(source);
+            int start = block.fileOffset() + block.header().payloadOffset();
+            int length = block.header().length();
+            if (!navigationCrc(source, start, length)) {
+                throw new IllegalArgumentException("URANUS6 image CRC mismatch");
+            }
+            byte[] image = Arrays.copyOfRange(source, start, start + length);
+            return new LocatedImage(start, length, Optional.of(block.header()), discoverStartup(image));
+        }
+
+        List<Integer> ends = new ArrayList<>();
+        int firstTailWord = word(ZERO_TAIL, 0);
+        for (int tail = 0x100; tail <= source.length - 20; tail += 4) {
+            if (word(source, tail) == firstTailWord
+                    && Arrays.equals(source, tail, tail + ZERO_TAIL.length,
+                        ZERO_TAIL, 0, ZERO_TAIL.length)) {
+                ends.add(tail + 20);
+            }
+        }
+        if (ends.isEmpty()) {
+            throw new IllegalArgumentException("No CASIC navigation startup tail");
+        }
+        LocatedImage found = null;
+        for (int start = 0; start <= source.length - 0x114; start += 4) {
+            long stack = unsignedWord(source, start);
+            long reset = unsignedWord(source, start + 4);
+            if (stack <= IMAGE_BASE + 0x114 || stack >= IMAGE_BASE + 0x1000000L
+                    || (stack & 7) != 0 || (reset & 1) == 0
+                    || reset < IMAGE_BASE || reset >= stack) {
+                continue;
+            }
+            int minimum = start + (int)Math.max(0x114, reset - IMAGE_BASE + CRC_BYTES + 1);
+            long maximum = start + stack - IMAGE_BASE - 1;
+            for (int end : ends) {
+                if (end < minimum) {
+                    continue;
+                }
+                if (end > maximum) {
+                    break;
+                }
+                int length = end - start;
+                if (!navigationCrc(source, start, length)) {
+                    continue;
+                }
+                Startup startup;
+                try {
+                    startup = discoverStartup(Arrays.copyOfRange(source, start, end));
+                } catch (IllegalArgumentException ex) {
+                    continue;
+                }
+                if (found != null) {
+                    throw new IllegalArgumentException("Multiple CASIC navigation images in raw input");
+                }
+                found = new LocatedImage(start, length, Optional.empty(), startup);
+            }
+        }
+        if (found == null) {
+            throw new IllegalArgumentException("No checksum-valid CASIC navigation image in raw input");
+        }
+        return found;
     }
 
     public static Metadata metadata(byte[] source) {
@@ -212,8 +297,7 @@ public final class CasicUbf {
     }
 
     public static byte[] decode(byte[] source) {
-        byte[] image = navigationImage(source);
-        return transform(image, discoverStartup(image).region());
+        return locate(source).decoded(source);
     }
 
     /** Consecutive Cortex-M vector table ending at the earliest code destination. */
