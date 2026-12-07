@@ -380,3 +380,18 @@ the interrupt vectors. Detection is structural for the recovered layout; it
 does not claim support for unrelated package generations. Raw input offsets
 are file offsets, not asserted physical flash addresses. The decoded
 image is intended for analysis rather than programming.
+
+### MT6761/MT8766 SSPM power-management MD32
+
+Open either the original `sspm-verified.img` partition or its extracted
+`tinysys-sspm` PT payload using **MediaTek SSPM (MT6761 MD32)**. The loader
+validates the nested section extents and the resident 32-instruction relative
+branch vector table, maps the resident program at PMEM:0 and initialized data
+immediately after the resident program in DMEM, and maps the optional DDR-backed
+CPM section at PMEM:0x16000. The latter follows the MT6761 preloader's 96 KiB
+TCM/8 KiB DDR remap configuration and is corroborated by the reference binary's
+resident-to-CPM control transfer. Diagnostic XFILE is not executable and is
+left in the original container. The loader does not infer a BSS extent,
+authenticate the signature, or assert compatibility with newer SSPM ISAs.
+Raw modem MD32 vectors are separate bare halfword indexes, not SSPM branch
+instructions. Packaged smoke verification exercises both formats.
