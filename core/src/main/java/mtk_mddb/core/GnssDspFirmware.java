@@ -76,7 +76,6 @@ public final class GnssDspFirmware {
             }
             if (valid) {
                 result.add(candidate);
-                off += candidate.byteLength() - 1;
             }
         }
         return List.copyOf(result);
