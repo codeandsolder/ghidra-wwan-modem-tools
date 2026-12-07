@@ -15,6 +15,7 @@ public final class ModemDspFirmware {
     private static final int DESCRIPTOR_BYTES = 16;
     private static final int VECTOR_BYTES = 0x80;
     private static final int XOR_BYTES = 16;
+    private static final int MD32_WORD_XOR = 0x1e;
     private static final int USIP_VECTOR_BYTES = 0x400;
     private static final int USIP_BRANCH_PREFIX = 0x400e0000;
     private static final int USIP_BRANCH_ZERO = 0x400ee000;
@@ -31,7 +32,7 @@ public final class ModemDspFirmware {
     public record Transfer(long sourceAddress, int length, long destinationAddress) {}
     public record Vector(int address, long word, int target) {}
     public record Layout(int dspHeaderOffset, int imageLength, List<Section> sections,
-            List<Transfer> usipBootstrapCopies, String codeXorMask) {}
+            List<Transfer> usipBootstrapCopies, String vectorXorMask, String codeXorMask) {}
 
     private final byte[] source;
     private final ByteBuffer view;
@@ -242,8 +243,14 @@ public final class ModemDspFirmware {
         }
         ModemDspFirmware parser = new ModemDspFirmware(source, imageLength);
         parser.parseGroups(dsp);
+        byte[] vectorMask = parser.deriveMask();
+        byte[] codeMask = vectorMask.clone();
+        for (int i = 0; i < codeMask.length; i += 4) {
+            codeMask[i] ^= MD32_WORD_XOR;
+        }
         return new Layout(dsp, imageLength, List.copyOf(parser.sections),
-            List.copyOf(parser.transfers), HexFormat.of().formatHex(parser.deriveMask()));
+            List.copyOf(parser.transfers), HexFormat.of().formatHex(vectorMask),
+            HexFormat.of().formatHex(codeMask));
     }
 
     private void parseGroups(int dsp) {
@@ -297,9 +304,37 @@ public final class ModemDspFirmware {
         }
         byte[] result = gather(source, section);
         if (decodeCode && section.xorEncoded()) {
-            applyMask(result, HexFormat.of().parseHex(layout.codeXorMask()));
+            byte[] codeMask = HexFormat.of().parseHex(layout.codeXorMask());
+            byte[] vectorMask = HexFormat.of().parseHex(layout.vectorXorMask());
+            // Only the resident vector table uses the original mask.
+            // Instructions (including all overlay code) use the second mask,
+            // independent of instruction length and start alignment.
+            for (int i = 0; i < result.length; i++) {
+                byte[] mask = section.index() == 0 && i < VECTOR_BYTES ? vectorMask : codeMask;
+                result[i] ^= mask[i % mask.length];
+            }
         }
         return result;
+    }
+
+    /** Decode nonempty resident MD32 vectors: big-endian halfword code indices. */
+    public static List<Vector> md32Vectors(byte[] resident) {
+        if (resident.length < VECTOR_BYTES) {
+            throw new IllegalArgumentException("Truncated MD32 vector table");
+        }
+        ByteBuffer view = ByteBuffer.wrap(resident).order(ByteOrder.BIG_ENDIAN);
+        List<Vector> result = new ArrayList<>();
+        for (int at = 0; at < VECTOR_BYTES; at += 4) {
+            long index = Integer.toUnsignedLong(view.getInt(at));
+            if (index != 0) {
+                long target = index * 2;
+                if (target < VECTOR_BYTES || target >= resident.length) {
+                    throw new IllegalArgumentException("MD32 vector points outside resident code");
+                }
+                result.add(new Vector(at, index, (int) target));
+            }
+        }
+        return List.copyOf(result);
     }
 
     /**

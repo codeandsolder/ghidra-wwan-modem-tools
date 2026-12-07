@@ -76,7 +76,8 @@ are retained as raw values; their complete semantics are not yet known.
 `mtk-mddb modem-dsp md1dsp` indexes the observed GFH/DSP! three-group
 USIP/RAKE/SCQ16 container, verifies logical XOR32 checksums, and reports
 physical chunk extents, destination fields, bootstrap transfers, and the
-vector-derived code XOR mask. The parser supports the observed strided
+vector and instruction XOR masks. The instruction mask differs at the first byte
+of each aligned 32-bit word; resident vectors retain the original mask. The parser supports the observed strided
 BRP/FEC overlays as well as contiguous sections. Unknown layouts are rejected.
 
 `mtk-mddb modem-dsp-extract md1dsp USIP 2 brp.bin` extracts a selected

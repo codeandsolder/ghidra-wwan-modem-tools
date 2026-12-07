@@ -75,27 +75,34 @@ tasks.register("packageExtension") {
     }
 }
 
-// Compile the pinned Teak processor into build/, never the source tree.
-def gnssSleigh = layout.projectDirectory.file('data/languages/teak.slaspec')
-def gnssSla = layout.buildDirectory.file('generated/gnss-teak/teak.sla')
-def compileGnssLanguage = tasks.register('compileGnssLanguage', JavaExec) {
-    group = 'build'
-    description = 'Compile MediaTek GNSS Teak processor'
-    inputs.files(fileTree('data/languages') { include '*.slaspec', '*.sinc' })
-    outputs.file(gnssSla)
-    mainClass = 'ghidra.Ghidra'
-    classpath = files(providers.gradleProperty('ghidraInstallDir').map { it + '/Ghidra/Framework/Utility/lib/Utility.jar' })
-    jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true',
-        '-Dapplication.settingsdir=' + layout.buildDirectory.dir('sleigh-settings/gnss-teak').get().asFile.absolutePath,
-        '-Dapplication.cachedir=' + layout.buildDirectory.dir('sleigh-cache/gnss-teak').get().asFile.absolutePath
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
-    args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', gnssSleigh.asFile.absolutePath, gnssSla.get().asFile.absolutePath
-    doFirst { gnssSla.get().asFile.parentFile.mkdirs() }
+// Compile pinned processor models into build/, never the source tree.
+def registerProcessor = { String taskName, String basename ->
+    def source = layout.projectDirectory.file("data/languages/${basename}.slaspec")
+    def compiled = layout.buildDirectory.file("generated/processors/${basename}.sla")
+    def compile = tasks.register(taskName, JavaExec) {
+        group = 'build'
+        description = "Compile MediaTek ${basename} processor"
+        inputs.files(fileTree('data/languages') { include '*.slaspec', '*.sinc' })
+        outputs.file(compiled)
+        mainClass = 'ghidra.Ghidra'
+        classpath = files(providers.gradleProperty('ghidraInstallDir').map {
+            it + '/Ghidra/Framework/Utility/lib/Utility.jar'
+        })
+        jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true',
+            '-Dapplication.settingsdir=' + layout.buildDirectory.dir("sleigh-settings/${basename}").get().asFile.absolutePath,
+            '-Dapplication.cachedir=' + layout.buildDirectory.dir("sleigh-cache/${basename}").get().asFile.absolutePath
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', source.asFile.absolutePath,
+            compiled.get().asFile.absolutePath
+        doFirst { compiled.get().asFile.parentFile.mkdirs() }
+    }
+    tasks.named('check') { dependsOn compile }
+    extensionArchive.configure {
+        from(compiled) { into 'mtk-mddb-tools/data/languages' }
+    }
 }
-tasks.named('check') { dependsOn compileGnssLanguage }
-extensionArchive.configure {
-    from(gnssSla) { into 'mtk-mddb-tools/data/languages' }
-}
+registerProcessor('compileGnssLanguage', 'teak')
+registerProcessor('compileModemMd32Language', 'md32')
 
 def verifyGnssDsp = tasks.register('verifyGnssDspImport', Exec) {
     group = 'verification'
@@ -114,4 +121,24 @@ def verifyGnssDsp = tasks.register('verifyGnssDspImport', Exec) {
 }
 if (rocksPlatform == 'linux64') {
     tasks.named('packageExtension') { dependsOn verifyGnssDsp }
+}
+
+def verifyModemDsp = tasks.register('verifyModemDspImport', Exec) {
+    group = 'verification'
+    description = 'Smoke-test packaged modem MD32 processor and overlay loader'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-modem-dsp.sh')
+    inputs.dir file('ci/ghidra_scripts')
+    inputs.file project(':core').file('src/test/java/mtk_mddb/core/ModemDspFixture.java')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-modem-dsp.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('modem-dsp-smoke').get().asFile.absolutePath
+    }
+}
+if (rocksPlatform == 'linux64') {
+    tasks.named('packageExtension') { dependsOn verifyModemDsp }
 }

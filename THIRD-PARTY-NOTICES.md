@@ -31,3 +31,10 @@ specification from [Ghidra-Rare's Teak module](https://github.com/aleph-void/AV-
 (commit 32d05a51a3e4a3bda7f2a642eafc4a3d7b794fba), derived from
 SachinVin's TeakLite-SLEIGH and Weiyi Wang's Teakra. The original license
 texts, generator source and credits are in `mediatek/third-party/teak/`.
+
+## MediaTek modem MD32 processor model
+
+The MediaTek extension includes the Apache-2.0 MD32 SLEIGH implementation
+from [cyrozap/ghidra-md32](https://github.com/cyrozap/ghidra-md32), pinned
+to commit 0d7b84207c09aac3375df0dd1592dc7f1bc161f9. The original license
+and integration notes are in `mediatek/third-party/md32/`.
