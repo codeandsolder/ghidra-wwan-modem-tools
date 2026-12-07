@@ -26,6 +26,7 @@ import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
+import mtk_mddb.core.GnssFrontendAnalysis;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -116,6 +117,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
             annotateCompensation(program, code, GnssCaptureAnalysis.analyze(decoded, image.loadAddress()));
             annotateTiming(program, code, GnssTimingAnalysis.analyze(decoded, image.loadAddress()));
             annotateCarrier(program, code, GnssCarrierAnalysis.analyze(decoded, image.loadAddress()));
+            annotateFrontend(program, code, GnssFrontendAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
@@ -203,6 +205,25 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
                     inference.romWord(), inference.role()));
         }
+    }
+
+    private static void annotateFrontend(Program program, AddressSpace code,
+            List<GnssFrontendAnalysis.HistogramVote> votes) throws InvalidInputException {
+        for (var vote : votes) {
+            Address address = code.getAddress(2L * vote.codeWord());
+            program.getSymbolTable().createLabel(address, "gnss_frontend_histogram_vote_"
+                + Integer.toHexString(vote.codeWord()), SourceType.IMPORTED);
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Counter sum DATA:%s; gain feedback votes against PAGE:%02x +/- PAGE:%02x and PAGE:%02x. "
+                + "Complementary counters: %s, threshold offset: %s. Physical ADC width and signal routing unknown.",
+                hexWords(vote.counterWords()), vote.centerOffset(), vote.firstMarginOffset(),
+                vote.secondMarginOffset(), hexWords(vote.complementaryCounterWords()),
+                vote.complementaryLimitOffset() == null ? "none" : Integer.toHexString(vote.complementaryLimitOffset())));
+        }
+    }
+
+    private static String hexWords(List<Integer> words) {
+        return String.join("/", words.stream().map(Integer::toHexString).toList());
     }
 
     private static void labelEntry(Program program, Address address, String name) throws InvalidInputException {

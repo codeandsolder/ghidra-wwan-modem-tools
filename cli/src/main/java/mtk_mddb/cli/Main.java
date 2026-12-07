@@ -20,6 +20,7 @@ import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
+import mtk_mddb.core.GnssFrontendAnalysis;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.ModemDspFirmware;
 import mtk_mddb.core.LegacyLted;
@@ -225,7 +226,7 @@ public final class Main {
     private record GnssImageSummary(int offset, int wordCount, int loadAddress, int entryAddress, int key,
             List<GnssDspRoutines.Match> routines, List<GnssDspRoutines.BitPhaseLayout> bitPhaseLayouts,
             GnssCaptureAnalysis.Result oscillatorCompensation, GnssTimingAnalysis.Result timing,
-            GnssCarrierAnalysis.Result carrierTracking) {}
+            GnssCarrierAnalysis.Result carrierTracking, List<GnssFrontendAnalysis.HistogramVote> frontendVotes) {}
 
     private static int gnssDsp(String[] args, PrintStream out) throws IOException {
         if (args.length != 2) {
@@ -240,7 +241,8 @@ public final class Main {
                 image.entryAddress(), image.key(), analysis.routines(), analysis.bitPhaseLayouts(),
                 GnssCaptureAnalysis.analyze(decoded, image.loadAddress()),
                 GnssTimingAnalysis.analyze(decoded, image.loadAddress()),
-                GnssCarrierAnalysis.analyze(decoded, image.loadAddress())));
+                GnssCarrierAnalysis.analyze(decoded, image.loadAddress()),
+                GnssFrontendAnalysis.analyze(decoded, image.loadAddress())));
         }
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(images));
