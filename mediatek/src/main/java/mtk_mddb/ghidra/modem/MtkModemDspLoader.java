@@ -155,7 +155,7 @@ public final class MtkModemDspLoader extends AbstractProgramWrapperLoader {
                     }
                 }
             }
-            Md32DelayContext.apply(program, vectorProfile, settings.monitor());
+            Md32InstructionContext.apply(program, vectorProfile, settings.monitor());
             for (var vector : ModemDspFirmware.md32Vectors(resident)) {
                 settings.monitor().checkCancelled();
                 Address address = code.getAddress(vector.address());
