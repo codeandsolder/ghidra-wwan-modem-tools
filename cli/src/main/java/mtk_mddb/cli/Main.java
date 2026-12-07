@@ -17,6 +17,7 @@ import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.MddbDatabase;
+import mtk_mddb.core.ModemDspFirmware;
 import mtk_mddb.core.LegacyLted;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
@@ -32,6 +33,9 @@ public final class Main {
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
+          mtk-mddb modem-dsp <md1dsp>
+          mtk-mddb modem-dsp-extract <md1dsp> <USIP|RAKE|SCQ16> <index> <new-output-file>
+          mtk-mddb modem-dsp-vectors <md1dsp> <0|1>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
           mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
           mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
@@ -60,6 +64,7 @@ public final class Main {
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
+                case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
@@ -164,6 +169,39 @@ public final class Main {
             }
             out.printf(Locale.ROOT, "%s: %d bytes -> %s%n", entry.name(), Files.size(target), target);
         }
+        return 0;
+    }
+
+    private static int modemDsp(String[] args, PrintStream out) throws IOException {
+        int count = switch (args[0]) {
+            case "modem-dsp-extract" -> 5;
+            case "modem-dsp-vectors" -> 3;
+            default -> 2;
+        };
+        if (args.length != count) {
+            throw new IllegalArgumentException("Invalid modem DSP command arguments");
+        }
+        byte[] source = Files.readAllBytes(Path.of(args[1]));
+        var layout = ModemDspFirmware.parse(source);
+        if ("modem-dsp-extract".equals(args[0])) {
+            byte[] data = ModemDspFirmware.extract(source, layout, args[2],
+                Integer.decode(args[3]), true);
+            Files.write(Path.of(args[4]), data, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE);
+            out.printf(Locale.ROOT, "%d logical bytes -> %s%n", data.length, args[4]);
+            return 0;
+        }
+        Object result = layout;
+        if ("modem-dsp-vectors".equals(args[0])) {
+            int core = Integer.parseInt(args[2]);
+            if (core < 0 || core > 1) {
+                throw new IllegalArgumentException("USIP resident index must be 0 or 1");
+            }
+            result = ModemDspFirmware.usipVectors(ModemDspFirmware.extract(source, layout,
+                "USIP", core, false));
+        }
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(result));
         return 0;
     }
 

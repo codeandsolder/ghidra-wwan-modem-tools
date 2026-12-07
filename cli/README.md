@@ -70,3 +70,21 @@ definitions, format strings, and parameter descriptors by their indexed
 page/record references. Pass an empty string to enumerate all definitions.
 The three parameter metadata words and the definition's size/module words
 are retained as raw values; their complete semantics are not yet known.
+
+## MediaTek modem DSP containers
+
+`mtk-mddb modem-dsp md1dsp` indexes the observed GFH/DSP! three-group
+USIP/RAKE/SCQ16 container, verifies logical XOR32 checksums, and reports
+physical chunk extents, destination fields, bootstrap transfers, and the
+vector-derived code XOR mask. The parser supports the observed strided
+BRP/FEC overlays as well as contiguous sections. Unknown layouts are rejected.
+
+`mtk-mddb modem-dsp-extract md1dsp USIP 2 brp.bin` extracts a selected
+logical section, removing storage gaps and, for encoded RAKE/SCQ16 code,
+applying the validated mask. Existing output files are not overwritten.
+
+`mtk-mddb modem-dsp-vectors md1dsp 0` enumerates recognized relative interrupt
+branches in USIP resident image 0 (or 1). The reset instruction and other
+unverified encodings are intentionally omitted. This is not a full DSP ISA
+decoder; destination fields are preserved rather than assumed to be universal
+physical addresses.
