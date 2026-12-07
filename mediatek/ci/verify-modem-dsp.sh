@@ -37,3 +37,23 @@ done
     -scriptPath "$script_dir" -postScript VerifyMtkSspmImport.java \
     > "$work/sspm.log" 2>&1 || { cat "$work/sspm.log"; exit 1; }
 rg -q "MTK_SSPM_IMPORT_OK" "$work/sspm.log" || { cat "$work/sspm.log"; exit 1; }
+
+# USIP uses raw evidence rather than the unrelated MD32 instruction set.
+cat > "$work/usip-symbols.txt" <<'SYMBOLS'
+# 0x10 DSP_USIP1 FEC_TX_LTE_ROCODE
+overlay_name 0x07101470 f
+# 0x20 DSP_USIP1
+caller 0x07101440 f
+callee 0x07101460 f
+# 0x30 DSP_USIP0
+other_core 0x07001470 f
+SYMBOLS
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" USIP \
+    -import "$work/synthetic.dsp" -loader MtkUsipFirmwareLoader -loader-usipCore 1 \
+    -noanalysis -scriptPath "$script_dir" \
+    -postScript AnnotateMtkUsipFirmware.java "$work/usip-symbols.txt" \
+    -postScript VerifyMtkUsipImport.java > "$work/usip.log" 2>&1 || { cat "$work/usip.log"; exit 1; }
+rg -q "MTK_USIP_IMPORT_OK" "$work/usip.log" || { cat "$work/usip.log"; exit 1; }
