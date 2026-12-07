@@ -16,6 +16,7 @@ import ghidra.program.model.symbol.SourceType;
 
 /** Specimen-specific evidence labels, deliberately gated by the full decoded image hash. */
 public class AnnotateCasicFirmware extends GhidraScript {
+    private static final String CONTROL_REGISTER = "control";
     private static final String HASH = "8888272500188ff9b7260a1cb05f9bc634018455821d0f827a41b13733a53ac9";
     private static final CategoryPath MMIO_CATEGORY = new CategoryPath("/CASIC/AT6668-V6380");
 
@@ -67,7 +68,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
 
     private void mapPeripherals() throws Exception {
         var tracking = layout("TrackingSlot", 0x80);
-        register(tracking, 0x00, "control", "Enable command last; stop word 0x06000000.");
+        register(tracking, 0x00, CONTROL_REGISTER, "Enable command last; stop word 0x06000000.");
         register(tracking, 0x04, "carrier_nco", "32-bit carrier NCO command.");
         register(tracking, 0x08, "code_nco", "Carrier-aided code NCO command.");
         register(tracking, 0x0c, "correlation_config", "Tap and mode configuration.");
@@ -88,7 +89,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
         peripheral(0x500c0000L, "CASIC_MEASUREMENTS", measurement, 48);
 
         var acquisition = layout("AcquisitionSlot", 0x100);
-        register(acquisition, 0, "control", "Start command last; stop word 0xc00.");
+        register(acquisition, 0, CONTROL_REGISTER, "Start command last; stop word 0xc00.");
         register(acquisition, 4, "carrier_nco", "Tracking carrier command divided by 256, truncated.");
         register(acquisition, 8, "code_nco", "Acquisition-specific scaled code command.");
         register(acquisition, 0xc, "search_config", "Copied acquisition configuration.");
@@ -103,7 +104,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
         peripheral(0x50028000L, "CASIC_ACQUISITION", acquisition, 2);
 
         var aux = layout("AuxAcquisitionSlot", 0x40);
-        register(aux, 0, "control", "Start configuration; zero stops.");
+        register(aux, 0, CONTROL_REGISTER, "Start configuration; zero stops.");
         register(aux, 4, "status", "Result status returned to software.");
         register(aux, 8, "first_result", "Low24 result, bits24..30 auxiliary metadata.");
         register(aux, 0xc, "second_result", "Low24 result.");
@@ -153,7 +154,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
         peripheral(0x41000000L, "CASIC_DMA", dma, 12);
 
         var periodicTimer = layout("PeriodicTimer", 0x14);
-        register(periodicTimer, 0, "control", "Stock 0x000c00ff.");
+        register(periodicTimer, 0, CONTROL_REGISTER, "Stock 0x000c00ff.");
         register(periodicTimer, 4, "period", "Stock initialization 208000000.");
         register(periodicTimer, 0xc, "irq_ack", "IRQ58 writes 1.");
         register(periodicTimer, 0x10, "configuration_10", "Stock clears before start.");
@@ -182,7 +183,7 @@ public class AnnotateCasicFirmware extends GhidraScript {
         peripheral(0x50000000L, "CASIC_BASEBAND_FRONTEND", bb, 1);
 
         var detector = layout("InterferenceMonitor", 0x5c);
-        register(detector, 0, "control", "Stock initialization 0x5863.");
+        register(detector, 0, CONTROL_REGISTER, "Stock initialization 0x5863.");
         registers(detector, 4, 4, "source_nco", "Per-source NCO command.");
         registers(detector, 0x14, 4, "source_config", "Per-source configuration words.");
         registers(detector, 0x24, 4, "source_threshold", "0xc0001a7a OR threshold shifted left 14.");
