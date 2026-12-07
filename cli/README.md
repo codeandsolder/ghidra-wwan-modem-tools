@@ -93,3 +93,11 @@ branches in USIP resident image 0 (or 1). The reset instruction and other
 unverified encodings are intentionally omitted. This is not a full DSP ISA
 decoder; destination fields are preserved rather than assumed to be universal
 physical addresses.
+
+`mtk-mddb modem-dsp-accessors md1dsp 1` recognizes complete USIP
+shared-configuration accessor forms using cross-ISA evidence from matching
+MT6761-family MIPS and USIP functions. Results give resident byte offsets,
+instruction-form extents, member offsets and record strides (zero for a fixed
+member). The scanner does not assert a runtime base address, argument width,
+or general USIP instruction semantics. Match against the firmware's DSP symbols
+before interpreting results.
