@@ -43,6 +43,9 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyNestedLoops(pmem.getAddress(0x180));
         verifyDelayedLoops(pmem.getAddress(0x1a0));
         verifyAlternativeLoops(pmem.getAddress(0x200));
+        verifyFieldUpdate(pmem.getAddress(0x220));
+        verifyMinMax(pmem.getAddress(0x250));
+        verifyRoundOperands(pmem.getAddress(0x268));
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
@@ -374,6 +377,86 @@ public class VerifyMtkModemImport extends GhidraScript {
                 || !"vsync".equals(sync.getMnemonicString()) || !"wait".equals(wait.getMnemonicString())
                 || !sync.getFallThrough().equals(start.add(4)) || !wait.getFallThrough().equals(start.add(8))) {
             throw new IllegalStateException("SCQ16 wait operation lost resume control flow");
+        }
+    }
+
+    private void verifyFieldUpdate(Address start) throws Exception {
+        disassemble(start);
+        int[] widths = {1, 4, 6, 7, 8, 10, 16, 16, 24, 31, 31, 16};
+        int[] starts = {6, 16, 0, 8, 24, 22, 0, 16, 8, 0, 1, 8};
+        int[] values = {0, -1, 0x12345678, 0x89abcdef, Integer.MIN_VALUE, Integer.MAX_VALUE};
+        for (int i = 0; i < widths.length; i++) {
+            for (int dst : values) {
+                for (int src : values) {
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r1", BigInteger.valueOf(Integer.toUnsignedLong(dst)));
+                        emu.writeRegister("r6", BigInteger.valueOf(Integer.toUnsignedLong(src)));
+                        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(start.add(4L * i).getOffset()));
+                        // Independent bit-by-bit reference, including register aliasing.
+                        int input = i == widths.length - 1 ? dst : src;
+                        int expected = dst;
+                        for (int bit = 0; bit < widths[i]; bit++) {
+                            int mask = 1 << (starts[i] + bit);
+                            expected = (input & (1 << bit)) != 0 ? expected | mask : expected & ~mask;
+                        }
+                        if (!emu.step(monitor) || emu.readRegister("r1").intValue() != expected) {
+                            throw new IllegalStateException("Incorrect field update at " + start.add(4L * i));
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyMinMax(Address start) throws Exception {
+        disassemble(start);
+        int[] values = {Integer.MIN_VALUE, -32768, -1, 0, 1, 32767, Integer.MAX_VALUE};
+        for (int i = 0; i < 6; i++) {
+            for (int lhs : values) {
+                for (int rhs : values) {
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r6", BigInteger.valueOf(Integer.toUnsignedLong(lhs)));
+                        emu.writeRegister("r7", BigInteger.valueOf(Integer.toUnsignedLong(rhs)));
+                        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(start.add(4L * i).getOffset()));
+                        String dst = new String[] {"r1", "r6", "r7"}[i % 3];
+                        int expected = i < 3 ? Math.max(lhs, rhs) : Math.min(lhs, rhs);
+                        if (!emu.step(monitor) || emu.readRegister(dst).intValue() != expected) {
+                            throw new IllegalStateException("Incorrect signed min/max at " + start.add(4L * i));
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyRoundOperands(Address start) throws Exception {
+        disassemble(start);
+        for (int i = 0; i < 2; i++) {
+            Address address = start.add(4L * i);
+            var insn = getInstructionAt(address);
+            if (insn == null || !insn.getMnemonicString().equals(i == 0 ? "rnds" : "rndu")
+                    || !address.add(4).equals(insn.getFallThrough())) {
+                throw new IllegalStateException("Rounding operation lost scalar flow");
+            }
+            var reg = currentProgram.getRegister(i == 0 ? "r8" : "r1");
+            boolean found = false;
+            for (var op : insn.getPcode()) {
+                if (op.getOpcode() == PcodeOp.CALLOTHER && op.getInput(1).getAddress().equals(reg.getAddress())
+                        && op.getInput(2).getOffset() == (i == 0 ? 0x20f : 0x20d)
+                        && op.getInput(3).getOffset() == (i == 0 ? 1 : 0)
+                        && op.getOutput().getAddress().equals(reg.getAddress())) {
+                    found = true;
+                }
+            }
+            if (!found) {
+                throw new IllegalStateException("Rounding operation lost source/control/result");
+            }
         }
     }
 
