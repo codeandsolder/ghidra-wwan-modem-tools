@@ -36,6 +36,10 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyIo(pmem.getAddress(0xd0));
         verifyByteStore(pmem.getAddress(0xdc));
         verifyPairs(pmem.getAddress(0xe0));
+        if ("SCQ16".equals(group)) {
+            verifyVu(pmem.getAddress(0x100));
+            verifyScqScalar(pmem.getAddress(0x10c));
+        }
         println("MTK_MODEM_IMPORT_OK " + group);
     }
 
@@ -130,4 +134,44 @@ public class VerifyMtkModemImport extends GhidraScript {
             throw new IllegalStateException("Incorrect paired delayed return");
         }
     }
+
+    private void verifyVu(Address start) throws Exception {
+        disassemble(start);
+        var read = getInstructionAt(start);
+        var write = getInstructionAt(start.add(4));
+        var pair = getInstructionAt(start.add(8));
+        if (read == null || write == null || pair == null
+                || !"vread".equals(read.getMnemonicString())
+                || !"vwrite".equals(write.getMnemonicString())
+                || !"r1".equals(read.getDefaultOperandRepresentation(0))
+                || !"r7".equals(write.getDefaultOperandRepresentation(2))
+                || read.getScalar(1).getUnsignedValue() != 2
+                || read.getScalar(2).getUnsignedValue() != 15
+                || write.getScalar(0).getUnsignedValue() != 6
+                || write.getScalar(1).getUnsignedValue() != 1
+                || !pair.toString().contains("bset16") || !pair.toString().contains("j16")) {
+            throw new IllegalStateException("Incorrect SCQ16 vector-register or high ALU class decode");
+        }
+    }
+    private void verifyScqScalar(Address start) throws Exception {
+        disassemble(start);
+        var half = getInstructionAt(start);
+        var word = getInstructionAt(start.add(4));
+        var unsigned = getInstructionAt(start.add(8));
+        var signed = getInstructionAt(start.add(12));
+        if (half == null || word == null || unsigned == null || signed == null
+                || !"addsh".equals(half.getMnemonicString())
+                || !"addsh".equals(word.getMnemonicString())
+                || half.getScalar(3).getUnsignedValue() != 1
+                || word.getScalar(3).getUnsignedValue() != 2
+                || !"fxtu".equals(unsigned.getMnemonicString())
+                || !"fxts".equals(signed.getMnemonicString())
+                || unsigned.getScalar(2).getUnsignedValue() != 1
+                || unsigned.getScalar(3).getUnsignedValue() != 16
+                || signed.getScalar(2).getUnsignedValue() != 5
+                || signed.getScalar(3).getUnsignedValue() != 10) {
+            throw new IllegalStateException("Incorrect SCQ16 scalar extension decoding");
+        }
+    }
+
 }

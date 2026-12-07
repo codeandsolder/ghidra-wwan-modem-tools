@@ -1,9 +1,9 @@
 # Shared normal/bundled instruction constructors.
 # 16-bit NOP.
-$(HALF_TABLE):"nop16" is $(HALF_FIELDS)op_15_0=0x8000 {}
+$(HALF_TABLE):"nop16" is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_0=0x0 {}
 
 # AND an unsigned immediate with a register between r1 and r8 to a register between r1 and r8.
-with: $(HALF_FIELDS)op_15_9=0b1000000 {
+with: $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_9=0x0 {
 	$(HALF_TABLE):"and16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #mask is ($(HALF_FIELDS)op_8_6=1 | $(HALF_FIELDS)op_8_6=2 | $(HALF_FIELDS)op_8_6=3 | $(HALF_FIELDS)op_8_6=4) & $(HALF_FIELDS)op_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ mask = (1 << $(HALF_FIELDS)op_8_6) - 1; ] { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 & mask; }
 	$(HALF_TABLE):"and16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #mask is $(HALF_FIELDS)op_8_6=5 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ mask = 0xff; ] { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 & mask; }
 	$(HALF_TABLE):"and16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #mask is $(HALF_FIELDS)op_8_6=6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ mask = 0xff00; ] { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 & mask; }
@@ -11,97 +11,97 @@ with: $(HALF_FIELDS)op_15_9=0b1000000 {
 }
 
 # Shift register left (logical) by an immediate.
-$(HALF_TABLE):"sll16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_8_6 is $(HALF_FIELDS)op_15_9=0b1000001 & $(HALF_FIELDS)imm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 {
+$(HALF_TABLE):"sll16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_8_6 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_9=0x1 & $(HALF_FIELDS)imm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 {
 	$(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 << $(HALF_FIELDS)imm_8_6;
 }
 
 # ADD two registers.
-$(HALF_TABLE):"add16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_FIELDS)op_15_9=0b1000010 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 + $(HALF_FIELDS)rm_r1_r8_8_6; }
+$(HALF_TABLE):"add16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_9=0x2 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rm_r1_r8_5_3 + $(HALF_FIELDS)rm_r1_r8_8_6; }
 
 # Add a signed immediate to a register.
-$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)simm_8_4 is $(HALF_FIELDS)op_15_9=0b1000011 & $(HALF_FIELDS)simm_8_4 & $(HALF_FIELDS)rn {
+$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)simm_8_4 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_9=0x3 & $(HALF_FIELDS)simm_8_4 & $(HALF_FIELDS)rn {
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)rn + $(HALF_FIELDS)simm_8_4;
 }
 
 # ADD two registers.
-$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x88 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn + $(HALF_FIELDS)rm; }
+$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x8 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn + $(HALF_FIELDS)rm; }
 
 # SUB two registers.
-$(HALF_TABLE):"sub16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x89 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn - $(HALF_FIELDS)rm; }
+$(HALF_TABLE):"sub16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x9 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn - $(HALF_FIELDS)rm; }
 
 # AND two registers.
-$(HALF_TABLE):"and16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x8a & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn & $(HALF_FIELDS)rm; }
+$(HALF_TABLE):"and16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0xa & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn & $(HALF_FIELDS)rm; }
 
 # OR two registers.
-$(HALF_TABLE):"or16"  $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x8b & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn | $(HALF_FIELDS)rm; }
+$(HALF_TABLE):"or16"  $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0xb & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn | $(HALF_FIELDS)rm; }
 
 # XOR two registers.
-$(HALF_TABLE):"xor16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x8c & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn ^ $(HALF_FIELDS)rm; }
+$(HALF_TABLE):"xor16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0xc & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = $(HALF_FIELDS)rn ^ $(HALF_FIELDS)rm; }
 
 # Count leading zeros. Starting from the most significant bit in $(HALF_FIELDS)rm, count the
 # number of contiguous zero bits and store that count in $(HALF_FIELDS)rn.
-$(HALF_TABLE):"clz16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x8d & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = lzcount($(HALF_FIELDS)rm); }
+$(HALF_TABLE):"clz16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0xd & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { $(HALF_FIELDS)rn = lzcount($(HALF_FIELDS)rm); }
 
 # Shift register right (arithmetic) by an immediate.
-$(HALF_TABLE):"sra16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)imm_7_4 is $(HALF_FIELDS)op_15_8=0x90 & $(HALF_FIELDS)imm_7_4 & $(HALF_FIELDS)rn {
+$(HALF_TABLE):"sra16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)imm_7_4 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x10 & $(HALF_FIELDS)imm_7_4 & $(HALF_FIELDS)rn {
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)rn s>> $(HALF_FIELDS)imm_7_4;
 }
 
 # Shift register left by an immediate.
-$(HALF_TABLE):"sll16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)imm_7_4 is $(HALF_FIELDS)op_15_8=0x91 & $(HALF_FIELDS)imm_7_4 & $(HALF_FIELDS)rn {
+$(HALF_TABLE):"sll16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)imm_7_4 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x11 & $(HALF_FIELDS)imm_7_4 & $(HALF_FIELDS)rn {
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)rn << $(HALF_FIELDS)imm_7_4;
 }
 
 # Add an unsigned immediate to the stack pointer.
-$(HALF_TABLE):"addsp16" r14, #offset is r14 & $(HALF_FIELDS)op_15_8=0x92 & $(HALF_FIELDS)imm_7_0 [
+$(HALF_TABLE):"addsp16" r14, #offset is r14 & $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x12 & $(HALF_FIELDS)imm_7_0 [
 	offset = $(HALF_FIELDS)imm_7_0 * 4;
 ] {
 	r14 = r14 + offset;
 }
 
 # Move data from register to register.
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0x93 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn {
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_8=0x13 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn {
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)rm;
 }
 
 # Add an unsigned immediate to the stack pointer and store it in a register.
-$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, r14, #offset is r14 & $(HALF_FIELDS)op_15_10=0b100101 & $(HALF_FIELDS)imm_9_4 & $(HALF_FIELDS)rn [
+$(HALF_TABLE):"add16" $(HALF_FIELDS)rn, r14, #offset is r14 & $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_10=0x5 & $(HALF_FIELDS)imm_9_4 & $(HALF_FIELDS)rn [
 	offset = -0x100 + $(HALF_FIELDS)imm_9_4 * 4;
 ] {
 	$(HALF_FIELDS)rn = r14 + offset;
 }
 
 # Move immediate to register.
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)simm_10_4 is $(HALF_FIELDS)op_15_11=0b10011 & $(HALF_FIELDS)simm_10_4 & $(HALF_FIELDS)rn {
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)simm_10_4 is $(HALF_CLASS)=0 & $(HALF_FIELDS)op_12_11=0x3 & $(HALF_FIELDS)simm_10_4 & $(HALF_FIELDS)rn {
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)simm_10_4;
 }
 
-$(HALF_TABLE):"xtd16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #const is $(HALF_FIELDS)op_15_7=0b110000000 & $(HALF_FIELDS)imm_6_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ const = 8 + 8 * $(HALF_FIELDS)imm_6_6; ] unimpl
+$(HALF_TABLE):"xtd16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #const is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x0 & $(HALF_FIELDS)imm_6_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ const = 8 + 8 * $(HALF_FIELDS)imm_6_6; ] unimpl
 
-$(HALF_TABLE):"mv16" a0l, $(HALF_FIELDS)rn_r1_r8 is $(HALF_FIELDS)op_15_3=0b1100000010000 & $(HALF_FIELDS)rn_r1_r8 & a0l { a0l = $(HALF_FIELDS)rn_r1_r8; }
-$(HALF_TABLE):"mv16" a0h, $(HALF_FIELDS)rn_r1_r8 is $(HALF_FIELDS)op_15_3=0b1100000010001 & $(HALF_FIELDS)rn_r1_r8 & a0h { a0h = $(HALF_FIELDS)rn_r1_r8; }
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, a0l is $(HALF_FIELDS)op_15_3=0b1100000010010 & $(HALF_FIELDS)rn_r1_r8 & a0l { $(HALF_FIELDS)rn_r1_r8 = a0l; }
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, a0h is $(HALF_FIELDS)op_15_3=0b1100000010011 & $(HALF_FIELDS)rn_r1_r8 & a0h { $(HALF_FIELDS)rn_r1_r8 = a0h; }
+$(HALF_TABLE):"mv16" a0l, $(HALF_FIELDS)rn_r1_r8 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x10 & $(HALF_FIELDS)rn_r1_r8 & a0l { a0l = $(HALF_FIELDS)rn_r1_r8; }
+$(HALF_TABLE):"mv16" a0h, $(HALF_FIELDS)rn_r1_r8 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x11 & $(HALF_FIELDS)rn_r1_r8 & a0h { a0h = $(HALF_FIELDS)rn_r1_r8; }
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, a0l is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x12 & $(HALF_FIELDS)rn_r1_r8 & a0l { $(HALF_FIELDS)rn_r1_r8 = a0l; }
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, a0h is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x13 & $(HALF_FIELDS)rn_r1_r8 & a0h { $(HALF_FIELDS)rn_r1_r8 = a0h; }
 
-$(HALF_TABLE):"mac16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc1 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { a0 = a0 + (sext($(HALF_FIELDS)rn) * sext($(HALF_FIELDS)rm)); }
+$(HALF_TABLE):"mac16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x1 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { a0 = a0 + (sext($(HALF_FIELDS)rn) * sext($(HALF_FIELDS)rm)); }
 
-$(HALF_TABLE):"maxv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc2 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { local lo:2 = $(HALF_FIELDS)rm:2; local hi:2 = $(HALF_FIELDS)rm[16,16]; $(HALF_FIELDS)rn = sext(lo); if (lo s>= hi) goto <done>; $(HALF_FIELDS)rn = sext(hi); <done> }
-$(HALF_TABLE):"minv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc3 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { local lo:2 = $(HALF_FIELDS)rm:2; local hi:2 = $(HALF_FIELDS)rm[16,16]; $(HALF_FIELDS)rn = sext(lo); if (lo s<= hi) goto <done>; $(HALF_FIELDS)rn = sext(hi); <done> }
+$(HALF_TABLE):"maxv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x2 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { local lo:2 = $(HALF_FIELDS)rm:2; local hi:2 = $(HALF_FIELDS)rm[16,16]; $(HALF_FIELDS)rn = sext(lo); if (lo s>= hi) goto <done>; $(HALF_FIELDS)rn = sext(hi); <done> }
+$(HALF_TABLE):"minv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x3 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { local lo:2 = $(HALF_FIELDS)rm:2; local hi:2 = $(HALF_FIELDS)rm[16,16]; $(HALF_FIELDS)rn = sext(lo); if (lo s<= hi) goto <done>; $(HALF_FIELDS)rn = sext(hi); <done> }
 
-$(HALF_TABLE):"max16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc4 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s>= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
-$(HALF_TABLE):"min16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc5 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s<= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
+$(HALF_TABLE):"max16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x4 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s>= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
+$(HALF_TABLE):"min16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x5 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s<= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
 
-$(HALF_TABLE):"maxd16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc6 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
-$(HALF_TABLE):"mind16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_15_8=0xc7 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
+$(HALF_TABLE):"maxd16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x6 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
+$(HALF_TABLE):"mind16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x7 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
 
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)csrn, $(HALF_FIELDS)rm_r1_r8_6_4 is $(HALF_FIELDS)op_15_7=0b110010000 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)csrn { $(HALF_FIELDS)csrn = $(HALF_FIELDS)rm_r1_r8_6_4; }
-$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)csrm_6_3 is $(HALF_FIELDS)op_15_7=0b110010001 & $(HALF_FIELDS)csrm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)csrm_6_3; }
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)csrn, $(HALF_FIELDS)rm_r1_r8_6_4 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x10 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)csrn { $(HALF_FIELDS)csrn = $(HALF_FIELDS)rm_r1_r8_6_4; }
+$(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)csrm_6_3 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x11 & $(HALF_FIELDS)csrm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)csrm_6_3; }
 
-$(HALF_TABLE):"bset16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_FIELDS)op_15_7=0b110010010 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 | (1 << $(HALF_FIELDS)imm_6_3); }
-$(HALF_TABLE):"bclr16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_FIELDS)op_15_7=0b110010011 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 & ~(1 << $(HALF_FIELDS)imm_6_3); }
-$(HALF_TABLE):"btgl16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_FIELDS)op_15_7=0b110010100 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 ^ (1 << $(HALF_FIELDS)imm_6_3); }
+$(HALF_TABLE):"bset16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x12 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 | (1 << $(HALF_FIELDS)imm_6_3); }
+$(HALF_TABLE):"bclr16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x13 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 & ~(1 << $(HALF_FIELDS)imm_6_3); }
+$(HALF_TABLE):"btgl16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x14 & $(HALF_FIELDS)imm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8 ^ (1 << $(HALF_FIELDS)imm_6_3); }
 
-$(HALF_TABLE):"rnds16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_FIELDS)op_15_9=0b1100110 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
-$(HALF_TABLE):"rndu16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_FIELDS)op_15_9=0b1100111 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
+$(HALF_TABLE):"rnds16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_9=0x6 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
+$(HALF_TABLE):"rndu16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_9=0x7 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
 
-$(HALF_TABLE):"osl16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_9_6 is $(HALF_FIELDS)op_15_10=0b110100 & $(HALF_FIELDS)imm_9_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
+$(HALF_TABLE):"osl16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_9_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_10=0x4 & $(HALF_FIELDS)imm_9_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl

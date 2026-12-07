@@ -45,6 +45,9 @@ define context contextreg
 	end_of_loop = (2, 2) noflow
 	# Set by the loader when the first of two delay instructions is 32 bits.
 	delay2_long_first = (3, 3) noflow
+
+	# SCQ16 moves the scalar-pair tag out of the vector opcode space.
+	scq16 = (4, 4)
 ;
 
 define token instr32(32) endian=big
@@ -70,11 +73,14 @@ define token instr32(32) endian=big
 	imm_21_17 = (17, 21)
 	imm_19_8 = (8, 19)
 	imm_18_14 = (14, 18)
+    field_width = (14, 18)
 	imm_18_9 = (9, 18)
 	imm_17_13 = (13, 17)
 	imm_16_12 = (12, 16)
 	imm_15_0 = (0, 15)
 	imm_12_12 = (12, 12)
+	vu_bank = (8, 11)
+	vu_index = (4, 7)
 	imm_13_9 = (9, 13)
 	imm_12_8 = (8, 12)
 	imm_11_4 = (4, 11)
@@ -96,16 +102,20 @@ define token instr32(32) endian=big
 ;
 
 define token instr16(16) endian=big
+    a_class = (14, 14)
+    a_tag_low = (13, 13)
+    op_12_0 = (0, 12)
+    op_12_3 = (3, 12)
+    op_12_7 = (7, 12)
+    op_12_8 = (8, 12)
+    op_12_9 = (9, 12)
+    op_12_10 = (10, 12)
+    op_12_11 = (11, 12)
 	op_15_15 = (15, 15)
-	op_15_11 = (11, 15)
-	op_15_10 = (10, 15)
-	op_15_9 = (9, 15)
-	op_15_8 = (8, 15)
-	op_15_7 = (7, 15)
+
 	op_15_6 = (6, 15)
 	op_15_4 = (4, 15)
-	op_15_3 = (3, 15)
-	op_15_0 = (0, 15)
+
 	op_14_10 = (10, 14)
 	op_14_9 = (9, 14)
 	op_14_8 = (8, 14)
@@ -153,16 +163,19 @@ attach variables [ csrd csrs1 csrn csrm_6_3 ] [
 	sr ipc isr _ lf ls0 le0 lc0 ls1 le1 lc1 ls2 le2 lc2 _ _
 ];
 
-
 define token instrpair(32) endian=big
     pair_tag = (30, 31)
-    p_op_15_11 = (26, 30)
-    p_op_15_10 = (25, 30)
-    p_op_15_9 = (24, 30)
-    p_op_15_8 = (23, 30)
-    p_op_15_7 = (22, 30)
-    p_op_15_3 = (18, 30)
-    p_op_15_0 = (15, 30)
+    pair_scq_tag = (29, 31)
+    p_a_class = (29, 29)
+    p_a_tag_low = (28, 28)
+    q_a_class = (28, 28)
+    p_op_12_0 = (15, 27)
+    p_op_12_3 = (18, 27)
+    p_op_12_7 = (22, 27)
+    p_op_12_8 = (23, 27)
+    p_op_12_9 = (24, 27)
+    p_op_12_10 = (25, 27)
+    p_op_12_11 = (26, 27)
     p_op_8_6 = (21, 23)
     p_imm_9_6 = (21, 24)
     p_imm_9_4 = (19, 24)
@@ -237,7 +250,8 @@ define pcodeop ieoff;
 define pcodeop ior;
 define pcodeop iow;
 define pcodeop swi;
-
+define pcodeop vu_read;
+define pcodeop vu_write;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -252,7 +266,6 @@ define pcodeop swi;
 }
 
 with: phase=1 {
-
 
 # 32-bit instructions
 
@@ -1015,6 +1028,42 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	call [rd];
 }
 
+# SCQ16 vector-unit register interface. Direction, bank, index and
+# GPR fields are established by the exception-dump loops and callers
+# that initialize vector-unit state. The logical register functions
+# are deliberately not assigned unverified architectural names.
+with: scq16=1 {
+# Address arithmetic: MPU region tables and the UDF per-context cache
+# establish a four-byte stride for opcode 0x07803. The 0x07802
+# form addresses arrays of halfwords. The other opcode classes remain unknown.
+:addsh rd, rs1, rs2, #shift is op_31_12=0x07802 & rs2 & rs1 & rd [ shift=1; ] {
+    rd = rs1 + (rs2 << shift);
+}
+:addsh rd, rs1, rs2, #shift is op_31_12=0x07803 & rs2 & rs1 & rd [ shift=2; ] {
+    rd = rs1 + (rs2 << shift);
+}
+
+# Same field operands as RAKE's fxtu/fxts, independently matched in
+# _mos_SaveExceptionLogTraceBuffer on both DSPs. Width zero is not established.
+:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0xf4 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd {
+    rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1);
+}
+:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0xf4 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
+    local shift:4 = 32 - imm_18_14;
+    rd = ((rs1 >> imm_13_9) << shift) s>> shift;
+}
+
+:vread rd, #vu_bank, #vu_index is op_31_13=0x1000 & imm_12_12=1 & vu_bank & vu_index & rd {
+    rd = vu_read(vu_bank:4, vu_index:4);
+}
+
+:vwrite #vu_bank, #vu_index, rd is op_31_13=0x1000 & imm_12_12=0 & vu_bank & vu_index & rd {
+    vu_write(vu_bank:4, vu_index:4, rd);
+}
+}
+
+with: scq16=0 {
+
 # Copy the (signed) max of the values of two registers into a register.
 :max rd, rs1, rs2 is op_31_12=0x20000 & rs2 & rs1 & rd { rd = rs1; if (rs1 s>= rs2) goto inst_next; rd = rs2; }
 
@@ -1083,11 +1132,12 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 
 :fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & imm_17_13 & imm_12_8 & rs1 & rd unimpl
 
-:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd unimpl
-:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd unimpl
+:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
+:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }
 
 :fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000000 & imm_21_17 & imm_16_12 & imm_11_4 & rd unimpl
 
+}
 
 # Standalone scalar halfwords.
 @define HALF_TABLE ""
@@ -1100,7 +1150,11 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 @define READ_PATTERN_rn_r1_r8 ""
 @define READ_PATTERN_rm_r1_r8_5_3 ""
 @define READ_PATTERN_rm_r1_r8_6_4 ""
+@define HALF_CLASS "a_class"
+with: op_15_15=1 & a_tag_low=0 {
 @include "md32_16a.sinc"
+}
+@undef HALF_CLASS
 with: op_15_15=1 {
 @include "md32_16b.sinc"
 }
@@ -1115,12 +1169,22 @@ with: op_15_15=1 {
 @undef READ_PATTERN_rm_r1_r8_5_3
 @undef READ_PATTERN_rm_r1_r8_6_4
 
-# A pair is a single 32-bit issue group. The first logical halfword
-# occupies bits 30:15; the second has an implicit high bit of one.
-# Both constructors use the same semantics as their scalar equivalents.
+# RAKE pair: tag 01, first opcode class at bit 29, reserved bit 28=0.
+# SCQ16 pair: tag 001, first opcode class at bit 28.
+# In both cases the remaining 13 first-slot bits occupy 27:15;
+# second slot has an implicit high bit of one.
 @define HALF_TABLE "pair_first"
 @define HALF_FIELDS "p_"
+@define HALF_CLASS "p_a_class"
+with: scq16=0 & p_a_tag_low=0 {
 @include "md32_16a.sinc"
+}
+@undef HALF_CLASS
+@define HALF_CLASS "q_a_class"
+with: scq16=1 {
+@include "md32_16a.sinc"
+}
+@undef HALF_CLASS
 @undef HALF_TABLE
 @undef HALF_FIELDS
 @define HALF_TABLE "pair_second"
@@ -1145,7 +1209,7 @@ with: op_15_15=1 {
 @undef READ_PATTERN_rm_r1_r8_5_3
 @undef READ_PATTERN_rm_r1_r8_6_4
 
-:^pair_first^" || "^pair_second is pair_tag=1 & pair_first & pair_second {
+:^pair_first^" || "^pair_second is ((scq16=0 & pair_tag=1) | (scq16=1 & pair_scq_tag=1)) & pair_first & pair_second {
     # Both slots consume the original register values. Firmware contains
     # pairs such as mv16 r1,0 || load r8,[r1] that read the old pointer.
     old_r0 = r0;
