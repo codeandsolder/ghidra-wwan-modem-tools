@@ -13,11 +13,15 @@ class WmtBluetoothFirmwareTest {
     @Test
     void mapsIndependentNds32RegionsAndSkipsPadding() {
         var image = WmtBluetoothFirmware.parse(WmtBluetoothFixture.image());
-        assertEquals(new WmtBluetoothFirmware.Region(96, 0x100, 0xf0080000L, 0xf0080020L),
+        assertEquals(new WmtBluetoothFirmware.Region(96, 0x180, 0xf0080030L, 0xf00800b0L),
             image.emi());
-        assertEquals(new WmtBluetoothFirmware.Region(0x1a0, 0x200, 0x28000, 0x28020),
+        assertEquals(new WmtBluetoothFirmware.Region(0x220, 0x1e0, 0x22800, 0x22820),
             image.local());
-        assertEquals(0x3a0, image.trailerOffset());
+        assertEquals(0x420, image.trailerOffset());
+        assertEquals(new WmtBluetoothFirmware.DataRegion(0x400, 0x20, 0x02011000),
+            image.localData());
+        assertEquals(new WmtBluetoothFirmware.Initialization(0x1c0, 0x20,
+            0xf0090000L, 0xf0090020L, 0x40), image.initialization().orElseThrow());
         assertEquals("20200407161308", image.buildDate());
     }
 
@@ -37,6 +41,36 @@ class WmtBluetoothFirmwareTest {
     void acceptsBuildTrailerWithoutDictionary() throws IOException {
         byte[] bytes = Arrays.copyOf(WmtBluetoothFixture.image(), WmtBluetoothFixture.TRAILER + 0x80);
         assertTrue(WmtBluetoothFirmware.diagnostics(bytes, WmtBluetoothFirmware.parse(bytes)).isEmpty());
+    }
+
+    @Test
+    void doesNotInventRelocationWhenStartupCopyLoopIsAbsent() {
+        byte[] bytes = WmtBluetoothFixture.image();
+        bytes[96 + 12 + 30] ^= 1;
+        var image = WmtBluetoothFirmware.parse(bytes);
+        assertTrue(image.initialization().isEmpty());
+    }
+
+    @Test
+    void derivesLocalCodeAndDataBasesFromDescriptor() {
+        byte[] bytes = WmtBluetoothFixture.image();
+        var b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.putInt(68, 0x23800).putInt(72, 0x02012000);
+        b.order(java.nio.ByteOrder.BIG_ENDIAN).putInt(WmtBluetoothFixture.LOCAL_OFFSET, 0x46000023);
+        var image = WmtBluetoothFirmware.parse(bytes);
+        assertEquals(0x23800, image.local().address());
+        assertEquals(0x23820, image.local().entry());
+        assertEquals(0x02012000, image.localData().address());
+    }
+
+    @Test
+    void infersGpAndBssFromLocalZeroFillAndIndependentAddressEvidence() {
+        byte[] bytes = WmtBluetoothFixture.imageWithLocalInitialization();
+        var image = WmtBluetoothFirmware.parse(bytes);
+        assertEquals(new WmtBluetoothFirmware.LocalInitialization(0x02012220,
+            0x02011020, 0x200), image.localInitialization().orElseThrow());
+        bytes[WmtBluetoothFixture.LOCAL_OFFSET + 0x140] ^= 0x20;
+        assertTrue(WmtBluetoothFirmware.parse(bytes).localInitialization().isEmpty());
     }
 
     @Test

@@ -467,10 +467,17 @@ a separate Ghidra system-instruction repair and behavioral tests.
 ### Legacy WMT SOC1_0 Bluetooth NDS32 firmware
 
 Open `soc1_0_ram_bt_*_hdr.bin` with **MediaTek WMT SOC1_0 Bluetooth NDS32**
-for the legacy dual-segment format. The loader validates the 48-byte WMT
-header, segment descriptor extents, padding and NDS32 entry stubs; it maps
-the EMI segment at the header-derived address and the local segment at the
-SOC1_0 execution address 0x28000. The build trailer is metadata, not code.
+for the legacy segmented format. The loader validates the 48-byte WMT header,
+48-byte descriptor, segment extents, padding and NDS32 entry stubs. The
+descriptor starts at the header-derived EMI patch address; code starts after
+it. Local code and initialized data have distinct descriptor-provided
+addresses. When the NDS32 initializer's direct call, descending copy loop and
+zero-fill loop validate, the loader also maps the relocated EMI data and
+zero-initialized memory, leaving stored data and descriptors non-executable.
+The GP-relative local zero-fill range and global-pointer value are inferred
+from the descriptor's data/BSS adjacency and corroborating retained absolute
+address high halves. The loader imports that BSS and GP context only when the
+startup and address evidence agree. The build trailer is metadata, not code.
 An embedded PICUS XZ dictionary, if present, is decompressed with bounded
 memory and output size, and saved in program options. Duplicate IDs are
 preserved.
