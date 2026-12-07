@@ -1852,7 +1852,9 @@ def _(c, ops):
 @sig('retid')
 @sig('retidc')
 def _(c, ops):
-    return poppc() + L('return [tgt];')
+    # Oak/Teak delayed return executes two fetched words before changing PC.
+    # MT6761 contains both two single-word and one double-word delay-slot forms.
+    return poppc() + L('delayslot(4);', 'return [tgt];')
 
 
 @sig('trap')

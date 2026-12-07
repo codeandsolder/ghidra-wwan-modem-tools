@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Locale;
+import java.util.HexFormat;
 
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
@@ -20,6 +21,9 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
         String[] args = getScriptArgs();
         Path path = args.length == 0 ? askFile("Save GNSS DSP evidence TSV", "Save").toPath()
             : Path.of(args[0]);
+        if (args.length > 2) {
+            throw new IllegalArgumentException("Expected evidence TSV and optional full listing TSV");
+        }
         int instructions = 0;
         int direct = 0;
         int flows = 0;
@@ -34,7 +38,7 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
                 }
                 instructions++;
                 byte[] bytes = ins.getBytes();
-                if (bytes.length == 4 && "mov".equals(ins.getMnemonicString())) {
+                if (bytes.length == 4) {
                     int op = word(bytes, 0) & 0xfeff;
                     if (op == 0xd4b8 || op == 0xd4bc) {
                         row(out, ins, op == 0xd4b8 ? "direct_read" : "direct_write",
@@ -75,8 +79,30 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
                 }
             }
         }
+        if (args.length == 2) {
+            exportListing(Path.of(args[1]));
+        }
         printf("GNSS DSP instructions=%d direct_accesses=%d flows=%d block_repeats=%d%n",
             instructions, direct, flows, repeats);
+    }
+
+    private void exportListing(Path path) throws Exception {
+        try (BufferedWriter out = Files.newBufferedWriter(path, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE)) {
+            out.write("code_word\tbytes\tfunction_entry\tdelay_slot\tinstruction\n");
+            for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
+                monitor.checkCancelled();
+                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
+                    continue;
+                }
+                var function = currentProgram.getFunctionManager().getFunctionContaining(ins.getAddress());
+                String entry = function == null ? "" : hex(function.getEntryPoint().getAddressableWordOffset());
+                out.write(String.join("\t", hex(ins.getAddress().getAddressableWordOffset()),
+                    HexFormat.of().formatHex(ins.getBytes()), entry, Boolean.toString(ins.isInDelaySlot()),
+                    ins.toString()));
+                out.newLine();
+            }
+        }
     }
 
     private static int word(byte[] bytes, int off) {

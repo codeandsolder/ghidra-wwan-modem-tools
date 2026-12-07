@@ -7065,6 +7065,7 @@
     sp = sp + 1;
     <popped>
     local tgt:3 = ((zext(hi) << 16) | zext(lo)) & 0x3ffff;
+    delayslot(4);
     return [tgt];
 }
 
@@ -7359,6 +7360,7 @@
     sp = sp + 1;
     <popped>
     local tgt:3 = ((zext(hi) << 16) | zext(lo)) & 0x3ffff;
+    delayslot(4);
     return [tgt];
 }
 
@@ -7379,6 +7381,7 @@
     sp = sp + 1;
     <popped>
     local tgt:3 = ((zext(hi) << 16) | zext(lo)) & 0x3ffff;
+    delayslot(4);
     return [tgt];
 }
 
