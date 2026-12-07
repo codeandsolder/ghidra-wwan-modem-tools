@@ -76,7 +76,10 @@ $(HALF_TABLE):"mv16" $(HALF_FIELDS)rn, #$(HALF_FIELDS)simm_10_4 is $(HALF_CLASS)
 	$(HALF_FIELDS)rn = $(HALF_FIELDS)simm_10_4;
 }
 
-$(HALF_TABLE):"xtd16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #const is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x0 & $(HALF_FIELDS)imm_6_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ const = 8 + 8 * $(HALF_FIELDS)imm_6_6; ] unimpl
+$(HALF_TABLE):"xtd16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #const is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x0 & $(HALF_FIELDS)imm_6_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 [ const = 8 + 8 * $(HALF_FIELDS)imm_6_6; ] {
+    local shift:4 = 32 - const;
+    $(HALF_FIELDS)rn_r1_r8 = ($(HALF_FIELDS)rm_r1_r8_5_3 << shift) s>> shift;
+}
 
 $(HALF_TABLE):"mv16" a0l, $(HALF_FIELDS)rn_r1_r8 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x10 & $(HALF_FIELDS)rn_r1_r8 & a0l { a0l = $(HALF_FIELDS)rn_r1_r8; }
 $(HALF_TABLE):"mv16" a0h, $(HALF_FIELDS)rn_r1_r8 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_3=0x11 & $(HALF_FIELDS)rn_r1_r8 & a0h { a0h = $(HALF_FIELDS)rn_r1_r8; }
