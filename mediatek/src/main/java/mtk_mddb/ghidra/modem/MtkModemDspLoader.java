@@ -2,6 +2,7 @@ package mtk_mddb.ghidra.modem;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -144,7 +145,17 @@ public final class MtkModemDspLoader extends AbstractProgramWrapperLoader {
                         section(layout, group, index + 1).destinationField(), "OVERLAY_DATA", false);
                 }
             }
-            Md32DelayContext.apply(program, settings.monitor());
+            boolean vectorProfile = SCQ16.equals(group);
+            if (vectorProfile) {
+                var context = program.getProgramContext();
+                var profile = context.getRegister("scq16");
+                for (MemoryBlock block : program.getMemory().getBlocks()) {
+                    if (block.isExecute()) {
+                        context.setValue(profile, block.getStart(), block.getEnd(), BigInteger.ONE);
+                    }
+                }
+            }
+            Md32DelayContext.apply(program, vectorProfile, settings.monitor());
             for (var vector : ModemDspFirmware.md32Vectors(resident)) {
                 settings.monitor().checkCancelled();
                 Address address = code.getAddress(vector.address());
