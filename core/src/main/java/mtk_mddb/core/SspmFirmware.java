@@ -113,7 +113,7 @@ public final class SspmFirmware {
             if ((instruction & 0xffe00000) != 0x1e000000) {
                 throw new IllegalArgumentException("Not an SSPM MD32 branch-vector table");
             }
-            int target = address + ((instruction << 11) >> 11) * 2;
+            int target = address + (instruction << 11 >> 11) * 2;
             if (target < VECTOR_BYTES || target >= program.length) {
                 throw new IllegalArgumentException("SSPM vector outside resident program");
             }

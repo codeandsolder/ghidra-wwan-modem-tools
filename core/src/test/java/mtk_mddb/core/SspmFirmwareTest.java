@@ -12,24 +12,30 @@ import org.junit.jupiter.api.Test;
 
 class SspmFirmwareTest {
     @Test
-    void parsesRawAndWrappedSectionsAndBranchVectors() {
-        for (boolean wrapped : new boolean[]{false, true}) {
-            byte[] data = SspmFixture.image(wrapped);
-            var image = SspmFirmware.parse(data);
-            SspmFirmware.validateMt6761(data, image);
-            assertEquals(4, image.sections().size());
-            assertEquals(0x90, image.section(SspmFirmware.PM).length());
-            assertArrayEquals(new byte[] {1, 2, 3, 4, 5, 6, 7},
-                SspmFirmware.extract(data, image.section(SspmFirmware.DM)));
-            assertEquals((wrapped ? 512 : 0) + 24, image.section(SspmFirmware.DM).offset());
-            assertEquals(data.length - (wrapped ? 3 : 0), image.payloadEnd());
-            var vectors = SspmFirmware.vectors(
-                SspmFirmware.extract(data, image.section(SspmFirmware.PM)));
-            assertEquals(32, vectors.size());
-            assertEquals(new SspmFirmware.Vector(0, 0x80), vectors.getFirst());
-            assertEquals(new SspmFirmware.Vector(0x7c, 0x80), vectors.getLast());
-            assertTrue(vectors.stream().allMatch(v -> v.target() == 0x80));
-        }
+    void parsesRawSectionsAndBranchVectors() {
+        checkImage(SspmFixture.image(false), 0, 0);
+    }
+
+    @Test
+    void parsesWrappedSectionsAndBranchVectors() {
+        checkImage(SspmFixture.image(true), 512, 3);
+    }
+
+    private static void checkImage(byte[] data, int start, int trailer) {
+        var image = SspmFirmware.parse(data);
+        SspmFirmware.validateMt6761(data, image);
+        assertEquals(4, image.sections().size());
+        assertEquals(0x90, image.section(SspmFirmware.PM).length());
+        assertArrayEquals(new byte[] {1, 2, 3, 4, 5, 6, 7},
+            SspmFirmware.extract(data, image.section(SspmFirmware.DM)));
+        assertEquals(start + 24, image.section(SspmFirmware.DM).offset());
+        assertEquals(data.length - trailer, image.payloadEnd());
+        var vectors = SspmFirmware.vectors(
+            SspmFirmware.extract(data, image.section(SspmFirmware.PM)));
+        assertEquals(32, vectors.size());
+        assertEquals(new SspmFirmware.Vector(0, 0x80), vectors.getFirst());
+        assertEquals(new SspmFirmware.Vector(0x7c, 0x80), vectors.getLast());
+        assertTrue(vectors.stream().allMatch(v -> v.target() == 0x80));
     }
 
     @Test
