@@ -519,3 +519,20 @@ from FC50 direct data/audio access. It resolves contiguous literal loads
 without propagating across unknown opcodes, retains unresolved candidates,
 and annotates named diagnostic banks and mapped data references in Ghidra.
 Register widths, side effects and timer tick rates remain unverified.
+
+SAR descriptor word 1 encodes candidate first-stage decimation minus one
+in bits 15:10 and second-stage decimation minus one in bits 9:5. All 33
+stock descriptors corroborate these fields through FIR shape and IIR
+bandwidth. The JSON report includes both factors, their product, linear
+filter response (-3 dB crossing, attenuation at output Nyquist), and
+FIR group delay in input samples. These are sample-rate-normalized models,
+not measured ADC rates or fixed-point arithmetic simulations.
+
+The control-flow index also recognizes FE19 conditional relative branches
+(three words, signed 16-bit displacement from instruction end) and FC58
+absolute delayed branches (four words, 18-bit target). Candidate delay
+instruction counts are bits 11:10 of the four short call opcodes and
+bits 14:13 of the extended flow selectors. Diagnostic call arguments
+corroborate the counts even when a delayed instruction occupies multiple
+words. The partial SLEIGH decoder preserves raw selectors; variable-length
+delay-slot execution order and condition predicates are not modeled.

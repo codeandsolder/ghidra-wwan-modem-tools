@@ -51,7 +51,26 @@ public class VerifyDbmdxImport extends GhidraScript {
                 || !dataRefs[0].getReferenceType().isRead()) {
             throw new IllegalStateException("DBMDx direct data reference mismatch");
         }
+        verifyDelayedBranch(decoder, pm.getAddress(0x118, true), entry, "br_rel_cond", 6);
+        verifyDelayedBranch(decoder, pm.getAddress(0x11b, true), entry, "br_abs_delayed", 8);
         println("DBMDX_MAP_FIXTURE_PASS");
+    }
+
+    private void verifyDelayedBranch(ghidra.app.util.PseudoDisassembler decoder,
+                                     ghidra.program.model.address.Address source,
+                                     ghidra.program.model.address.Address target,
+                                     String mnemonic, int length) throws Exception {
+        var instruction = decoder.disassemble(source);
+        var operands = instruction.getOpObjects(1);
+        if (!mnemonic.equals(instruction.getMnemonicString()) || instruction.getLength() != length
+                || operands.length != 1
+                || !(operands[0] instanceof ghidra.program.model.address.Address addr
+                        && addr.equals(target)
+                    || operands[0] instanceof ghidra.program.model.scalar.Scalar scalar
+                        && scalar.getUnsignedValue() == target.getAddressableWordOffset())) {
+            throw new IllegalStateException("DBMDx delayed branch mismatch: " + instruction
+                + " " + java.util.Arrays.toString(operands));
+        }
     }
 
     private void verifyFlow(ghidra.app.util.PseudoDisassembler decoder,

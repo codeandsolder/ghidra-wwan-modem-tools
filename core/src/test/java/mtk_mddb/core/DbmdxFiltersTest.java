@@ -75,12 +75,35 @@ class DbmdxFiltersTest {
         assertEquals(new DbmdxFilters.Biquad(65536, -16384, 16384, 0, 0),
             first.biquads().getFirst());
         assertEquals(first.biquads().getFirst(), first.biquads().get(1));
+        assertEquals(6, first.decimation().firFactor());
+        assertEquals(4, first.decimation().iirFactor());
+        assertEquals(24, first.decimation().totalFactor());
+        assertEquals(12.5, first.decimation().firDelayInputSamples());
+        assertTrue(first.decimation().firShapeMatches());
         assertEquals(2 * 1306683 / (double) (1 << 23), first.combinedDcGain(), 1e-12);
         assertEquals(List.of(new DbmdxFilters.Table(base + 152,
             List.of((long) base + 142, (long) base + 66))), report.tables());
         assertEquals(1, report.iirUploads().size());
         assertEquals(base + 26, report.iirUploads().getFirst().coefficientWord());
         assertEquals(first.biquads(), report.iirUploads().getFirst().biquads());
+    }
+
+    @Test
+    void responseMatchesAnalyticTwoTapAndOnePoleFilters() {
+        var half = List.of(1);
+        var identity = List.of(new DbmdxFilters.Biquad(65536, 0, 0, 0, 0));
+        assertEquals(1, DbmdxFilters.cascadeMagnitude(half, identity, 2, 1, 0), 1e-12);
+        assertEquals(Math.sqrt(0.5),
+            DbmdxFilters.cascadeMagnitude(half, identity, 2, 1, 0.5), 1e-12);
+        // H(z) = 0.5/(1 - 0.5z^-1), unity DC, magnitude 1/3 at Nyquist.
+        var pole = List.of(new DbmdxFilters.Biquad(32768, 0, 0, 32768, 0));
+        assertEquals(1.0 / 3, pole.getFirst().magnitude(0.5), 1e-12);
+        assertEquals(Math.sqrt(0.5) / 3,
+            DbmdxFilters.cascadeMagnitude(half, pole, 2, 1, 0.5), 1e-12);
+        // With second-stage decimation 2 the biquad sees a quarter cycle
+        // and the FIR sees an eighth cycle at the final Nyquist.
+        assertEquals(Math.cos(Math.PI / 8) / Math.sqrt(5),
+            DbmdxFilters.cascadeMagnitude(half, pole, 2, 2, 0.5), 1e-12);
     }
 
     @Test

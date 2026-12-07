@@ -22,7 +22,8 @@ public final class DbmdxFirmware {
     public enum FlowKind { ABSOLUTE, RELATIVE_16, RELATIVE_32 }
     public enum FlowEffect { JUMP, CONDITIONAL_JUMP, CALL }
     public record Branch(long sourceWord, long targetWord, FlowKind kind, int opcode,
-                         Integer selector, boolean mapped, FlowEffect effect) {}
+                         Integer selector, boolean mapped, FlowEffect effect, int instructionWords,
+                         Integer candidateDelayInstructions) {}
     public record Immediate(long sourceWord, int selector, long value, boolean mappedData) {}
     public enum DumpBus { AUDIO, PERIPHERAL }
     public record DiagnosticBank(DumpBus bus, String name, long base, int dumpLimit,
@@ -184,28 +185,46 @@ public final class DbmdxFirmware {
                 int operand = word(b, i + 1);
                 long target;
                 FlowKind kind;
+                FlowEffect effect;
                 Integer selector = null;
+                Integer delay = null;
+                int length = 2;
                 if ((opcode & 0xff00) == 0x0e00) {
                     target = absoluteTarget(opcode, operand);
                     kind = FlowKind.ABSOLUTE;
+                    effect = (opcode & 0x3f) == 0 ? FlowEffect.JUMP : FlowEffect.CONDITIONAL_JUMP;
                 } else if (relative16(opcode)) {
                     target = address + 2 + (short) operand;
                     kind = FlowKind.RELATIVE_16;
+                    effect = FlowEffect.CALL;
+                    delay = (opcode >>> 10) & 3;
+                } else if (opcode == 0xfe19 && i + 2 < s.wordCount() && (operand & 0x9678) == 0) {
+                    target = address + 3 + (short) word(b, i + 2);
+                    kind = FlowKind.RELATIVE_16;
+                    effect = FlowEffect.CONDITIONAL_JUMP;
+                    selector = operand;
+                    delay = (operand >>> 13) & 3;
+                    length = 3;
+                } else if (opcode == 0xfc58 && i + 3 < s.wordCount()
+                        && (operand & 0x9ff8) == 0x0180 && word(b, i + 2) <= 3) {
+                    target = wideOperand(b, i + 2);
+                    kind = FlowKind.ABSOLUTE;
+                    effect = (operand & 7) == 0 ? FlowEffect.JUMP : FlowEffect.CONDITIONAL_JUMP;
+                    selector = operand;
+                    delay = (operand >>> 13) & 3;
+                    length = 4;
                 } else if (i + 3 < s.wordCount() && relative32(opcode, operand)) {
                     target = address + 4 + (int) wideOperand(b, i + 2);
                     kind = FlowKind.RELATIVE_32;
                     selector = operand;
+                    effect = opcode == 0xfc59 ? FlowEffect.JUMP : FlowEffect.CALL;
+                    delay = (operand >>> 13) & 3;
+                    length = 4;
                 } else {
                     continue;
                 }
-                FlowEffect effect;
-                if (kind == FlowKind.ABSOLUTE) {
-                    effect = (opcode & 0x3f) == 0 ? FlowEffect.JUMP : FlowEffect.CONDITIONAL_JUMP;
-                } else {
-                    effect = opcode == 0xfc59 ? FlowEffect.JUMP : FlowEffect.CALL;
-                }
                 result.add(new Branch(address, target, kind, opcode, selector,
-                    containsProgram(image, target), effect));
+                    containsProgram(image, target), effect, length, delay));
             }
         }
         return List.copyOf(result);

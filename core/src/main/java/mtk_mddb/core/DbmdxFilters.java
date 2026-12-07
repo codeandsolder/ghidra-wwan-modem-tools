@@ -20,14 +20,30 @@ public final class DbmdxFilters {
         public double dcGain() {
             return (b0 + b1 + b2) / (65536.0 - a1 - a2);
         }
+
+        /** Magnitude at a frequency in cycles per input sample. */
+        public double magnitude(double frequency) {
+            double phase = 2 * Math.PI * frequency;
+            double c1 = Math.cos(phase);
+            double s1 = Math.sin(phase);
+            double c2 = Math.cos(2 * phase);
+            double s2 = Math.sin(2 * phase);
+            return Math.hypot(b0 + b1 * c1 + b2 * c2, b1 * s1 + b2 * s2)
+                / Math.hypot(65536 - a1 * c1 - a2 * c2, a1 * s1 + a2 * s2);
+        }
     }
+
+    /** Candidate decimation fields, independently corroborated by the filter shapes. */
+    public record Decimation(int firFactor, int iirFactor, int totalFactor, Boolean firShapeMatches,
+                             Double iirCutoffPerOutputSample, Double cascadeCutoffPerOutputSample,
+                             Double cascadeNyquistDb, double firDelayInputSamples) {}
 
     /** Header values remain available even when a nonstandard filter is encountered. */
     public record Configuration(long descriptorWord, List<Integer> header,
                                 long firWord, List<Integer> firHalf,
                                 long iirWord, List<Biquad> biquads,
                                 Integer sinc5Factor, long storedNormalization,
-                                long computedNormalization, Double combinedDcGain) {}
+                                long computedNormalization, Double combinedDcGain, Decimation decimation) {}
 
     public record Table(long pointerWord, List<Long> descriptorWords) {}
     public record IirUpload(long sourceWord, long coefficientWord,
@@ -89,6 +105,81 @@ public final class DbmdxFilters {
             sum += value;
         }
         return NORMALIZATION_BASE - 2 * sum;
+    }
+
+    /** Normalized response of the two decimation stages to an input sinusoid,
+     * before alias folding. Frequency is expressed in cycles per final sample.
+     * This is a linear filter model, not an ADC or fixed-point arithmetic model.
+     */
+    public static double cascadeMagnitude(List<Integer> half, List<Biquad> biquads,
+                                          int firFactor, int iirFactor, double frequency) {
+        if (half.isEmpty() || firFactor <= 0 || iirFactor <= 0 || !Double.isFinite(frequency)) {
+            throw new IllegalArgumentException("Invalid filter response parameters");
+        }
+        double rawPhase = 2 * Math.PI * frequency / ((double) firFactor * iirFactor);
+        double sum = 0;
+        double dc = 0;
+        for (int i = 0; i < half.size(); i++) {
+            double coefficient = half.get(i);
+            sum += coefficient * Math.cos(rawPhase * (half.size() - i - 0.5));
+            dc += coefficient;
+        }
+        return Math.abs(sum / dc) * normalizedIirMagnitude(biquads, frequency / iirFactor);
+    }
+
+    private static double normalizedIirMagnitude(List<Biquad> biquads, double frequency) {
+        double gain = 1;
+        for (Biquad section : biquads) {
+            gain *= section.magnitude(frequency) / Math.abs(section.dcGain());
+        }
+        return gain;
+    }
+
+    private static Double cutoff(java.util.function.DoubleUnaryOperator magnitude, double end) {
+        // Find the first downward crossing of half power, then refine it.
+        // An arbitrary custom response may have narrower features than this grid.
+        double threshold = Math.sqrt(0.5);
+        double previous = magnitude.applyAsDouble(0);
+        if (!Double.isFinite(previous) || previous < threshold) {
+            return null;
+        }
+        for (int i = 1; i <= 512; i++) {
+            double hi = end * i / 512;
+            double current = magnitude.applyAsDouble(hi);
+            if (!Double.isFinite(current)) {
+                return null;
+            }
+            if (current <= threshold && previous > threshold) {
+                double lo = end * (i - 1) / 512;
+                for (int iteration = 0; iteration < 32; iteration++) {
+                    double mid = (lo + hi) / 2;
+                    if (magnitude.applyAsDouble(mid) > threshold) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                return (lo + hi) / 2;
+            }
+            previous = current;
+        }
+        return null;
+    }
+
+    private static Decimation decimation(int word, Integer factor, List<Integer> half, List<Biquad> biquads) {
+        int first = (word >>> 10) + 1;
+        int second = ((word >>> 5) & 31) + 1;
+        Boolean match = factor == null ? null : first == factor;
+        // A nonmatching or nonstandard FIR retains the raw field interpretation,
+        // but no sample-rate-normalized response is asserted without corroboration.
+        if (!Boolean.TRUE.equals(match)) {
+            return new Decimation(first, second, first * second, match, null, null, null, half.size() - 0.5);
+        }
+        Double iirCutoff = cutoff(f -> normalizedIirMagnitude(biquads, f / second), 0.5);
+        Double cascadeCutoff = cutoff(f -> cascadeMagnitude(half, biquads, first, second, f), 0.5);
+        double nyquist = 20 * Math.log10(cascadeMagnitude(half, biquads, first, second, 0.5));
+        return new Decimation(first, second, first * second, match, iirCutoff, cascadeCutoff,
+            Double.isFinite(nyquist) ? nyquist : null, half.size() - 0.5);
     }
 
     private record Words(long start, int count, ByteBuffer bytes, int offset) {
@@ -197,7 +288,8 @@ public final class DbmdxFilters {
             gain *= biquad.dcGain();
         }
         return new Configuration(address, List.copyOf(header), fir, List.copyOf(half), iir,
-            biquads, factor, stored, norm, Double.isFinite(gain) ? gain : null);
+            biquads, factor, stored, norm, Double.isFinite(gain) ? gain : null,
+            decimation(header.get(1), factor, half, biquads));
     }
 
     private static List<Table> tables(List<Words> data, Map<Long, Configuration> configs) {

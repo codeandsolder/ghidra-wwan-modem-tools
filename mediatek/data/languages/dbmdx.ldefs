@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <language_definitions>
   <language processor="DSPG_DBMDX" endian="little" size="32" variant="wordmap"
-            version="1.2" slafile="dbmdx.sla" processorspec="dbmdx.pspec"
+            version="1.3" slafile="dbmdx.sla" processorspec="dbmdx.pspec"
             id="DSPG_DBMDX:LE:32:wordmap">
     <description>DSP Group DBMDx word-addressed memory map and partial control-flow decoder</description>
     <compiler name="data map only" spec="dbmdx.cspec" id="default"/>

@@ -121,7 +121,9 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
                 RefType.DATA, SourceType.IMPORTED, 0);
             listing.setComment(descriptor, CommentType.PRE, "SAR filter descriptor; "
                 + config.firHalf().size() * 2 + " symmetric FIR taps, sinc5 factor "
-                + config.sinc5Factor() + "; 4 biquads, normalization 0x"
+                + config.sinc5Factor() + "; candidate decimation "
+                + config.decimation().firFactor() + " x " + config.decimation().iirFactor()
+                + "; 4 biquads, normalization 0x"
                 + Long.toHexString(config.storedNormalization()) + " (computed 0x"
                 + Long.toHexString(config.computedNormalization()) + ")");
         }

@@ -27,10 +27,16 @@ define token operand(16)
   directGroup=(4,15)
   directReg=(0,3)
   exactSelector=(0,15)
+  relPredLow=(3,6)
+  relPredMid=(9,10)
+  relPredHigh=(12,12)
+  absPredBase=(3,12)
 ;
 define token wideHigh(16)
   highWord=(0,15)
   signedHigh=(0,15) signed
+  absHigh=(0,1)
+  absHighRest=(2,15)
 ;
 define token wideLow(16)
   wideLowWord=(0,15)
@@ -52,6 +58,15 @@ ConditionalWord: condBits,target is prefix=0x0e & condBits & condTest!=0 & targe
 }
 Selector: lowWord is lowWord { export *[const]:2 lowWord; }
 FlowSelector: lowWord is lowWord & selLow=0x180 & selTop=0 { export *[const]:2 lowWord; }
+RelativeBranchSelector: lowWord is lowWord & relPredLow=0 & relPredMid=0 & relPredHigh=0 & selTop=0
+{ export *[const]:2 lowWord; }
+AbsoluteBranchSelector: lowWord is lowWord & absPredBase=0x30 & selTop=0
+{ export *[const]:2 lowWord; }
+WideAbsolute: target is absHigh & absHighRest=0 ; wideLowWord
+  [ target = (absHigh << 16) | wideLowWord; ]
+{
+  export *[PMEM]:4 target;
+}
 WideImmediate: value is highWord ; wideLowWord
   [ value = (highWord << 16) | wideLowWord; ]
 {
@@ -68,30 +83,33 @@ WideRelative: target is signedHigh ; wideLowWord
 {
   goto AbsoluteWord;
 }
-# Conditional predicates remain unresolved.
+# Conditional predicates and variable-length delay instruction sequences
+# remain unresolved. Keep these decodes non-executable rather than guess.
 :br_cond ConditionalWord is ConditionalWord unimpl
+:br_rel_cond RelativeBranchSelector,RelativeWord is opcode=0xfe19 ; RelativeBranchSelector ; RelativeWord unimpl
+:br_abs_delayed AbsoluteBranchSelector,WideAbsolute is opcode=0xfc58 ; AbsoluteBranchSelector ; WideAbsolute unimpl
 :call_d29b RelativeWord is opcode=0xd29b ; RelativeWord
 {
-  local resume:4 = inst_next;
-  dbmdx_call_unknown(0xd29b:2, resume);
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xd29b:2, instructionEnd);
   call RelativeWord;
 }
 :call_d69b RelativeWord is opcode=0xd69b ; RelativeWord
 {
-  local resume:4 = inst_next;
-  dbmdx_call_unknown(0xd69b:2, resume);
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xd69b:2, instructionEnd);
   call RelativeWord;
 }
 :call_da9b RelativeWord is opcode=0xda9b ; RelativeWord
 {
-  local resume:4 = inst_next;
-  dbmdx_call_unknown(0xda9b:2, resume);
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xda9b:2, instructionEnd);
   call RelativeWord;
 }
 :call_de9b RelativeWord is opcode=0xde9b ; RelativeWord
 {
-  local resume:4 = inst_next;
-  dbmdx_call_unknown(0xde9b:2, resume);
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xde9b:2, instructionEnd);
   call RelativeWord;
 }
 # Every FC59/0180 target in the corpus is a shared function epilogue.
@@ -101,8 +119,8 @@ WideRelative: target is signedHigh ; wideLowWord
 }
 :call_rel FlowSelector,WideRelative is opcode=0xfc5b ; FlowSelector ; WideRelative
 {
-  local resume:4 = inst_next;
-  dbmdx_call_unknown(FlowSelector, resume);
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(FlowSelector, instructionEnd);
   call WideRelative;
 }
 :ret is opcode=0x4580
