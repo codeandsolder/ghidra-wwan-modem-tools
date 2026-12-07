@@ -57,3 +57,14 @@ SYMBOLS
     -postScript AnnotateMtkUsipFirmware.java "$work/usip-symbols.txt" \
     -postScript VerifyMtkUsipImport.java > "$work/usip.log" 2>&1 || { cat "$work/usip.log"; exit 1; }
 rg -q "MTK_USIP_IMPORT_OK" "$work/usip.log" || { cat "$work/usip.log"; exit 1; }
+
+# SCP boot, resident code, and dynamically loaded same-slot overlays.
+"$java" "$script_dir/../../../core/src/test/java/mtk_mddb/core/ScpFixture.java" "$work/synthetic.scp"
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" SCP \
+    -import "$work/synthetic.scp" -loader MtkScpLoader -noanalysis \
+    -scriptPath "$script_dir" -postScript VerifyMtkScpImport.java \
+    > "$work/scp.log" 2>&1 || { cat "$work/scp.log"; exit 1; }
+rg -q "MTK_SCP_IMPORT_OK" "$work/scp.log" || { cat "$work/scp.log"; exit 1; }

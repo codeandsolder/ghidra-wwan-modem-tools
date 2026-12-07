@@ -420,3 +420,22 @@ and annotates recognized shared accessors, DDL queries and diagnostic
 patterns. References are DATA evidence, not recovered Ghidra call edges.
 Other cores, local TCM symbols and mutually exclusive overlays are excluded.
 The original encoded operands remain available for independent checking.
+
+### MT6761/MT8766 SCP Cortex-M4 firmware
+
+Open the stock `scp-verified.img` partition (or a named main-image wrapper)
+using **MediaTek SCP (MT6761 Cortex-M4)**. The loader finds the bootstrap and
+main image by their extended MTK headers, validates Cortex-M vectors, and maps
+the main program at 0x800 in the 256 KiB TCM. Thumb interrupt handlers receive
+entry points; the stored bytes beyond TCM are deliberately non-executable.
+
+For the MT6761 GCC sensor-overlay initializer pattern, the loader also recovers
+the dynamically initialized descriptor fields from Thumb literal-load/store
+instructions. It requires a consistent same-slot fallback address, valid
+entry points, and coverage of the nonzero extended image. Distinct overlays
+are imported into separate Ghidra address spaces at their shared runtime VMA.
+Unrecognized layouts retain the storage bytes without guessing executable
+addresses. Tested against the Lenovo TB-8505X stock partition (MXC4005X and
+STK8BA5X alternate accelerometer drivers); no hard-coded sensor names or stock
+partition offsets. This is not a signature verifier or an assertion of
+compatibility with arbitrary later SCP families.
