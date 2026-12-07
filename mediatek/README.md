@@ -333,3 +333,13 @@ recognized during import. The initial signature identifies the nominal
 Hz-to-tuning-word conversion (including delayed-return arithmetic). It
 seeds an entry point and labels the match; a signature is not evidence that
 the code executes on the selected hardware or establishes a physical clock.
+
+### CASIC GNSS UBF
+
+The CASIC URANUS6 GNSS UBF loader validates all concatenated package XOR
+trailers, selects a unique navigation image and validates its internal CRC,
+then reconstructs the address-dependent word transform using the
+compiler startup table, maps the Cortex-M image and zero-init RAM, and seeds
+the interrupt vectors. Detection is structural for the recovered layout; it
+does not claim support for unrelated UBF package generations. The decoded
+image is intended for analysis rather than programming.
