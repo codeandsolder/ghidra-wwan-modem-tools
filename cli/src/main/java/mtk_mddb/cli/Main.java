@@ -17,6 +17,7 @@ import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.MddbDatabase;
+import mtk_mddb.core.LegacyLted;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
 import org.rocksdb.RocksDBException;
@@ -31,6 +32,10 @@ public final class Main {
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
+          mtk-mddb lted-info <input.EDB|DATAA.bin>
+          mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
+          mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
+          mtk-mddb lted-extract <input.EDB> <new-DATAA.bin>
           mtk-mddb query <input.EDB|extracted-db> <text> [--cf <name>]... [--limit N] [--context N]
         """;
 
@@ -51,6 +56,7 @@ public final class Main {
         try {
             return switch (args[0]) {
                 case "extract" -> extract(args, out);
+                case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
@@ -67,6 +73,31 @@ public final class Main {
             err.println(e.getMessage());
             return 1;
         }
+    }
+
+    private static int legacyLted(String[] args, PrintStream out) throws IOException {
+        String command = args[0];
+        if (("lted-info".equals(command) && args.length != 2)
+                || ("lted-extract".equals(command) && args.length != 3)
+                || (("lted-query".equals(command) || "lted-traces".equals(command))
+                    && (args.length < 3 || args.length > 4))) {
+            throw new IllegalArgumentException("Invalid LTED command arguments");
+        }
+        var database = LegacyLted.open(Path.of(args[1]));
+        if ("lted-extract".equals(command)) {
+            Files.write(Path.of(args[2]), database.data(), StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE);
+            out.println("Extracted LTED DATAA to " + args[2]);
+            return 0;
+        }
+        var result = switch (command) {
+            case "lted-info" -> database.sections();
+            case "lted-traces" -> database.traces(args[2], args.length == 4 ? Integer.parseInt(args[3]) : 100);
+            default -> database.query(args[2], args.length == 4 ? Integer.parseInt(args[3]) : 100);
+        };
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(result));
+        return 0;
     }
 
     private static MtkTvPackage.Reader tvReader(RandomAccessFile file) {
