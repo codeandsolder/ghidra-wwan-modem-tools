@@ -14,7 +14,7 @@ import mtk_mddb.core.GnssDspFirmware;
 public final class MtkGnssLibraryFileSystemFactory
         implements GFileSystemFactoryByteProvider<MtkGnssLibraryFileSystem>, GFileSystemProbeByteProvider {
     // Limit automatic probing of unrelated large ELF images. The CLI handles other sources.
-    private static final long MAX_LIBRARY_SIZE = 64L * 1024 * 1024;
+    static final long MAX_LIBRARY_SIZE = 64L * 1024 * 1024;
 
     @Override public boolean probe(ByteProvider provider, FileSystemService service, TaskMonitor monitor)
             throws IOException {

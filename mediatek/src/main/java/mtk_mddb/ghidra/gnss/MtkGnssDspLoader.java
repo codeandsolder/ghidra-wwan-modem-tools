@@ -4,18 +4,23 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.app.util.opinion.AbstractProgramWrapperLoader;
 import ghidra.app.util.opinion.LoadSpec;
+import ghidra.framework.store.LockException;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.LanguageCompilerSpecPair;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.mem.MemoryConflictException;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
+import ghidra.util.exception.InvalidInputException;
 import mtk_mddb.core.GnssDspFirmware;
 
 /** Load a structurally identified standalone GNSS DSP container. */
@@ -69,7 +74,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 data.getAddress(0), 0x20000, false);
             unknown.setExecute(false);
             unknown.setComment("Logical DATA space; physical RAM, MMIO, and unmapped regions not yet classified.");
-            program.getListing().setComment(start, CommentType.PLATE, String.format(
+            program.getListing().setComment(start, CommentType.PLATE, String.format(Locale.ROOT,
                 "MediaTek GNSS DSP: %d words, load 0x%04x, entry 0x%04x, additive key 0x%04x. "
                 + "Provisional Teak ABI; resident ROM not included.",
                 image.wordCount(), image.loadAddress(), image.entryAddress(), image.key()));
@@ -85,14 +90,13 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 }
             }
             labelEntry(program, code.getAddress(2L * image.entryAddress()), "gnss_dsp_entry");
-        } catch (CancelledException e) {
-            throw e;
-        } catch (Exception e) {
+        } catch (LockException | MemoryConflictException | AddressOverflowException
+                | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
         }
     }
 
-    private static void labelEntry(Program program, Address address, String name) throws Exception {
+    private static void labelEntry(Program program, Address address, String name) throws InvalidInputException {
         program.getSymbolTable().createLabel(address, name, SourceType.IMPORTED);
         program.getSymbolTable().addExternalEntryPoint(address);
     }

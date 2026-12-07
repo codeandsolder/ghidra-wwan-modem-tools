@@ -38,13 +38,18 @@ public final class MtkGnssLibraryFileSystem implements GFileSystem {
 
     void mount(TaskMonitor monitor) throws IOException, CancelledException {
         monitor.checkCancelled();
-        var images = GnssDspFirmware.scan(provider.readBytes(0, provider.length()));
+        long size = provider.length();
+        if (size > MtkGnssLibraryFileSystemFactory.MAX_LIBRARY_SIZE) {
+            throw new IOException("ELF exceeds GNSS filesystem scan limit");
+        }
+        var images = GnssDspFirmware.scan(provider.readBytes(0, size));
         long n = 0;
         for (var image : images) {
             monitor.checkCancelled();
             String name = String.format(Locale.ROOT, "gnss_%08x_load_%04x.dsp",
                 image.offset(), image.loadAddress());
-            index.storeFile(name, n++, false, image.byteLength(), image);
+            index.storeFile(name, n, false, image.byteLength(), image);
+            n++;
         }
     }
 

@@ -29,12 +29,12 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
             out.write("code_word\tkind\ttarget_space\ttarget_word\tdetail\tinstruction\n");
             for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
                 monitor.checkCancelled();
-                if (!ins.getAddress().getAddressSpace().getName().equals("CODE")) {
+                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
                     continue;
                 }
                 instructions++;
                 byte[] bytes = ins.getBytes();
-                if (bytes.length == 4 && ins.getMnemonicString().equals("mov")) {
+                if (bytes.length == 4 && "mov".equals(ins.getMnemonicString())) {
                     int op = word(bytes, 0) & 0xfeff;
                     if (op == 0xd4b8 || op == 0xd4bc) {
                         row(out, ins, op == 0xd4b8 ? "direct_read" : "direct_write",
