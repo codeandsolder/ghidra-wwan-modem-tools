@@ -464,3 +464,22 @@ compressed ISA modes before following calls, and reports conflicts instead
 of clearing existing disassembly. See
 [the microMIPS tooling notes](../tooling/ghidra-micromips/README.md) for
 a separate Ghidra system-instruction repair and behavioral tests.
+
+### DSP Group DBMDx boot streams (DBMD8)
+
+The **DSP Group DBMDx word-addressed boot stream** loader imports verified
+little-endian 0x5a01/0x5a02 records into separate 16-bit-word-addressed PMEM
+and DMEM spaces. It validates record extents, the additive 32-bit boot
+checksum, non-overlapping mappings, and a mapped reset-vector target.
+A program-memory address is a word address, not a byte offset.
+Blocks remain non-executable: the TL3/Quark instruction model is not yet
+implemented, and the loader makes no claim of a recovered ABI.
+
+The CLI provides `dbmdx-info <image.bin>` (memory map, reset vector and
+raw absolute branch candidates) and
+`dbmdx-rechecksum <image.bin> <new-image.bin>` (repair the checksum after
+intentional modifications without overwriting existing files). The checksum
+sums command bytes, unsigned 32-bit count/address fields, unsigned LE16
+payload words, and the checksum request 0x5a+0x0e, modulo 2^32.
+The validated scope is the DBMD8 boot-stream variants, not acoustic model
+or ASRP tuning files. No authentication or hardware execution is implied.

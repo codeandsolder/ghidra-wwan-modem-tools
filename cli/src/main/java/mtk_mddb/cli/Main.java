@@ -15,6 +15,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
+import mtk_mddb.core.DbmdxFirmware;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
@@ -38,6 +39,8 @@ public final class Main {
           mtk-mddb tv-pkg <firmware.pkg>
           mtk-mddb tv-extract <firmware.pkg> <entry-index> <new-output-file>
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
+          mtk-mddb dbmdx-info <image.bin>
+          mtk-mddb dbmdx-rechecksum <image.bin> <new-image.bin>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
           mtk-mddb modem-dsp <md1dsp>
@@ -73,6 +76,7 @@ public final class Main {
                 case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "dbmdx-info", "dbmdx-rechecksum" -> dbmdx(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
@@ -258,6 +262,26 @@ public final class Main {
         Files.write(Path.of(args[3]), decoded, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         out.printf(Locale.ROOT, "%d words, load 0x%04x, entry 0x%04x -> %s%n",
             image.wordCount(), image.loadAddress(), image.entryAddress(), args[3]);
+        return 0;
+    }
+
+    private static int dbmdx(String[] args, PrintStream out) throws IOException {
+        boolean repair = "dbmdx-rechecksum".equals(args[0]);
+        if (args.length != (repair ? 3 : 2)) {
+            throw new IllegalArgumentException("Invalid DBMDx arguments");
+        }
+        byte[] source = Files.readAllBytes(Path.of(args[1]));
+        if (repair) {
+            Files.write(Path.of(args[2]), DbmdxFirmware.repairChecksum(source),
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            out.println("Recomputed DBMDx checksum: " + args[2]);
+            return 0;
+        }
+        var image = DbmdxFirmware.parse(source);
+        var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
+            "candidate_branches", DbmdxFirmware.branchCandidates(source, image));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(report));
         return 0;
     }
 

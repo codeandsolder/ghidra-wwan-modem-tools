@@ -80,3 +80,14 @@ rg -q "MTK_SCP_IMPORT_OK" "$work/scp.log" || { cat "$work/scp.log"; exit 1; }
     -postScript VerifyMipsElfProcedures.java \
     > "$work/mips-pdr.log" 2>&1 || { cat "$work/mips-pdr.log"; exit 1; }
 rg -q "MIPS_PDR_FIXTURE_PASS" "$work/mips-pdr.log" || { cat "$work/mips-pdr.log"; exit 1; }
+
+# DBMDx boot stream: distinct word-addressed program/data spaces and reset target.
+"$java" "$script_dir/../../../core/src/test/java/mtk_mddb/core/DbmdxFixture.java" "$work/synthetic.dbmdx"
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" DBMDX \
+    -import "$work/synthetic.dbmdx" -loader DbmdxLoader -noanalysis \
+    -scriptPath "$script_dir" -postScript VerifyDbmdxImport.java \
+    > "$work/dbmdx.log" 2>&1 || { cat "$work/dbmdx.log"; exit 1; }
+rg -q "DBMDX_MAP_FIXTURE_PASS" "$work/dbmdx.log" || { cat "$work/dbmdx.log"; exit 1; }

@@ -1,0 +1,14 @@
+define endian=little;
+define alignment=2;
+define space PMEM type=ram_space size=4 wordsize=2 default;
+define space DMEM type=ram_space size=4 wordsize=2;
+define space register type=register_space size=4;
+# Placeholder registers only, not a claimed processor register model or ABI.
+define register offset=0 size=4 [ pc sp ];
+define register offset=0x100 size=4 contextreg;
+define context contextreg
+  reserved=(0,0)
+;
+define token word(16) opcode=(0,15);
+# SLEIGH requires a constructor; disabled by default, as in Ghidra's DATA model.
+:unavailable is reserved=1 & opcode=0 unimpl

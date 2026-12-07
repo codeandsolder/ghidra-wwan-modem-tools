@@ -103,6 +103,7 @@ def registerProcessor = { String taskName, String basename ->
 }
 registerProcessor('compileGnssLanguage', 'teak')
 registerProcessor('compileModemMd32Language', 'md32')
+registerProcessor('compileDbmdxWordMap', 'dbmdx')
 
 def verifyGnssDsp = tasks.register('verifyGnssDspImport', Exec) {
     group = 'verification'
@@ -134,6 +135,7 @@ def verifyModemDsp = tasks.register('verifyModemDspImport', Exec) {
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/SspmFixture.java')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/ScpFixture.java')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/MipsPdrFixture.java')
+    inputs.file project(':core').file('src/test/java/mtk_mddb/core/DbmdxFixture.java')
     def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     doFirst {
         commandLine 'bash', file('ci/verify-modem-dsp.sh').absolutePath,
