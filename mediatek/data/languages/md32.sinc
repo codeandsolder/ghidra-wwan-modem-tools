@@ -81,6 +81,7 @@ define token instr32(32) endian=big
     field_width = (14, 18)
 	imm_18_9 = (9, 18)
 	imm_17_13 = (13, 17)
+	insert_width = (13, 17)
 	imm_16_12 = (12, 16)
 	imm_15_0 = (0, 15)
 	imm_12_12 = (12, 12)
@@ -261,6 +262,7 @@ define pcodeop vu_write;
 define pcodeop vu_execute_unknown;
 define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
+define pcodeop scalar_round_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -268,6 +270,30 @@ define pcodeop idle_wait_unknown;
 
 # Loop register triples are present in exception-state saves. Model them as
 # a three-entry logical stack, without assigning undocumented LF bits.
+# Use a temporary so destination/source aliasing is safe. The final
+# assignment also provides a valid target for local p-code branches.
+macro signed_max(out, lhs, rhs) {
+    local chosen:4 = lhs;
+    if (lhs s>= rhs) goto <done>;
+    chosen = rhs;
+    <done>
+    out = chosen;
+}
+
+macro signed_min(out, lhs, rhs) {
+    local chosen:4 = lhs;
+    if (lhs s<= rhs) goto <done>;
+    chosen = rhs;
+    <done>
+    out = chosen;
+}
+
+macro insert_field(out, source, width, position) {
+    local low_mask:4 = (1 << width) - 1;
+    local mask:4 = low_mask << position;
+    out = (out & ~mask) | ((source & low_mask) << position);
+}
+
 macro push_loop(start, end, count) {
     ls2 = ls1; le2 = le1; lc2 = lc1;
     ls1 = ls0; le1 = le0; lc1 = lc0;
@@ -1087,6 +1113,31 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 # that initialize vector-unit state. The logical register functions
 # are deliberately not assigned unverified architectural names.
 with: scq16=1 {
+# The LTE reference-phase and RTP exponent-normalization routines
+# select a maximum before subtracting individual exponents; separate
+# clamp sequences establish the minimum form.
+:max rd, rs1, rs2 is op_31_12=0x07800 & rs2 & rs1 & rd {
+    signed_max(rd, rs1, rs2);
+}
+:min rd, rs1, rs2 is op_31_12=0x07801 & rs2 & rs1 & rd {
+    signed_min(rd, rs1, rs2);
+}
+
+# Field update preserves the other bits of a loaded control word.
+# The same width/position layout is used by RAKE's register FUP.
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0x1e4 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
+    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+}
+
+# Signed/unsigned rounding family shares the RAKE operand layout.
+# Saturation limits, tie handling and special values are not verified.
+:rnds rd, rs1, #imm_18_9 is op_31_19=0xf1 & imm_18_9 & op_8_8=0 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
+}
+:rndu rd, rs1, #imm_18_9 is op_31_19=0xf1 & imm_18_9 & op_8_8=1 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
+}
+
 # Address arithmetic: MPU region tables and the UDF per-context cache
 # establish a four-byte stride for opcode 0x07803. The 0x07802
 # form addresses arrays of halfwords. The other opcode classes remain unknown.
@@ -1132,10 +1183,10 @@ with: scq16=1 {
 with: scq16=0 {
 
 # Copy the (signed) max of the values of two registers into a register.
-:max rd, rs1, rs2 is op_31_12=0x20000 & rs2 & rs1 & rd { rd = rs1; if (rs1 s>= rs2) goto inst_next; rd = rs2; }
+:max rd, rs1, rs2 is op_31_12=0x20000 & rs2 & rs1 & rd { signed_max(rd, rs1, rs2); }
 
 # Copy the (signed) min of the values of two registers into a register.
-:min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { rd = rs1; if (rs1 s<= rs2) goto inst_next; rd = rs2; }
+:min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { signed_min(rd, rs1, rs2); }
 
 # ADD a register with a register and an immediate.
 :add rd, rs1, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
@@ -1194,10 +1245,16 @@ with: scq16=0 {
 
 :osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd unimpl
 
-:rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd unimpl
-:rndu rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=1 & rs1 & rd unimpl
+:rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
+}
+:rndu rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=1 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
+}
 
-:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & imm_17_13 & imm_12_8 & rs1 & rd unimpl
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
+    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+}
 
 :fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
 :fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }

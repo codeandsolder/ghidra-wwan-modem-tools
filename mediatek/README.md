@@ -376,6 +376,10 @@ and uses a provisional three-entry logical start/end/count stack. It does not
 model undocumented LF flags, interrupts within active loops, or silicon behavior
 for dynamically modified loop registers or zero trip counts. SCQ16 vector
 synchronization and idle wait are represented by distinct opaque userops.
+RAKE and SCQ16 register bitfield updates and signed min/max have explicit
+semantics, including aliased operands. Scalar rounding operations retain their
+source, control and destination as opaque userops; their numerical rounding
+and saturation rules are not yet modeled.
 USIP has a separate ISA and is
 not imported as MD32.
 
