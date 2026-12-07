@@ -197,7 +197,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
                     emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
                     emu.writeRegister("a0", BigInteger.valueOf(frequency).and(BigInteger.ONE.shiftLeft(40).subtract(BigInteger.ONE)));
                     execute(emu);
-                    long expected = (frequency * coefficient + (1L << 31) >> 32) << 8;
+                    long expected = (frequency * coefficient + (1L << 31)) >> 32 << 8;
                     require(emu.readRegister("a0").intValue() == expected, "carrier tuning conversion");
                 } finally {
                     emu.dispose();
