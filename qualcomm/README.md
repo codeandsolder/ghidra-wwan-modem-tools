@@ -343,6 +343,10 @@ For the SC9820E G4E donor MECPV1.0, the verified arguments are:
 The original decompressor produces 245844 bytes from 135421 input bytes;
 the table includes three direct copy regions and seven zero-fill regions.
 
+### Unisoc GNSS direct-address scatter RAM
+
+For GNSS and GNSS-BD donor images, import at address zero using `ARM:LE:32:Cortex` and run `MapGnssScatter.java` as a pre-analysis script. The reset stub calls a Thumb scatter dispatcher with absolute table bounds. The script follows that call, validates dispatcher and handler signatures, restores initialized RAM with the shared short-distance/zero-fill or wide-distance decoder, and maps the zero-filled runtime areas including the high stack. Original file bytes overwritten by scatter loading (including diagnostic dictionaries) remain in non-executable overlays. Verified donor families: SC9820E G4E v1/v2, Qin and Jio, GPS and BeiDou images.
+
 ### ARM Thumb callback and dispatch tables
 
 `RecoverArmThumbTables.java` audits explicit, independently established
