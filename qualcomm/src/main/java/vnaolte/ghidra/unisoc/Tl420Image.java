@@ -34,7 +34,7 @@ public final class Tl420Image {
         }
     }
 
-    public enum Kind { DIRECT_READ, DIRECT_WRITE, BYTE_POINTER, WORD_POINTER, INDIRECT_SEQUENCE, RELATIVE_TARGET }
+    public enum Kind { DIRECT_READ, DIRECT_WRITE, BYTE_POINTER, WORD_POINTER, INDIRECT_SEQUENCE, RELATIVE_TARGET, MASK_EFFECT }
 
     /** Values are raw operands or candidate byte addresses, never executable flow. */
     public record Candidate(int fileOffset, Kind kind, int opcode, long operand, long targetByte,
@@ -43,6 +43,7 @@ public final class Tl420Image {
     private record Range(long first, long end, String label) {}
 
     private static final List<Range> MMIO = List.of(
+        new Range(0x0150d000L, 0x0150d200L, "WTLCP_SLEEP_CANDIDATE"),
         new Range(0x01580000L, 0x01582100L, "LTE_DMA"),
         new Range(0x01590000L, 0x01592100L, "TG_DMA"),
         new Range(0x015c0000L, 0x015c2000L, "MDAR"),
@@ -150,6 +151,15 @@ public final class Tl420Image {
                 }
             }
         }
+        for (var effect : Tl420MaskEffects.scan(bytes)) {
+            int opcode = effect.operation() == Tl420MaskEffects.Operation.OR ? 0x4300 : 0x6300;
+            String region = region(effect.byteAddress());
+            String evidence = (region == null ? "UNASSIGNED_ADDRESS" : region) + ":candidate_"
+                + effect.operation() + ":width=" + effect.width() + ":" + effect.layout();
+            result.add(new Candidate(effect.fileOffset(), Kind.MASK_EFFECT, opcode | effect.slot(),
+                effect.wordAddress(), effect.byteAddress(), effect.mask(), evidence));
+        }
+        result.sort(java.util.Comparator.comparingInt(Candidate::fileOffset));
         return List.copyOf(result);
     }
 
@@ -234,11 +244,11 @@ public final class Tl420Image {
         };
     }
 
-    private static int u16(byte[] b, int o) {
+    static int u16(byte[] b, int o) {
         return Byte.toUnsignedInt(b[o]) | Byte.toUnsignedInt(b[o + 1]) << 8;
     }
 
-    private static long u32(byte[] b, int o) {
+    static long u32(byte[] b, int o) {
         return Integer.toUnsignedLong(u16(b, o) | u16(b, o + 2) << 16);
     }
 }

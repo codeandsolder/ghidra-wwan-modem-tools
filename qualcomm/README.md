@@ -965,4 +965,9 @@ byte/word pointers, recurring indirect-access sequences and relative target
 anchors. Bookmarks and analysis data references do not establish executable
 instruction boundaries, direction of indirect access, or control flow. This
 is not the XDSP language and does not provide TL420 P-code. Omit `--apply`
-for report-only operation. No vendor firmware is redistributed.
+for report-only operation. `MASK_EFFECT` rows additionally summarize complete
+same-address wide read/mask/write candidates and narrow bit-test/clear groups.
+The latter recognize corroborated ordered and shifted operand layouts: the
+16-bit complement mask may appear after the store-shaped words. They are
+sequence annotations, not unconditional stores or resolved branch semantics.
+No vendor firmware is redistributed.

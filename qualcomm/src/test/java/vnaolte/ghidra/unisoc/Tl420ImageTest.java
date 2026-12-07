@@ -67,7 +67,10 @@ class Tl420ImageTest {
         operand(b, 0x670, 0x0158100c, 0x7308, 0xd7e6);
         b.position(0x678).putShort((short) 0x3fe8).putShort((short) 0xc4ce)
             .putShort((short) 0x1020).putShort((short) 0x20e0); // incomplete sequence
+        operand(b, 0x690, 0xa86880, 0xdb00, 0xd7e6);
         var rows = Tl420Image.scan(bytes, core);
+        assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x690 && x.targetByte() == 0x0150d100
+            && x.evidence().startsWith("WTLCP_SLEEP_CANDIDATE:")));
         assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x600 && x.kind() == Tl420Image.Kind.BYTE_POINTER
             && x.targetByte() == 0x0158100c));
         assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x608 && x.kind() == Tl420Image.Kind.INDIRECT_SEQUENCE));

@@ -21,6 +21,9 @@ printf '\x02\x00\x02\x19\x08\xd3\xe6\xd7\xd8\x13\xb0\x44\x08\xdb\xe6\xd7\x28\x01
 printf '\xc0\x88\xac\x00\x00\xe8\x66\x89\x00\x00\x30\x01\x00\x00\x02\x00' | dd of="$image" bs=1 seek="$((0x1f0))" conv=notrunc status=none
 printf '\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10' | dd of="$image" bs=1 seek="$((0x4e900))" conv=notrunc status=none
 printf '\x80\xff\xff\xff\x60\x33\xea\xd7' | dd of="$image" bs=1 seek="$((0x4ea00))" conv=notrunc status=none
+# Ordered narrow register-test and mask sequence at local byte 0x300.
+printf '\x3f\x81\xb0\x00\x00\xc3\xe6\xd7\x00\x40\x8e\xc4\x08\x00\xe9\xd7\x3f\x81\xb0\x00\x00\xc3\xe6\xd7\xf7\xff\xff\xff\x00\x63\xe6\xd7\x3f\x81\xb0\x00\x10\xcb\xe6\xd7' | dd of="$image" bs=1 seek="$((0x4eb00))" conv=notrunc status=none
+
 "$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
     "-Dapplication.settingsdir=$settings" "-Dapplication.cachedir=$cache" \
     -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
