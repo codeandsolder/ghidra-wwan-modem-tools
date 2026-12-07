@@ -23,3 +23,11 @@ The RocksDB v11.1.1 Java static build Makefile pins zlib 1.3.1, bzip2 1.0.8,
 Snappy 1.2.2, LZ4 1.10.0 and Zstandard 1.5.7. Their upstream license texts
 are preserved under `licenses/`, along with RocksDB's LevelDB attribution
 and the XZ for Java 0BSD license.
+
+## MediaTek GNSS DSP processor model
+
+The MediaTek extension includes a pinned MIT-licensed TeakLite SLEIGH
+specification from [Ghidra-Rare's Teak module](https://github.com/aleph-void/AV-Ghidra-SLEIGH-CEVA-TeakLite)
+(commit 32d05a51a3e4a3bda7f2a642eafc4a3d7b794fba), derived from
+SachinVin's TeakLite-SLEIGH and Weiyi Wang's Teakra. The original license
+texts, generator source and credits are in `mediatek/third-party/teak/`.

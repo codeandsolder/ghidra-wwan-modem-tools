@@ -74,3 +74,44 @@ tasks.register("packageExtension") {
         logger.lifecycle("Verified ${archive} (${archive.length()} bytes)")
     }
 }
+
+// Compile the pinned Teak processor into build/, never the source tree.
+def gnssSleigh = layout.projectDirectory.file('data/languages/teak.slaspec')
+def gnssSla = layout.buildDirectory.file('generated/gnss-teak/teak.sla')
+def compileGnssLanguage = tasks.register('compileGnssLanguage', JavaExec) {
+    group = 'build'
+    description = 'Compile MediaTek GNSS Teak processor'
+    inputs.files(fileTree('data/languages') { include '*.slaspec', '*.sinc' })
+    outputs.file(gnssSla)
+    mainClass = 'ghidra.Ghidra'
+    classpath = files(providers.gradleProperty('ghidraInstallDir').map { it + '/Ghidra/Framework/Utility/lib/Utility.jar' })
+    jvmArgs '-Djava.system.class.loader=ghidra.GhidraClassLoader', '-Djava.awt.headless=true',
+        '-Dapplication.settingsdir=' + layout.buildDirectory.dir('sleigh-settings/gnss-teak').get().asFile.absolutePath,
+        '-Dapplication.cachedir=' + layout.buildDirectory.dir('sleigh-cache/gnss-teak').get().asFile.absolutePath
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    args 'ghidra.pcodeCPort.slgh_compile.SleighCompileLauncher', gnssSleigh.asFile.absolutePath, gnssSla.get().asFile.absolutePath
+    doFirst { gnssSla.get().asFile.parentFile.mkdirs() }
+}
+tasks.named('check') { dependsOn compileGnssLanguage }
+extensionArchive.configure {
+    from(gnssSla) { into 'mtk-mddb-tools/data/languages' }
+}
+
+def verifyGnssDsp = tasks.register('verifyGnssDspImport', Exec) {
+    group = 'verification'
+    description = 'Smoke-test packaged GNSS DSP loader, processor, filesystem and analysis'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-gnss-dsp.sh')
+    inputs.dir file('ci/ghidra_scripts')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-gnss-dsp.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('gnss-dsp-smoke').get().asFile.absolutePath
+    }
+}
+if (rocksPlatform == 'linux64') {
+    tasks.named('packageExtension') { dependsOn verifyGnssDsp }
+}
