@@ -1,0 +1,276 @@
+$(HALF_FIELDS)rel_simm_6_0: target is $(HALF_FIELDS)simm_6_0 [ target = inst_start + $(HALF_FIELDS)simm_6_0 * 2; ] { export *[PMEM]:4 target; }
+$(HALF_FIELDS)rel_imm_8_4: target is $(HALF_FIELDS)imm_8_4 [ target = inst_start + $(HALF_FIELDS)imm_8_4 * 2; ] { export *[PMEM]:4 target; }
+# Shared normal/bundled instruction constructors.
+# Another 16-bit NOP.
+$(HALF_TABLE):"nop16.l" is $(HALF_FIELDS)op_14_0=0x2000 {}
+
+# Unconditional absolute jump to register 15 (link register), delayed by 2.
+# Two delay instructions.
+$(HALF_TABLE):"j16.d2" $(HALF_FIELDS)rn is delay2_long_first=0 & $(HALF_FIELDS)op_14_4=0x202 & $(HALF_FIELDS)rn & $(HALF_FIELDS)rn=15 $(READ_PATTERN_rn) {
+	local target:4 = $(HALF_READS)rn;
+	delayslot(4);
+	return [target];
+}
+
+$(HALF_TABLE):"j16.d2" $(HALF_FIELDS)rn is delay2_long_first=1 & $(HALF_FIELDS)op_14_4=0x202 & $(HALF_FIELDS)rn & $(HALF_FIELDS)rn=15 $(READ_PATTERN_rn) {
+	local target:4 = $(HALF_READS)rn;
+	delayslot(6);
+	return [target];
+}
+
+# Unconditional absolute jump to register, delayed by 2.
+# Two delay instructions; the loader selects the correct byte minimum.
+$(HALF_TABLE):"j16.d2" $(HALF_FIELDS)rn is delay2_long_first=0 & $(HALF_FIELDS)op_14_4=0x202 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) {
+	local target:4 = $(HALF_READS)rn;
+	delayslot(4);
+	goto [target];
+}
+
+$(HALF_TABLE):"j16.d2" $(HALF_FIELDS)rn is delay2_long_first=1 & $(HALF_FIELDS)op_14_4=0x202 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) {
+	local target:4 = $(HALF_READS)rn;
+	delayslot(6);
+	goto [target];
+}
+
+# Unconditional absolute jump to register 15 (link register).
+$(HALF_TABLE):"j16" $(HALF_FIELDS)rn is $(HALF_FIELDS)op_14_4=0x203 & $(HALF_FIELDS)rn & $(HALF_FIELDS)rn=15 $(READ_PATTERN_rn) {
+	return [$(HALF_READS)rn];
+}
+
+# Unconditional absolute jump to register.
+$(HALF_TABLE):"j16" $(HALF_FIELDS)rn is $(HALF_FIELDS)op_14_4=0x203 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) {
+	goto [$(HALF_READS)rn];
+}
+
+# Unconditional relative jump by immediate, delayed by 1.
+$(HALF_TABLE):"j16.d1" $(HALF_FIELDS)rel_simm_6_0 is $(HALF_FIELDS)op_14_7=0b01000010 & $(HALF_FIELDS)rel_simm_6_0 {
+	delayslot(2);
+	goto $(HALF_FIELDS)rel_simm_6_0;
+}
+
+# Unconditional relative jump by immediate.
+$(HALF_TABLE):"j16" $(HALF_FIELDS)rel_simm_6_0 is $(HALF_FIELDS)op_14_7=0b01000011 & $(HALF_FIELDS)rel_simm_6_0 {
+	goto $(HALF_FIELDS)rel_simm_6_0;
+}
+
+# Load sign-extended half word relative to a register between r1 and r8.
+$(HALF_TABLE):"lh16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_6=0b010001000 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = 0;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:2 ($(HALF_READS)rm_r1_r8_5_3));
+}
+
+# Load zero-extended half word relative to a register between r1 and r8.
+$(HALF_TABLE):"lhu16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_6=0b010001001 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = 0;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:2 ($(HALF_READS)rm_r1_r8_5_3));
+}
+
+# Load sign-extended byte relative to a register between r1 and r8.
+$(HALF_TABLE):"lb16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_6=0b010001010 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = 0;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:1 ($(HALF_READS)rm_r1_r8_5_3));
+}
+
+# Load zero-extended byte relative to a register between r1 and r8.
+$(HALF_TABLE):"lbu16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_6=0b010001011 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = 0;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:1 ($(HALF_READS)rm_r1_r8_5_3));
+}
+
+# Store half word at an offset relative to a register between r1 and r8.
+$(HALF_TABLE):"sh16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $(HALF_FIELDS)op_14_7=0b01000110 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = 0;
+] {
+	*[DMEM]($(HALF_READS)rm_r1_r8_6_4 + offset) = $(HALF_READS)rn:2;
+}
+
+# Store byte at an offset relative to a register between r1 and r8.
+$(HALF_TABLE):"sb16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $(HALF_FIELDS)op_14_7=0b01000111 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = 0;
+] {
+	*[DMEM]($(HALF_READS)rm_r1_r8_6_4 + offset) = $(HALF_READS)rn:1;
+}
+
+# Load word from an offset relative to the stack pointer.
+$(HALF_TABLE):"lw16" $(HALF_FIELDS)rn, #offset^(r14) is r14 & $(HALF_FIELDS)op_14_9=0b010010 & $(HALF_FIELDS)imm_8_4 & $(HALF_FIELDS)rn [
+	offset = -0x80 + $(HALF_FIELDS)imm_8_4 * 4;
+] {
+	$(HALF_FIELDS)rn = *[DMEM]($(STACK_READ) + offset);
+}
+
+# Store word at an offset relative to the stack pointer.
+$(HALF_TABLE):"sw16" $(HALF_FIELDS)rn, #offset^(r14) is r14 & $(HALF_FIELDS)op_14_9=0b010011 & $(HALF_FIELDS)imm_8_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) [
+	offset = -0x80 + $(HALF_FIELDS)imm_8_4 * 4;
+] {
+	*[DMEM]($(STACK_READ) + offset) = $(HALF_READS)rn;
+}
+
+# Load word from an offset relative to a register between r1 and r8.
+$(HALF_TABLE):"lw16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $(HALF_FIELDS)op_14_10=0b01010 & $(HALF_FIELDS)imm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = $(HALF_FIELDS)imm_9_7 * 4;
+] {
+	$(HALF_FIELDS)rn = *[DMEM]($(HALF_READS)rm_r1_r8_6_4 + offset);
+}
+
+# Store word at an offset relative to a register between r1 and r8.
+$(HALF_TABLE):"sw16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $(HALF_FIELDS)op_14_10=0b01011 & $(HALF_FIELDS)imm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = $(HALF_FIELDS)imm_9_7 * 4;
+] {
+	*[DMEM]($(HALF_READS)rm_r1_r8_6_4 + offset) = $(HALF_READS)rn;
+}
+
+# Load word from an address in a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"lw16" $(HALF_FIELDS)rn, ($(HALF_FIELDS)rm_r1_r8_6_4+=#offset) is $(HALF_FIELDS)op_14_10=0b01100 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = $(HALF_FIELDS)simm_9_7 * 4;
+] {
+	local original_base:4 = $(HALF_READS)rm_r1_r8_6_4;
+	$(HALF_FIELDS)rn = *[DMEM](original_base);
+	$(HALF_FIELDS)rm_r1_r8_6_4 = original_base + offset;
+}
+
+# Store word at an address in a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"sw16" $(HALF_FIELDS)rn, ($(HALF_FIELDS)rm_r1_r8_6_4+=#offset) is $(HALF_FIELDS)op_14_10=0b01101 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = $(HALF_FIELDS)simm_9_7 * 4;
+] {
+	*[DMEM]($(HALF_READS)rm_r1_r8_6_4) = $(HALF_READS)rn;
+	$(HALF_FIELDS)rm_r1_r8_6_4 = $(HALF_READS)rm_r1_r8_6_4 + offset;
+}
+
+# Branch if register equal to zero, delayed by 1.
+$(HALF_TABLE):"beq16.d1" #zero, $(HALF_FIELDS)rn, $(HALF_FIELDS)rel_imm_8_4 is $(HALF_FIELDS)op_14_9=0b011100 & $(HALF_FIELDS)rel_imm_8_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) [
+	zero = 0;
+] {
+	local delayflag = (0 == $(HALF_READS)rn);
+	delayslot(2);
+	if !delayflag goto inst_next;
+	goto $(HALF_FIELDS)rel_imm_8_4;
+}
+
+# Branch if register not equal to zero, delayed by 1.
+$(HALF_TABLE):"bne16.d1" #zero, $(HALF_FIELDS)rn, $(HALF_FIELDS)rel_imm_8_4 is $(HALF_FIELDS)op_14_9=0b011101 & $(HALF_FIELDS)rel_imm_8_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) [
+	zero = 0;
+] {
+	local delayflag = (0 != $(HALF_READS)rn);
+	delayslot(2);
+	if !delayflag goto inst_next;
+	goto $(HALF_FIELDS)rel_imm_8_4;
+}
+
+# Branch if register equal to zero.
+$(HALF_TABLE):"beq16" #zero, $(HALF_FIELDS)rn, $(HALF_FIELDS)rel_imm_8_4 is $(HALF_FIELDS)op_14_9=0b011110 & $(HALF_FIELDS)rel_imm_8_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) [
+	zero = 0;
+] {
+	local flag = (0 == $(HALF_READS)rn);
+	if !flag goto inst_next;
+	goto $(HALF_FIELDS)rel_imm_8_4;
+}
+
+# Branch if register not equal to zero.
+$(HALF_TABLE):"bne16" #zero, $(HALF_FIELDS)rn, $(HALF_FIELDS)rel_imm_8_4 is $(HALF_FIELDS)op_14_9=0b011111 & $(HALF_FIELDS)rel_imm_8_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) [
+	zero = 0;
+] {
+	local flag = (0 != $(HALF_READS)rn);
+	if !flag goto inst_next;
+	goto $(HALF_FIELDS)rel_imm_8_4;
+}
+
+# Load sign-extended half word relative to a register between r1 and r8.
+$(HALF_TABLE):"lh16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_9=0b110000 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 2;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:2 ($(HALF_READS)rm_r1_r8_5_3 + offset));
+}
+
+# Load zero-extended half word relative to a register between r1 and r8.
+$(HALF_TABLE):"lhu16" $(HALF_FIELDS)rn_r1_r8, #offset^($(HALF_FIELDS)rm_r1_r8_5_3) is $(HALF_FIELDS)op_14_9=0b110001 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 2;
+] {
+	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:2 ($(HALF_READS)rm_r1_r8_5_3 + offset));
+}
+
+# Store half word at an offset relative to a register between r1 and r8.
+$(HALF_TABLE):"sh16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $(HALF_FIELDS)op_14_10=0b11001 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rn) $(READ_PATTERN_rm_r1_r8_6_4) [
+	offset = $(HALF_FIELDS)simm_9_7 * 2;
+] {
+	*[DMEM]($(HALF_READS)rm_r1_r8_6_4 + offset) = $(HALF_READS)rn:2;
+}
+
+# Store half word at an address in a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"sh16" $(HALF_FIELDS)rm_6_3, ($(HALF_FIELDS)rn_r1_r8+=#offset) is $(HALF_FIELDS)op_14_10=0b11010 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_6_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_6_3) $(READ_PATTERN_rn_r1_r8) [
+	offset = $(HALF_FIELDS)simm_9_7 * 2;
+] {
+	*[DMEM]($(HALF_READS)rn_r1_r8) = $(HALF_READS)rm_6_3:2;
+	$(HALF_FIELDS)rn_r1_r8 = $(HALF_READS)rn_r1_r8 + offset;
+}
+
+# Load sign-extended half word relative to a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"lh16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 2;
+] {
+	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:2 (original_base));
+	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+}
+
+# Load zero-extended half word relative to a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"lhu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 2;
+] {
+	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:2 (original_base));
+	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+}
+
+# Move data from register to register.
+$(HALF_TABLE):"mv16.l" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_FIELDS)op_14_8=0x70 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn $(READ_PATTERN_rm) {
+	$(HALF_FIELDS)rn = $(HALF_READS)rm;
+}
+
+# Compact logical I/O register access. Operand fields are corroborated by
+# paired MPU region setters and interrupt-controller save/restore routines
+# in MT6761 RAKE and SCQ16. Keep the same abstract I/O space as ior/iow.
+$(HALF_TABLE):"iow16" $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_7_6($(HALF_FIELDS)rn_r1_r8) is $(HALF_FIELDS)op_14_8=0x72 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)imm_7_6 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rn_r1_r8) $(READ_PATTERN_rm_r1_r8_5_3) {
+    iow($(HALF_READS)rn_r1_r8 + $(HALF_FIELDS)imm_7_6, $(HALF_READS)rm_r1_r8_5_3);
+}
+
+$(HALF_TABLE):"ior16" $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_7_6($(HALF_FIELDS)rn_r1_r8) is $(HALF_FIELDS)op_14_8=0x73 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)imm_7_6 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rn_r1_r8) {
+    $(HALF_FIELDS)rm_r1_r8_5_3 = ior($(HALF_READS)rn_r1_r8 + $(HALF_FIELDS)imm_7_6);
+}
+
+# Store byte at an address in a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"sb16" $(HALF_FIELDS)rm_6_3, ($(HALF_FIELDS)rn_r1_r8+=#offset) is $(HALF_FIELDS)op_14_10=0b11110 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_6_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_6_3) $(READ_PATTERN_rn_r1_r8) [
+	offset = $(HALF_FIELDS)simm_9_7 * 1;
+] {
+	*[DMEM]($(HALF_READS)rn_r1_r8) = $(HALF_READS)rm_6_3:1;
+	$(HALF_FIELDS)rn_r1_r8 = $(HALF_READS)rn_r1_r8 + offset;
+}
+
+# Load sign-extended byte relative to a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"lb16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 1;
+] {
+	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:1 (original_base));
+	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+}
+
+# Load zero-extended byte relative to a register between r1 and r8, then offset the address in that register.
+# TODO: Confirm the semantics of this instruction on hardware.
+$(HALF_TABLE):"lbu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+	offset = $(HALF_FIELDS)simm_8_6 * 1;
+] {
+	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:1 (original_base));
+	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+}
