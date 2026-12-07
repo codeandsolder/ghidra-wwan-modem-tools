@@ -22,6 +22,7 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
 import mtk_mddb.core.GnssDspFirmware;
+import mtk_mddb.core.GnssDspRoutines;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -90,6 +91,15 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 }
             }
             labelEntry(program, code.getAddress(2L * image.entryAddress()), "gnss_dsp_entry");
+            for (var match : GnssDspRoutines.identify(decoded, image.loadAddress())) {
+                settings.monitor().checkCancelled();
+                Address address = code.getAddress(2L * match.wordAddress());
+                String name = "gnss_" + match.kind().name().toLowerCase(Locale.ROOT) + "_"
+                    + Integer.toHexString(match.wordAddress());
+                labelEntry(program, address, name);
+                program.getListing().setComment(address, CommentType.PLATE,
+                    "Matched complete relocation-independent GNSS DSP routine signature: " + match.kind());
+            }
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);

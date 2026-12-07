@@ -18,7 +18,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 56, "code extent");
+        require(memory.getBlock(start).getSize() == 90, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -35,6 +35,10 @@ public class VerifyMtkGnssImport extends GhidraScript {
         require(listing.getInstructionAt(code.getAddress(2L * 0x801b)).isInDelaySlot(), "second single-word slot");
         require(Arrays.stream(delayedLong.getPcode()).anyMatch(op ->
             op.getOpcode() == ghidra.program.model.pcode.PcodeOp.STORE), "slot store included in return p-code");
+        var converter = code.getAddress(2L * 0x801c);
+        require(currentProgram.getSymbolTable().isExternalEntryPoint(converter), "known routine entry");
+        require(currentProgram.getSymbolTable().getPrimarySymbol(converter).getName()
+            .startsWith("gnss_hz_to_tuning_word"), "known routine label");
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
