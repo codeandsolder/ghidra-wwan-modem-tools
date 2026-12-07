@@ -24,6 +24,7 @@ import ghidra.util.exception.InvalidInputException;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
+import mtk_mddb.core.GnssTimingAnalysis;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -112,6 +113,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                     phase.chipDivmodTarget(), phase.epochDivmodTarget()));
             }
             annotateCompensation(program, code, GnssCaptureAnalysis.analyze(decoded, image.loadAddress()));
+            annotateTiming(program, code, GnssTimingAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
@@ -144,6 +146,32 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 + "The captured physical quantity is not established.",
                 calibration.rawCaptureWord(), calibration.filteredStateWord(), calibration.selectionFlagWord(),
                 calibration.firstKnotWord(), calibration.rawThreshold()));
+        }
+    }
+
+    private static void annotateTiming(Program program, AddressSpace code,
+            GnssTimingAnalysis.Result timing) throws InvalidInputException {
+        for (var routine : timing.routines()) {
+            Address address = code.getAddress(2L * routine.codeWord());
+            labelEntry(program, address, "gnss_" + routine.kind().name().toLowerCase(Locale.ROOT)
+                + "_" + Integer.toHexString(routine.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE,
+                "Matched complete software timing routine: " + routine.kind()
+                + ". Software code phase is Q16 chips; physical timing resolution is unverified.");
+        }
+        for (var migration : timing.migrations()) {
+            Address address = code.getAddress(2L * migration.codeWord());
+            labelEntry(program, address, "gnss_context_migration_" + Integer.toHexString(migration.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Context migration: %d blocks of %d words from DATA:%04x to pointer at DATA:%04x. "
+                + "Saves/restores DATA:%04x; toggles DATA:%04x. Physical memory mapping unverified.",
+                migration.blockCount(), migration.wordsPerBlock(), migration.sourceDataWord(),
+                migration.destinationPointerWord(), migration.savedControlWord(), migration.migrationControlWord()));
+        }
+        for (var inference : timing.inferredRomServices()) {
+            program.getListing().setComment(code.getAddress(2L * inference.callWord()), CommentType.EOL,
+                String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
+                    inference.romWord(), inference.kind()));
         }
     }
 
