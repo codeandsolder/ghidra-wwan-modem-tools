@@ -14,10 +14,11 @@ import mtk_mddb.ghidra.gnss.MtkGnssLibraryFileSystem;
 
 public class VerifyMtkGnssImport extends GhidraScript {
     private static final String SAT_REGISTER = "SAT";
+    private static final String CODE_SPACE = "CODE";
     private static final String DATA_SPACE = "DATA";
     @Override protected void run() throws Exception {
         require(MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString()), "language");
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var memory = currentProgram.getMemory();
         var start = code.getAddress(0x10000);
@@ -168,7 +169,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyPredicatedDelaySlots() throws Exception {
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         for (int i = 0; i < 4; i++) {
             int entry = 0x81d6 + 3 * i;
             disassemble(code.getAddress(2L * entry));
@@ -190,7 +191,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyFrontend(int base) throws Exception {
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         verifyRoutine(code.getAddress(2L * base), "indirect_read_16");
         verifyRoutine(code.getAddress(2L * (base + 13)), "indirect_write_16");
         verifyRoutine(code.getAddress(2L * (base + 24)), "indirect_read_32");
@@ -312,7 +313,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyCorrelation(int base) throws Exception {
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         verifyRoutine(code.getAddress(2L * base), "correlation_blend");
         verifyCorrelationBlend(base);
         int peak = base + 21;
@@ -374,8 +375,11 @@ public class VerifyMtkGnssImport extends GhidraScript {
                         for (int i=0;i<120 && emu.readRegister("pc").intValue()!=0x8000;i++) {
                             int pc=emu.readRegister("pc").intValue();
                             require(emu.step(monitor), "peak emulator: " + emu.getLastError());
-                            if (pc == entry+12 && ++repeat < 7) {
-                                emu.writeRegister("pc",BigInteger.valueOf(entry+11));
+                            if (pc == entry+12) {
+                                repeat++;
+                                if (repeat < 7) {
+                                    emu.writeRegister("pc",BigInteger.valueOf(entry+11));
+                                }
                             }
                         }
                         require(emu.readRegister("pc").intValue()==0x8000, "peak returned");
@@ -419,19 +423,25 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 for (int i=0;i<20000 && emu.readRegister("pc").intValue()!=0x8000;i++) {
                     int pc=emu.readRegister("pc").intValue();
                     require(emu.step(monitor),"deinterleave emulator: "+emu.getLastError());
-                    if (pc==entry+45 && ++inner<8) {
-                        emu.writeRegister("pc",BigInteger.valueOf(entry+25));
+                    if (pc==entry+45) {
+                        inner++;
+                        if (inner<8) {
+                            emu.writeRegister("pc",BigInteger.valueOf(entry+25));
+                        }
                     }
-                    if (pc==entry+52 && ++outer<30) {
-                        emu.writeRegister("pc",BigInteger.valueOf(entry+21));
-                        inner=0;
+                    if (pc==entry+52) {
+                        outer++;
+                        if (outer<30) {
+                            emu.writeRegister("pc",BigInteger.valueOf(entry+21));
+                            inner=0;
+                        }
                     }
                 }
                 require(emu.readRegister("pc").intValue()==0x8000,"deinterleaver returned");
                 for (int i=0;i<240;i++) {
                     int word=get(emu,0x3427+60*channel+i/4);
                     int actual=(word>>>(12-4*(i%4)))&15;
-                    require(actual==input[(i%8)*30+i/8],"deinterleaved symbol order");
+                    require(actual==input[i%8*30+i/8],"deinterleaved symbol order");
                 }
             } finally {
                 emu.dispose();

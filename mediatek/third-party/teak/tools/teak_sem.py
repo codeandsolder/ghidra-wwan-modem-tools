@@ -115,7 +115,7 @@ def alm_generic(opname, b, a='a'):
     t = ''
     if opname in ('or', 'and', 'xor'):
         sym = {'or': '|', 'and': '&', 'xor': '^'}[opname]
-        t += '    local v:8 = sext(%s) %s %s;\n    SignExt40(v);\n    SetAccAndFlag(%s, v);\n' % (b, sym, a, b)
+        t += '    local v:8 = sext(%s) %s %s;\n    SignExtAcc(v);\n    SetAccAndFlag(%s, v);\n' % (b, sym, a, b)
     elif opname == 'tst0':
         t += '    local v:8 = sext(%s) & 0xffff;\n    Z = ((v & %s) == 0);\n' % (b, a)
     elif opname == 'tst1':
@@ -387,7 +387,7 @@ def p40(px):
 
 
 def acc_or_prod(o, v):
-    """local v:8 = 40 bit value of an accumulator or product operand"""
+    """local v:8 = 36-bit accumulator or shifted product operand"""
     if o.kind == 'Px':
         return '    local %s:8 = 0;\n    %s(%s);\n' % (v, p40(o), v)
     return '    local %s:8 = sext(%s);\n' % (v, full(o))
@@ -448,12 +448,12 @@ def moda_body(opn, a):
     v = '    local v:8 = sext(%s);\n' % acc
     if opn in ('shr', 'shr4', 'shl', 'shl4'):
         sv = {'shr': '0xffff', 'shr4': '0xfffc', 'shl': '1', 'shl4': '4'}[opn]
-        return v + '    local shv:2 = %s;\n    ShiftBus40(%s, v, shv);\n' % (sv, acc)
+        return v + '    local shv:2 = %s;\n    ShiftBusAcc(%s, v, shv);\n' % (sv, acc)
     if opn == 'ror':
-        return (v + '    local vm:8 = v & 0xffffffffff;\n    local oc:8 = zext(C);\n    C = vm[0,1];\n    vm = (vm >> 1) | (oc << 39);\n'
-                '    SignExt40(vm);\n    SetAccAndFlag(%s, vm);\n' % acc)
+        return (v + '    local vm:8 = v & 0xfffffffff;\n    local oc:8 = zext(C);\n    C = vm[0,1];\n    vm = (vm >> 1) | (oc << 35);\n'
+                '    SignExtAcc(vm);\n    SetAccAndFlag(%s, vm);\n' % acc)
     if opn == 'rol':
-        return (v + '    local oc:8 = zext(C);\n    C = v[39,1];\n    v = (v << 1) | oc;\n    SignExt40(v);\n    SetAccAndFlag(%s, v);\n' % acc)
+        return (v + '    local oc:8 = zext(C);\n    C = v[35,1];\n    v = (v << 1) | oc;\n    SignExtAcc(v);\n    SetAccAndFlag(%s, v);\n' % acc)
     if opn == 'clr':
         return '    local v:8 = 0;\n    SatAndSetAccAndFlag(%s, v);\n' % acc
     if opn == 'clrr':
@@ -461,7 +461,7 @@ def moda_body(opn, a):
     if opn == 'not':
         return v + '    v = ~v;\n    SetAccAndFlag(%s, v);\n' % acc
     if opn == 'neg':
-        return (v + '    C = (v != 0);\n    V = (v == 0xffffff8000000000);\n    VL = VL | V;\n    v = 0 - v;\n    SignExt40(v);\n'
+        return (v + '    C = (v != 0);\n    V = (v == 0xfffffff800000000);\n    VL = VL | V;\n    v = 0 - v;\n    SignExtAcc(v);\n'
                 '    SatAndSetAccAndFlag(%s, v);\n' % acc)
     if opn == 'rnd':
         return v + '    local k:8 = 0x8000;\n    local r:8 = 0;\n    AddAcc(r, v, k);\n    SatAndSetAccAndFlag(%s, r);\n' % acc
@@ -519,7 +519,7 @@ def _(c, ops):
     bacc = full(b)
     return L('local da:8 = zext(%s);' % loc(m), 'local db:8 = sext(%s);' % bacc, 'local value:8 = db - (da << 15);',
              'local nv:8 = 0;', 'if (value s>= 0) goto <pos>;', 'nv = db << 1;', 'goto <set>;', '<pos>', 'nv = (value << 1) + 1;', '<set>',
-             'SignExt40(nv);', 'SetAccAndFlag(%s, nv);' % bacc)
+             'SignExtAcc(nv);', 'SetAccAndFlag(%s, nv);' % bacc)
 
 
 @sem('swap')
@@ -1089,7 +1089,7 @@ def _(c, ops):
 @sig('pop', 'Abe')
 def _(c, ops):
     a = full(ops[0])
-    return (pop16('sv16') + L('local e8:8 = zext(sv16) & 0xff;', 'local v:8 = (sext(%s) & 0xffffffff) | (e8 << 32);' % a, 'SignExt40(v);',
+    return (pop16('sv16') + L('local e8:8 = zext(sv16) & 0xf;', 'local v:8 = (sext(%s) & 0xffffffff) | (e8 << 32);' % a, 'SignExtAcc(v);',
                               'SetAccAndFlag(%s, v);' % a))
 
 
@@ -1295,42 +1295,42 @@ def _(c, ops):
 @sig('movs', 'MemImm8', 'Ab')
 def _(c, ops):
     m, b = ops
-    return L('local v:8 = sext(%s);' % loc(m), 'ShiftBus40(%s, v, sv);' % full(b))
+    return L('local v:8 = sext(%s);' % loc(m), 'ShiftBusAcc(%s, v, sv);' % full(b))
 
 
 @sig('movs', 'RnStep', 'Ab')
 def _(c, ops):
     m, b = ops
-    return L('local v:8 = sext(%s);' % loc(m), 'ShiftBus40(%s, v, sv);' % full(b))
+    return L('local v:8 = sext(%s);' % loc(m), 'ShiftBusAcc(%s, v, sv);' % full(b))
 
 
 @sig('movs', 'Register', 'Ab')
 def _(c, ops):
     r, b = ops
-    return src16(r, False, 'sv16') + L('local v:8 = sext(sv16);', 'ShiftBus40(%s, v, sv);' % full(b))
+    return src16(r, False, 'sv16') + L('local v:8 = sext(sv16);', 'ShiftBusAcc(%s, v, sv);' % full(b))
 
 
 @sig('movs_r6_to', 'Ax')
 def _(c, ops):
-    return L('local v:8 = sext(r6);', 'ShiftBus40(%s, v, sv);' % full(ops[0]))
+    return L('local v:8 = sext(r6);', 'ShiftBusAcc(%s, v, sv);' % full(ops[0]))
 
 
 @sig('movsi', 'RnOld', 'Ab', 'Imm5s')
 def _(c, ops):
     a, b, s = ops
-    return L('local v:8 = sext(%s);' % a.reg, 'local shv:2 = %s;' % s.imm, 'ShiftBus40(%s, v, shv);' % full(b))
+    return L('local v:8 = sext(%s);' % a.reg, 'local shv:2 = %s;' % s.imm, 'ShiftBusAcc(%s, v, shv);' % full(b))
 
 
 @sig('shfc', 'Ab', 'Ab', 'Cond')
 def _(c, ops):
     a, b, cd = ops
-    return predicated_body(cd, L('local v:8 = sext(%s);' % full(a), 'ShiftBus40(%s, v, sv);' % full(b)))
+    return predicated_body(cd, L('local v:8 = sext(%s);' % full(a), 'ShiftBusAcc(%s, v, sv);' % full(b)))
 
 
 @sig('shfi', 'Ab', 'Ab', 'Imm6s')
 def _(c, ops):
     a, b, s = ops
-    return L('local v:8 = sext(%s);' % full(a), 'local shv:2 = %s;' % s.imm, 'ShiftBus40(%s, v, shv);' % full(b))
+    return L('local v:8 = sext(%s);' % full(a), 'local shv:2 = %s;' % s.imm, 'ShiftBusAcc(%s, v, shv);' % full(b))
 
 
 @sig('norm', 'Ax', 'RnStep')
@@ -1339,14 +1339,14 @@ def _(c, ops):
     m.pat.append(m.unitf)
     acc = full(a)
     m.build = []
-    return L('if (N != 0) goto <predicate_end>;', 'build %s;' % m.disp, 'local v:8 = sext(%s);' % acc, 'local v39:8 = (v << 25) s>> 25;', 'V = (v != v39);', 'VL = VL | V;',
-             'v = v << 1;', 'C = v[40,1];', 'SignExt40(v);', 'SetAccAndFlag(%s, v);' % acc, 'local u:1 = %s;' % m.unitf,
+    return L('if (N != 0) goto <predicate_end>;', 'build %s;' % m.disp, 'local v:8 = sext(%s);' % acc, 'local v35:8 = (v << 29) s>> 29;', 'V = (v != v35);', 'VL = VL | V;',
+             'v = v << 1;', 'C = v[36,1];', 'SignExtAcc(v);', 'SetAccAndFlag(%s, v);' % acc, 'local u:1 = %s;' % m.unitf,
              'local rv:2 = 0;', 'RGet(rv, u);', 'R = (rv == 0);', '<predicate_end>')
 
 
 @sig('exp', 'Bx')
 def _(c, ops):
-    return L('local v:8 = sext(%s);' % full(ops[0]), 'Exp40(sv, v);')
+    return L('local v:8 = sext(%s);' % full(ops[0]), 'ExpAcc(sv, v);')
 
 
 def exp_store(b):
@@ -1356,11 +1356,11 @@ def exp_store(b):
 @sig('exp', 'Bx', 'Ax')
 def _(c, ops):
     a, b = ops
-    return L('local v:8 = sext(%s);' % full(a), 'Exp40(sv, v);') + exp_store(b)
+    return L('local v:8 = sext(%s);' % full(a), 'ExpAcc(sv, v);') + exp_store(b)
 
 
 def exp_mem(m):
-    return L('local mv:4 = zext(%s) << 16;' % loc(m), 'local v:8 = sext(mv);', 'Exp40(sv, v);')
+    return L('local mv:4 = zext(%s) << 16;' % loc(m), 'local v:8 = sext(mv);', 'ExpAcc(sv, v);')
 
 
 @sig('exp', 'RnStep')
@@ -1376,8 +1376,8 @@ def _(c, ops):
 def exp_reg(r):
     nm = getattr(r, 'enumname', None)
     if nm in ('a0', 'a1'):
-        return L('local v:8 = sext(%s);' % nm, 'Exp40(sv, v);')
-    return src16(r, False, 'sv16') + L('local mv:4 = zext(sv16) << 16;', 'local v:8 = sext(mv);', 'Exp40(sv, v);')
+        return L('local v:8 = sext(%s);' % nm, 'ExpAcc(sv, v);')
+    return src16(r, False, 'sv16') + L('local mv:4 = zext(sv16) << 16;', 'local v:8 = sext(mv);', 'ExpAcc(sv, v);')
 
 
 @sig('exp', 'Register')
@@ -1396,12 +1396,12 @@ REGSPLIT[(0x9040, 0)] = [24, 25]
 
 @sig('exp_r6')
 def _(c, ops):
-    return L('local mv:4 = zext(r6) << 16;', 'local v:8 = sext(mv);', 'Exp40(sv, v);')
+    return L('local mv:4 = zext(r6) << 16;', 'local v:8 = sext(mv);', 'ExpAcc(sv, v);')
 
 
 @sig('exp_r6', 'Ax')
 def _(c, ops):
-    return L('local mv:4 = zext(r6) << 16;', 'local v:8 = sext(mv);', 'Exp40(sv, v);') + exp_store(ops[0])
+    return L('local mv:4 = zext(r6) << 16;', 'local v:8 = sext(mv);', 'ExpAcc(sv, v);') + exp_store(ops[0])
 
 
 @sig('movr', 'ArMem', 'Abh')
@@ -1947,13 +1947,13 @@ def minmaxvtr(a, b, mn):
     wh = sub('uh', 'vh') if mn else sub('vh', 'uh')
     wl = sub('ul', 'vl') if mn else sub('vl', 'ul')
     return L('local u:8 = sext(%s);' % ua, 'local v:8 = sext(%s);' % ub,
-             'local uh:8 = ((u >> 16) << 40) s>> 40;', 'local ul:8 = (u << 48) s>> 48;',
-             'local vh:8 = ((v >> 16) << 40) s>> 40;', 'local vl:8 = (v << 48) s>> 48;',
+             'local uh:8 = ((u >> 16) << 44) s>> 44;', 'local ul:8 = (u << 48) s>> 48;',
+             'local vh:8 = ((v >> 16) << 44) s>> 44;', 'local vl:8 = (v << 48) s>> 48;',
              'local wh:8 = %s;' % wh, 'local wl:8 = %s;' % wl,
              'C = (wh s>= 0);', 'C1 = (wl s>= 0);',
              'if (C != 0) goto <h1>;', 'wh = uh;', 'goto <h2>;', '<h1>', 'wh = vh;', '<h2>',
              'if (C1 != 0) goto <l1>;', 'wl = ul;', 'goto <l2>;', '<l1>', 'wl = vl;', '<l2>',
-             'local w:8 = (wh << 16) | (wl & 0xffff);', '%s = w:5;' % ua,
+             'local w:8 = (wh << 16) | (wl & 0xffff);', 'SignExtAcc(w);', '%s = w:5;' % ua,
              'vtr0 = (vtr0 >> 1) | (zext(C) << 15);', 'vtr1 = (vtr1 >> 1) | (zext(C1) << 15);')
 
 
@@ -2025,7 +2025,7 @@ for _n, (_h, _l) in (('add_add', ('+', '+')), ('add_sub', ('+', '-')), ('sub_add
     def _(c, ops, _h=_h, _l=_l):
         m, b = ops
         return (arp_locals(m) + L('local mj:2 = *[DATA]:2 ja;', 'local mi:2 = *[DATA]:2 ia;', 'local mjo:2 = *[DATA]:2 joa;', 'local mio:2 = *[DATA]:2 ioa;') +
-                pair_result(_h, _l, 'mj', 'mi', 'mjo', 'mio') + L('%s = res:5;' % full(b)))
+                pair_result(_h, _l, 'mj', 'mi', 'mjo', 'mio') + L('SignExtAcc(res);', '%s = res:5;' % full(b)))
 
 
 @sig('add_sub_sv', 'ArMem', 'Ab')
@@ -2034,7 +2034,7 @@ def _(c, ops):
     m, b = ops
     h, l = ('+', '-') if c.name == 'add_sub_sv' else ('-', '+')
     return (ar_addrs(m) + L('local m1:2 = *[DATA]:2 ap1;', 'local m2:2 = *[DATA]:2 ap2;') + pair_result(h, l, 'm1', 'sv', 'm2', 'sv') +
-            L('%s = res:5;' % full(b)))
+            L('SignExtAcc(res);', '%s = res:5;' % full(b)))
 
 
 @sig('sub_add_i_mov_j_sv', 'ArpMem', 'Ab')
@@ -2046,7 +2046,7 @@ def _(c, ops):
     else:
         pa, po, qa = 'ja', 'joa', 'ia'
     return (arp_locals(m) + L('local m1:2 = *[DATA]:2 %s;' % pa, 'local m2:2 = *[DATA]:2 %s;' % po) + pair_result('-', '+', 'm1', 'sv', 'm2', 'sv') +
-            L('%s = res:5;' % full(b), 'sv = *[DATA]:2 %s;' % qa))
+            L('SignExtAcc(res);', '%s = res:5;' % full(b), 'sv = *[DATA]:2 %s;' % qa))
 
 
 @sig('add_sub_i_mov_j', 'ArpMem', 'Ab')
@@ -2058,7 +2058,7 @@ def _(c, ops):
     else:
         pa, po, qa = 'ja', 'joa', 'ia'
     return (arp_locals(m) + L('local m1:2 = *[DATA]:2 %s;' % pa, 'local m2:2 = *[DATA]:2 %s;' % po) + pair_result('+', '-', 'm1', 'sv', 'm2', 'sv') +
-            L('local ex:8 = 0;', 'GetSatAccNoFlag(ex, %s);' % full(b), '%s = res:5;' % full(b), '*[DATA]:2 %s = ex:2;' % qa))
+            L('local ex:8 = 0;', 'GetSatAccNoFlag(ex, %s);' % full(b), 'SignExtAcc(res);', '%s = res:5;' % full(b), '*[DATA]:2 %s = ex:2;' % qa))
 
 
 # mov2 family with ar / arp pairs
@@ -2122,7 +2122,7 @@ def _(c, ops):
 def _(c, ops):
     m, cc = ops
     return (L('local va:8 = sext(a0);', 'local bt:2 = a0l & 0xf;', 'local sV:1 = V;', 'local sVL:1 = VL;', 'local sM:1 = M;', 'local sN:1 = N;', 'local sE:1 = E;',
-              'ShiftBus40(%s, va, sv);' % full(cc), 'C1 = C;', 'V = sV;', 'VL = sVL;', 'M = sM;', 'N = sN;', 'E = sE;') + ar_addrs(m) +
+              'ShiftBusAcc(%s, va, sv);' % full(cc), 'C1 = C;', 'V = sV;', 'VL = sVL;', 'M = sM;', 'N = sN;', 'E = sE;') + ar_addrs(m) +
             L('local v:2 = *[DATA]:2 ap1;', 'v = v >> bt;', 'Z = v[0,1];', 'C = Z;'))
 
 

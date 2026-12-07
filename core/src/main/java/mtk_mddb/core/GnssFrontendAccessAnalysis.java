@@ -48,6 +48,7 @@ public final class GnssFrontendAccessAnalysis {
         var words = ByteBuffer.wrap(decoded).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
         List<IndirectPort> ports = new ArrayList<>();
         List<Selector> selectors = new ArrayList<>();
+        int nextSelector = 0;
         for (int i = 0; i < words.limit(); i++) {
             if (word(words, i) == CALL) {
                 IndirectPort port = matchPort(words, base, i);
@@ -55,12 +56,12 @@ public final class GnssFrontendAccessAnalysis {
                     ports.add(port);
                 }
             }
-            if ((word(words, i) & 0xff00) == 0x7200) {
+            if (i >= nextSelector && (word(words, i) & 0xff00) == 0x7200) {
                 Selector selector = matchSelector(words, base, i);
                 if (selector != null) {
                     selectors.add(selector);
                     // Do not separately recognize the fallback inside a remapped routine.
-                    i += selector.groupFourRemap() ? 32 : 9;
+                    nextSelector = i + (selector.groupFourRemap() ? 33 : 10);
                 }
             }
         }

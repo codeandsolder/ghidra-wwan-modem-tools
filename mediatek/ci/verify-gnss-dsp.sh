@@ -169,6 +169,20 @@ deinterleave=$((peak + 67))
         write_word "$((word + 0x7b))"
     done
 } >> "$work/synthetic.dsp"
+accumulator_base=$((0x8000 + ($(wc -c < "$work/synthetic.dsp") - 8) / 2))
+{
+    # Independent instruction probes plus a relocated signed-soft-symbol decoder.
+    for word in 0xdac0 0x4580 0x86b9 0x4580 0x8eb9 0x4580 \
+        0x6790 0x4580 0x6750 0x4580 0x6740 0x4580 0x9458 0x4580 \
+        0x8243 0x4580 \
+        0x9bc2 0xcf08 0x5bfb 0x0181 0x93c1 0x9fdf 0x9fe0 0x7790 \
+        0xd5bc 0x3777 0x93dc 0x9fe0 0xd5bc 0x3776 0x4580 \
+        0x83e8 0xf000 0x4580 0x81e8 0xf000 0x4580 \
+        0x5e68 0x4580 0x5e48 0x5e60 0x4580 \
+        0x47b6 0x4580; do
+        write_word "$((word + 0x7b))"
+    done
+} >> "$work/synthetic.dsp"
 word_count=$((($(wc -c < "$work/synthetic.dsp") - 8) / 2))
 write_word "$word_count" | dd of="$work/synthetic.dsp" bs=1 count=2 conv=notrunc status=none
 {
@@ -182,9 +196,11 @@ write_word "$word_count" | dd of="$work/synthetic.dsp" bs=1 count=2 conv=notrunc
     ghidra.app.util.headless.AnalyzeHeadless "$work/project" gnss-dsp-smoke \
     -import "$work/synthetic.dsp" -scriptPath "$script_dir" \
     -postScript VerifyMtkGnssImport.java "$work/libsynthetic.so" "$work/synthetic.dsp" "$frontend_base" "$correlation_base" \
+    -postScript VerifyGnssAccumulator.java "$accumulator_base" \
     -postScript AnalyzeMtkGnssDsp.java "$work/report.tsv" "$work/listing.tsv" "$work/memory.tsv" \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
+rg -q 'MTK_GNSS_ACCUMULATOR_OK' "$work/headless.log" || { cat "$work/headless.log"; exit 1; }
 rg -q 'MTK_GNSS_IMPORT_OK' "$work/headless.log" || { cat "$work/headless.log"; exit 1; }
 awk -F '\t' '
 $1=="8009" && $2=="direct_read" && $3=="DATA" && $4=="412d" { r++ }
