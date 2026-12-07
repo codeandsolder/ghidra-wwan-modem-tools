@@ -83,7 +83,7 @@ public final class ModemDspFixture {
     }
 
     static byte[] scqCode() {
-        byte[] data = Arrays.copyOf(code(), 0x120);
+        byte[] data = Arrays.copyOf(code(), 0x180);
         // Same scalar pairs using native SCQ16 encodings, including ALU class 110.
         byte[] firstDelay = HexFormat.of().parseHex("a02f200020008000");
         System.arraycopy(firstDelay, 0, data, 0xb8, firstDelay.length);
@@ -97,6 +97,13 @@ public final class ModemDspFixture {
         // Scaled array address and unsigned/signed bit-field extraction.
         byte[] scalar = HexFormat.of().parseHex("078021760780317607a0606807a15536a03f");
         System.arraycopy(scalar, 0, data, 0x10c, scalar.length);
+        byte[] pack = HexFormat.of().parseHex("07c0a711c040a03f");
+        System.arraycopy(pack, 0, data, 0x120, pack.length);
+        byte[] vector = HexFormat.of().parseHex("02000a03400000d002001001a02f440002838000");
+        System.arraycopy(vector, 0, data, 0x130, vector.length);
+        byte[] bits = HexFormat.of().parseHex("04880711048827110488471104886711"
+            + "04899f110489bf110489df110489ff11a03f");
+        System.arraycopy(bits, 0, data, 0x150, bits.length);
         return data;
     }
 
@@ -148,14 +155,14 @@ public final class ModemDspFixture {
         descriptor(data, USIP + 0xb0, 0x1800, overlay, 0x10, 0x20, 0xadc4);
         descriptor(data, USIP + 0xf0, 0x1900, overlay, 0x0c, 0x40, 0x7440);
         descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x100, 0x100, 0);
-        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x120, 0x120, 0);
+        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x180, 0x180, 0);
         byte[] encodedOverlay = encodeCode(code(), false);
         descriptor(data, RAKE + 0x40, 0x2200, encodedOverlay, 0x100, 0x100, 0x5180);
         descriptor(data, RAKE + 0x30, 0x2300, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, RAKE + 0x50, 0x2340, new byte[0x20], 0x20, 0x20, 0x2798);
         descriptor(data, SCQ + 0x30, 0x2380, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, SCQ + 0x40, 0x23c0, new byte[0x20], 0x20, 0x20, 0);
-        descriptor(data, SCQ + 0x50, 0x2400, encodeCode(scqCode(), false), 0x120, 0x120, 0x20100);
+        descriptor(data, SCQ + 0x50, 0x2400, encodeCode(scqCode(), false), 0x180, 0x180, 0x20100);
         return data;
     }
 

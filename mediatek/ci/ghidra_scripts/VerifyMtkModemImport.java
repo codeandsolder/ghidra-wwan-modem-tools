@@ -1,3 +1,6 @@
+import java.math.BigInteger;
+
+import ghidra.app.emulator.EmulatorHelper;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.pcode.PcodeOp;
@@ -39,6 +42,9 @@ public class VerifyMtkModemImport extends GhidraScript {
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
+            verifyPackedExponent(pmem.getAddress(0x120));
+            verifyOpaqueVector(pmem.getAddress(0x130));
+            verifyBitOperations(pmem.getAddress(0x150));
         }
         println("MTK_MODEM_IMPORT_OK " + group);
     }
@@ -171,6 +177,88 @@ public class VerifyMtkModemImport extends GhidraScript {
                 || signed.getScalar(2).getUnsignedValue() != 5
                 || signed.getScalar(3).getUnsignedValue() != 10) {
             throw new IllegalStateException("Incorrect SCQ16 scalar extension decoding");
+        }
+    }
+
+    private void verifyPackedExponent(Address start) throws Exception {
+        disassemble(start);
+        // Model the sign/exponent packing used by the firmware's fixed-to-float
+        // routine. Test both signs and the complete five-bit exponent field.
+        for (long sign : new long[] {0, 0x8000}) {
+            for (long exponent = 0; exponent < 32; exponent++) {
+                var emu = new EmulatorHelper(currentProgram);
+                try {
+                    emu.writeRegister("r1", BigInteger.valueOf(sign | 0x123));
+                    emu.writeRegister("r7", BigInteger.valueOf(exponent));
+                    emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(start.getOffset()));
+                    if (!emu.step(monitor) || !emu.step(monitor)) {
+                        throw new IllegalStateException("SCQ16 packing emulator: " + emu.getLastError());
+                    }
+                    int expected = (short) (sign | (exponent << 10) | 0x123);
+                    if (emu.readRegister("r1").intValue() != expected) {
+                        throw new IllegalStateException("Incorrect packed exponent/sign extension");
+                    }
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyOpaqueVector(Address start) throws Exception {
+        disassemble(start);
+        var operation = getInstructionAt(start.add(4));
+        var read = getInstructionAt(start.add(8));
+        var delayed = getInstructionAt(start.add(14));
+        var second = getInstructionAt(start.add(18));
+        if (operation == null || operation.getLength() != 4
+                || !"vop_unknown".equals(operation.getMnemonicString())
+                || read == null || !"vread".equals(read.getMnemonicString())
+                || delayed == null || delayed.getLength() != 4 || !delayed.isInDelaySlot()
+                || second == null || !second.isInDelaySlot()) {
+            throw new IllegalStateException("SCQ16 opaque vector operation lost scalar flow or delay width");
+        }
+        for (var op : operation.getPcode()) {
+            if (op.getOpcode() == PcodeOp.CALLOTHER && op.getInput(1).isConstant()
+                    && op.getInput(1).getOffset() == 0x400000d0L) {
+                return;
+            }
+        }
+        throw new IllegalStateException("SCQ16 opaque operation did not retain the original instruction word");
+    }
+
+    private void verifyBitOperations(Address start) throws Exception {
+        disassemble(start);
+        for (int bit : new int[] {0, 5, 16, 31}) {
+            for (int input : new int[] {0, -1, 0x55aa55aa}) {
+                for (int operation = 0; operation < 8; operation++) {
+                    if (operation >= 4 && bit != 31) {
+                        continue; // immediate test uses bit 31
+                    }
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r1", BigInteger.valueOf(Integer.toUnsignedLong(input)));
+                        emu.writeRegister("r7", BigInteger.valueOf(bit));
+                        emu.writeRegister(emu.getPCRegister(),
+                            BigInteger.valueOf(start.add(operation * 4L).getOffset()));
+                        if (!emu.step(monitor)) {
+                            throw new IllegalStateException("MD32 bit emulator: " + emu.getLastError());
+                        }
+                        int mask = 1 << bit;
+                        int expected = switch (operation % 4) {
+                            case 0 -> input | mask;
+                            case 1 -> input & ~mask;
+                            case 2 -> input ^ mask;
+                            default -> (input & mask) == 0 ? 0 : 1;
+                        };
+                        if (emu.readRegister("r1").intValue() != expected) {
+                            throw new IllegalStateException("Incorrect MD32 bit operation " + operation);
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
         }
     }
 

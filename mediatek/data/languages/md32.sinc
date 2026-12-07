@@ -51,6 +51,7 @@ define context contextreg
 ;
 
 define token instr32(32) endian=big
+	op_31_30 = (30, 31)
 	op_31_25 = (25, 31)
 	op_31_24 = (24, 31)
 	op_31_23 = (23, 31)
@@ -66,6 +67,7 @@ define token instr32(32) endian=big
 	op_31_8 = (8, 31)
 	op_31_4 = (4, 31)
 	op_31_0 = (0, 31)
+	vector_word = (0, 31)
 	op_15_13 = (13, 15)
 	op_8_8 = (8, 8)
 	imm_23_8 = (8, 23)
@@ -83,6 +85,7 @@ define token instr32(32) endian=big
 	vu_index = (4, 7)
 	imm_13_9 = (9, 13)
 	imm_12_8 = (8, 12)
+	ext_width = (8, 12)
 	imm_11_4 = (4, 11)
 	imm32_7_0 = (0, 7)
 	imm_4_0 = (0, 4)
@@ -252,6 +255,7 @@ define pcodeop iow;
 define pcodeop swi;
 define pcodeop vu_read;
 define pcodeop vu_write;
+define pcodeop vu_execute_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -458,7 +462,11 @@ with: phase=1 {
 	rd = rd + 1;
 }
 
-:xtd rd, rs1, #imm_12_8 is op_31_13=0b0000010000011011011 & imm_12_8 & rs1 & rd unimpl
+# Truncate to the selected low-bit width and sign extend.
+:xtd rd, rs1, #imm_12_8 is op_31_13=0b0000010000011011011 & ext_width!=0 & imm_12_8 & rs1 & rd {
+    local shift:4 = 32 - imm_12_8;
+    rd = (rs1 << shift) s>> shift;
+}
 
 # Shift register right (logical) by an immediate.
 :srl rd, rs1, #imm_12_8 is op_31_13=0b0000010000011100011 & imm_12_8 & rs1 & rd {
@@ -475,19 +483,17 @@ with: phase=1 {
 	rd = rs1 << imm_12_8;
 }
 
-# Couldn't get these to work in hardware.
-# TODO: Find hardware that supports these instructions and test them.
-:bset rd, rs1, rs2 is op_31_12=0x04880 & rs2 & rs1 & rd unimpl
-:bclr rd, rs1, rs2 is op_31_12=0x04882 & rs2 & rs1 & rd unimpl
-:btgl rd, rs1, rs2 is op_31_12=0x04884 & rs2 & rs1 & rd unimpl
-:btst rd, rs1, rs2 is op_31_12=0x04886 & rs2 & rs1 & rd unimpl
+# Bit operations used by actual RAKE and SCQ16 firmware. BTST returns a
+# normalized 0/1 (SCQ16 PMEM 0x5b3c selects paired halfword table entries).
+:bset rd, rs1, rs2 is op_31_12=0x04880 & rs2 & rs1 & rd { rd = rs1 | (1 << rs2); }
+:bclr rd, rs1, rs2 is op_31_12=0x04882 & rs2 & rs1 & rd { rd = rs1 & ~(1 << rs2); }
+:btgl rd, rs1, rs2 is op_31_12=0x04884 & rs2 & rs1 & rd { rd = rs1 ^ (1 << rs2); }
+:btst rd, rs1, rs2 is op_31_12=0x04886 & rs2 & rs1 & rd { rd = (rs1 >> rs2) & 1; }
 
-# Couldn't get these to work in hardware.
-# TODO: Find hardware that supports these instructions and test them.
-:bset rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001100 & imm_12_8 & rs1 & rd unimpl
-:bclr rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001101 & imm_12_8 & rs1 & rd unimpl
-:btgl rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001110 & imm_12_8 & rs1 & rd unimpl
-:btst rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001111 & imm_12_8 & rs1 & rd unimpl
+:bset rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001100 & imm_12_8 & rs1 & rd { rd = rs1 | (1 << imm_12_8); }
+:bclr rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001101 & imm_12_8 & rs1 & rd { rd = rs1 & ~(1 << imm_12_8); }
+:btgl rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001110 & imm_12_8 & rs1 & rd { rd = rs1 ^ (1 << imm_12_8); }
+:btst rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001111 & imm_12_8 & rs1 & rd { rd = (rs1 >> imm_12_8) & 1; }
 
 # Couldn't get these to work in hardware.
 # TODO: Find hardware that supports these instructions and test them.
@@ -1051,6 +1057,19 @@ with: scq16=1 {
 :fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0xf4 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
     local shift:4 = 32 - imm_18_14;
     rd = ((rs1 >> imm_13_9) << shift) s>> shift;
+}
+
+# Packed VU control words and the fixed-to-float conversion use this
+# three-register shifted OR, with a five-bit immediate shift.
+:orsh rd, rs1, rs2, #imm_16_12 is op_31_17=0x3e0 & imm_16_12 & rs2 & rs1 & rd {
+    rd = rs1 | (rs2 << imm_16_12);
+}
+
+# Preserve the full opaque vector operation and scalar fallthrough.
+# Do not invent vector arithmetic, register or memory effects. This
+# userop is an analysis marker, not a numerically executable operation.
+:vop_unknown #vector_word is op_31_30=1 & vector_word {
+    vu_execute_unknown(vector_word:4);
 }
 
 :vread rd, #vu_bank, #vu_index is op_31_13=0x1000 & imm_12_12=1 & vu_bank & vu_index & rd {

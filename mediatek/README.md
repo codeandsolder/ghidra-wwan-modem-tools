@@ -365,8 +365,13 @@ analyzeHeadless /path/to/projects modem-rake -import md1dsp \
 The optional symbol script accepts the sectioned DSP symbol dump from
 `mtk_bp`, importing only resident and selected overlay symbols.
 The included MD32 processor is derived from cyrozap's Apache-2.0
-Ghidra model; instruction bundles, delay slots and SCQ16 vector operations
-are incomplete. USIP has a separate ISA and is not imported as MD32.
+Ghidra model. SCQ16 has a separate native scalar-pair profile; unclassified
+32-bit vector operations retain the exact raw word as a visible
+`vop_unknown` instruction and opaque p-code user operation. This allows
+scalar control-flow analysis to continue through vector kernels. It does
+not model vector arithmetic, vector state or memory side effects, and is
+not suitable for emulating those kernels. USIP has a separate ISA and is
+not imported as MD32.
 
 ### CASIC GNSS firmware
 
