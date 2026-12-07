@@ -1,6 +1,8 @@
 import java.math.BigInteger;
 
 import ghidra.app.emulator.EmulatorHelper;
+import ghidra.pcode.emu.PcodeEmulator;
+import ghidra.pcode.exec.AnnotatedPcodeUseropLibrary;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.pcode.PcodeOp;
@@ -53,6 +55,9 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyOpaqueVector(pmem.getAddress(0x130));
             verifyBitOperations(pmem.getAddress(0x150));
             verifyWaitOperations(pmem.getAddress(0x194));
+            verifyVectorPopcount(pmem.getAddress(0x270), pmem.getAddress(0x280));
+            verifyVectorTransfers(pmem.getAddress(0x298));
+            verifyVectorClear(pmem.getAddress(0x2b0));
         }
         println("MTK_MODEM_IMPORT_OK " + group);
     }
@@ -228,7 +233,7 @@ public class VerifyMtkModemImport extends GhidraScript {
         }
         for (var op : operation.getPcode()) {
             if (op.getOpcode() == PcodeOp.CALLOTHER && op.getInput(1).isConstant()
-                    && op.getInput(1).getOffset() == 0x400000d0L) {
+                    && op.getInput(1).getOffset() == 0x40000044L) {
                 return;
             }
         }
@@ -456,6 +461,157 @@ public class VerifyMtkModemImport extends GhidraScript {
             }
             if (!found) {
                 throw new IllegalStateException("Rounding operation lost source/control/result");
+            }
+        }
+    }
+
+    /** Test backing state for the explicitly decoded logical register interface.
+     *  This is not a silicon emulator: unsupported operations fail closed. */
+    public static final class VectorState extends AnnotatedPcodeUseropLibrary<byte[]> {
+        final int[][] registers = new int[16][16];
+        int fallback;
+        int[] transfer;
+        final int[] vrf = new int[4096];
+
+        @PcodeUserop
+        public int vu_read(int bank, int index) {
+            return registers[bank][index];
+        }
+
+        @PcodeUserop
+        public void vu_write(int bank, int index, int value) {
+            registers[bank][index] = value;
+        }
+
+        @PcodeUserop
+        public int vu_mask_count_unknown(int mask, int count, int control) {
+            fallback++;
+            return 0x12345678;
+        }
+
+        @PcodeUserop
+        public void vu_vrf_write(int index, int value) {
+            vrf[index] = value;
+        }
+
+        @PcodeUserop
+        public void vu_load_unknown(int opcode, int stream, int count, int address,
+                int control, int pointer) {
+            transfer = new int[] {opcode, stream, count, address, control, pointer};
+        }
+
+        @PcodeUserop
+        public void vu_store_unknown(int opcode, int stream, int count, int address,
+                int control, int pointer) {
+            transfer = new int[] {opcode, stream, count, address, control, pointer};
+        }
+    }
+
+    private void verifyVectorPopcount(Address start, Address stock) throws Exception {
+        disassemble(start);
+        disassemble(stock);
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = new VectorState();
+        // Each bitmap has a distinct pattern. Compare against an independent
+        // bit-by-bit count, including partial words and the entire 256 bits.
+        for (int bank = 10; bank <= 11; bank++) {
+            for (int index = 0; index < 16; index++) {
+                state.registers[bank][index] = 0x13579bdf * (index + 1) ^ (bank << index);
+            }
+        }
+        for (int mask = 0; mask < 4; mask++) {
+            var instruction = getInstructionAt(start.add(mask * 4L));
+            if (instruction == null || !"vpopcnt".equals(instruction.getMnemonicString())) {
+                throw new IllegalStateException("Incorrect vector population-count decode");
+            }
+            for (int length = 1; length <= 256; length++) {
+                state.registers[6][mask + 1] = length;
+                state.registers[0][mask + 8] = -1;
+                int expected = 0;
+                for (int bit = 0; bit < length; bit++) {
+                    int word = state.registers[10 + mask / 2][mask % 2 * 8 + bit / 32];
+                    expected += (word >>> (bit % 32)) & 1;
+                }
+                thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+                if (state.registers[0][mask + 8] != expected || state.fallback != 0) {
+                    throw new IllegalStateException("Incorrect mask population count");
+                }
+            }
+            for (int control : new int[] {0, 257, 0x10000020}) {
+                int previous = state.fallback;
+                state.registers[6][mask + 1] = control;
+                thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+                if (state.fallback != previous + 1 || state.registers[0][mask + 8] != 0x12345678) {
+                    throw new IllegalStateException("Unsupported count mode did not remain opaque");
+                }
+            }
+            state.fallback = 0;
+        }
+        // Execute actual scalar setup + vector count + result read together.
+        var scalar = currentProgram.getRegister("r3");
+        var result = currentProgram.getRegister("r1");
+        for (int word : new int[] {0, -1, 0x80000000, 0x12345678, 0xaaaaaaaa}) {
+            thread.getState().setVar(scalar, machine.getArithmetic().fromConst(word, 4));
+            for (int offset : new int[] {0, 2, 6, 10, 14}) {
+                var instruction = getInstructionAt(stock.add(offset));
+                thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+            }
+            var value = thread.getState().inspectRegisterValue(result).getUnsignedValue();
+            if (value.intValue() != Integer.bitCount(word)) {
+                throw new IllegalStateException("Stock bitmap count did not produce the scalar result");
+            }
+        }
+    }
+
+    private void verifyVectorTransfers(Address start) throws Exception {
+        disassemble(start);
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = new VectorState();
+        for (int i = 0; i < 4; i++) {
+            int opcode = new int[] {0x82, 0x83, 0x8a, 0x8b}[i];
+            int stream = 31 - i;
+            int count = 7 - i;
+            int address = 6 - i;
+            state.registers[6][count] = 0x50000020 + i;
+            state.registers[8][address] = 0x39000000 + i * 32;
+            var instruction = getInstructionAt(start.add(i * 4L));
+            if (instruction == null || !instruction.getMnemonicString().equals(
+                    ((opcode & 1) == 0 ? "vload" : "vstore") + Integer.toHexString(opcode))) {
+                throw new IllegalStateException("Incorrect vector transfer decode");
+            }
+            thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+            int[] expected = {opcode, stream, count, address,
+                state.registers[6][count], state.registers[8][address]};
+            if (!java.util.Arrays.equals(state.transfer, expected)) {
+                throw new IllegalStateException("Vector transfer lost register selectors or control values");
+            }
+        }
+    }
+
+    private void verifyVectorClear(Address start) throws Exception {
+        disassemble(start);
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = new VectorState();
+        int[][] cases = {{0, 1}, {3, 128}, {2, 256}, {24, 1024}, {0, 2048}, {31, 128}};
+        for (int i = 0; i < cases.length; i++) {
+            for (int index = 0; index < state.vrf.length; index++) {
+                state.vrf[index] = index + 1;
+            }
+            var instruction = getInstructionAt(start.add(i * 4L));
+            if (instruction == null || !"vzero".equals(instruction.getMnemonicString())) {
+                throw new IllegalStateException("Incorrect vector clear decode");
+            }
+            thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+            int begin = cases[i][0] * 128;
+            int end = begin + cases[i][1];
+            for (int index = 0; index < state.vrf.length; index++) {
+                int expected = index >= begin && index < end ? 0 : index + 1;
+                if (state.vrf[index] != expected) {
+                    throw new IllegalStateException("Vector clear corrupted element " + index);
+                }
             }
         }
     }
