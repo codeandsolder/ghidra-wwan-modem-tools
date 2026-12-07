@@ -91,7 +91,8 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 }
             }
             labelEntry(program, code.getAddress(2L * image.entryAddress()), "gnss_dsp_entry");
-            for (var match : GnssDspRoutines.identify(decoded, image.loadAddress())) {
+            var analysis = GnssDspRoutines.analyze(decoded, image.loadAddress());
+            for (var match : analysis.routines()) {
                 settings.monitor().checkCancelled();
                 Address address = code.getAddress(2L * match.wordAddress());
                 String name = "gnss_" + match.kind().name().toLowerCase(Locale.ROOT) + "_"
@@ -99,6 +100,15 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 labelEntry(program, address, name);
                 program.getListing().setComment(address, CommentType.PLATE,
                     "Matched complete relocation-independent GNSS DSP routine signature: " + match.kind());
+            }
+            for (var phase : analysis.bitPhaseLayouts()) {
+                Address address = code.getAddress(2L * phase.wordAddress());
+                program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                    "Navigation-bit alignment signature: %d logical contexts, first DATA page 0x%02x, "
+                    + "stride 0x100 words, block repeat end CODE:0x%04x; arithmetic targets CODE:0x%04x/0x%04x. "
+                    + "Physical correlator count and physical counter source unknown.",
+                    phase.contextCount(), phase.firstPage(), phase.loopEndWord(),
+                    phase.chipDivmodTarget(), phase.epochDivmodTarget()));
             }
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {

@@ -12,6 +12,7 @@ import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Instruction;
 import mtk_mddb.ghidra.gnss.MtkGnssDspLoader;
+import mtk_mddb.ghidra.gnss.GnssMemoryAccess;
 
 public class AnalyzeMtkGnssDsp extends GhidraScript {
     @Override protected void run() throws Exception {
@@ -21,8 +22,8 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
         String[] args = getScriptArgs();
         Path path = args.length == 0 ? askFile("Save GNSS DSP evidence TSV", "Save").toPath()
             : Path.of(args[0]);
-        if (args.length > 2) {
-            throw new IllegalArgumentException("Expected evidence TSV and optional full listing TSV");
+        if (args.length > 3) {
+            throw new IllegalArgumentException("Expected evidence TSV, optional full listing TSV and optional memory TSV");
         }
         int instructions = 0;
         int direct = 0;
@@ -79,8 +80,11 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
                 }
             }
         }
-        if (args.length == 2) {
+        if (args.length >= 2) {
             exportListing(Path.of(args[1]));
+        }
+        if (args.length == 3) {
+            exportMemory(Path.of(args[2]));
         }
         printf("GNSS DSP instructions=%d direct_accesses=%d flows=%d block_repeats=%d%n",
             instructions, direct, flows, repeats);
@@ -101,6 +105,31 @@ public class AnalyzeMtkGnssDsp extends GhidraScript {
                     HexFormat.of().formatHex(ins.getBytes()), entry, Boolean.toString(ins.isInDelaySlot()),
                     ins.toString()));
                 out.newLine();
+            }
+        }
+    }
+
+    private void exportMemory(Path path) throws Exception {
+        var page = currentProgram.getRegister("PAGE");
+        var factory = currentProgram.getAddressFactory();
+        try (BufferedWriter out = Files.newBufferedWriter(path, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE)) {
+            out.write("code_word\tscope\taccess\tspace\taddress_kind\tword_offset\tbytes\tinstruction\n");
+            for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
+                monitor.checkCancelled();
+                if (!"CODE".equals(ins.getAddress().getAddressSpace().getName())) {
+                    continue;
+                }
+                // Owner P-code includes delay-slot effects; label it so consumers can avoid double-counting.
+                String scope = ins.getDelaySlotDepth() > 0 ? "including_slots"
+                    : ins.isInDelaySlot() ? "slot" : "instruction";
+                for (var access : GnssMemoryAccess.analyze(ins.getPcode(), factory, page)) {
+                    String offset = access.wordOffset() < 0 ? "" : hex(access.wordOffset());
+                    out.write(String.join("\t", hex(ins.getAddress().getAddressableWordOffset()),
+                        scope, access.write() ? "write" : "read", access.space(),
+                        access.kind().name(), offset, Integer.toString(access.bytes()), ins.toString()));
+                    out.newLine();
+                }
             }
         }
     }
