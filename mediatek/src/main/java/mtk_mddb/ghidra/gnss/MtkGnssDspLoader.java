@@ -27,6 +27,7 @@ import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
 import mtk_mddb.core.GnssFrontendAnalysis;
+import mtk_mddb.core.GnssFrontendAccessAnalysis;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -118,6 +119,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
             annotateTiming(program, code, GnssTimingAnalysis.analyze(decoded, image.loadAddress()));
             annotateCarrier(program, code, GnssCarrierAnalysis.analyze(decoded, image.loadAddress()));
             annotateFrontend(program, code, GnssFrontendAnalysis.analyze(decoded, image.loadAddress()));
+            annotateFrontendAccess(program, code, GnssFrontendAccessAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
@@ -219,6 +221,35 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 hexWords(vote.counterWords()), vote.centerOffset(), vote.firstMarginOffset(),
                 vote.secondMarginOffset(), hexWords(vote.complementaryCounterWords()),
                 vote.complementaryLimitOffset() == null ? "none" : Integer.toHexString(vote.complementaryLimitOffset())));
+        }
+    }
+
+    private static void annotateFrontendAccess(Program program, AddressSpace code,
+            GnssFrontendAccessAnalysis.Result access) throws InvalidInputException {
+        for (var port : access.indirectPorts()) {
+            int bits = port.readDataWords().size() * 16;
+            Address read = code.getAddress(2L * port.readCodeWord());
+            Address write = code.getAddress(2L * port.writeCodeWord());
+            labelEntry(program, read, "gnss_indirect_read_" + bits + "_" + Integer.toHexString(port.readCodeWord()));
+            labelEntry(program, write, "gnss_indirect_write_" + bits + "_" + Integer.toHexString(port.writeCodeWord()));
+            String protocol = String.format(Locale.ROOT,
+                "Indirect control register port: command DATA:%04x, busy DATA:%04x mask %04x, "
+                + "timeout %d, fault DATA:%04x mask %04x. Physical RF address map unverified.",
+                port.commandDataWord(), port.poll().statusDataWord(), port.poll().busyMask(),
+                port.poll().timeoutIterations(), port.poll().faultDataWord(), port.poll().faultMask());
+            program.getListing().setComment(read, CommentType.PLATE, protocol + String.format(Locale.ROOT,
+                " Read prefix %04x, trigger DATA:%04x, result DATA:%s.",
+                port.readPrefix(), port.readTriggerDataWord(), hexWords(port.readDataWords())));
+            program.getListing().setComment(write, CommentType.PLATE, protocol + String.format(Locale.ROOT,
+                " Write prefix %04x, data DATA:%s.", port.writePrefix(), hexWords(port.writeDataWords())));
+        }
+        for (var selector : access.selectors()) {
+            Address address = code.getAddress(2L * selector.codeWord());
+            labelEntry(program, address, "gnss_result_selector_" + Integer.toHexString(selector.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Indexed receiver-result selector from group PAGE:%02x and index r2. Callers write DATA:%04x. "
+                + "Group-four remap: %s. Physical tap meanings unverified.",
+                selector.groupOffset(), selector.selectorDataWord(), selector.groupFourRemap()));
         }
     }
 

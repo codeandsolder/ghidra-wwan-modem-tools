@@ -23,7 +23,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 1448, "code extent");
+        require(memory.getBlock(start).getSize() == Files.size(Path.of(getScriptArgs()[1])) - 8, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -67,6 +67,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
         require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x8260)),
             "discriminator is internal");
         verifyCarrierTracking();
+        verifyFrontend(Integer.parseInt(getScriptArgs()[2]));
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
@@ -182,6 +183,128 @@ public class VerifyMtkGnssImport extends GhidraScript {
                     require(emu.readRegister("sp").intValue() == 0x3f02, "return consumes one frame");
                 } finally {
                     emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyFrontend(int base) throws Exception {
+        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        verifyRoutine(code.getAddress(2L * base), "indirect_read_16");
+        verifyRoutine(code.getAddress(2L * (base + 13)), "indirect_write_16");
+        verifyRoutine(code.getAddress(2L * (base + 24)), "indirect_read_32");
+        verifyRoutine(code.getAddress(2L * (base + 40)), "indirect_write_32");
+        verifyIndirectPorts(base);
+        int selector = base + 78;
+        verifyRoutine(code.getAddress(2L * selector), "result_selector");
+        for (int group = 0; group < 7; group++) {
+            for (int tap = 0; tap < 7; tap++) {
+                var emu = emulator(selector);
+                try {
+                    put(emu, 0, group);
+                    emu.writeRegister("r2", BigInteger.valueOf(tap));
+                    execute(emu);
+                    int expected = (Math.max(group - 2, 0) * 6 + group + tap) << 8;
+                    if (group == 4) {
+                        expected = switch (tap) {
+                            case 2 -> 0xc00;
+                            case 3 -> 0xb00;
+                            case 5 -> 0xf00;
+                            case 6 -> 0xe00;
+                            default -> expected;
+                        };
+                    }
+                    require(emu.readRegister("a0").intValue() == expected, "result selector");
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+        int vote = selector + 39;
+        Address voteAddress = code.getAddress(2L * vote);
+        require(currentProgram.getSymbolTable().getPrimarySymbol(voteAddress).getName()
+            .startsWith("gnss_frontend_histogram_vote_"), "histogram label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(voteAddress), "histogram internal block");
+        disassemble(voteAddress);
+        verifyHistogramVote(vote);
+    }
+
+    private void verifyIndirectPorts(int base) throws Exception {
+        for (int entry : new int[]{base, base + 13, base + 24, base + 40}) {
+            boolean wide = entry >= base + 24;
+            boolean reading = entry == base || entry == base + 24;
+            int busy = wide ? 1 : 16;
+            for (int status : new int[]{0, busy, wide ? 16 : 1}) {
+                var emu = emulator(entry);
+                try {
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    emu.writeRegister("a0", BigInteger.valueOf(0x35));
+                    emu.writeRegister("r0", BigInteger.valueOf(0x1234));
+                    emu.writeRegister("r1", BigInteger.valueOf(0x5678));
+                    put(emu, 0x4900, status);
+                    put(emu, 0x4903, 0xabcd);
+                    put(emu, 0x4993, 0x789a);
+                    put(emu, 0x4994, 0xbcde);
+                    put(emu, 0x64, 0x20);
+                    execute(emu);
+                    require(get(emu, 0x64) == (status == busy ? 0x24 : 0x20), "busy timeout fault");
+                    if (wide) {
+                        require(get(emu, 0x4990) == ((reading ? 0xb000 : 0xa000) | 0x35), "wide command");
+                        if (reading) {
+                            require(emu.readRegister("r0").intValue() == 0x789a
+                                && emu.readRegister("r1").intValue() == 0xbcde, "wide read result");
+                            require(get(emu, 0x4992) == 0, "wide read trigger");
+                        } else {
+                            require(get(emu, 0x4991) == 0x1234 && get(emu, 0x4992) == 0x5678, "wide write data");
+                        }
+                    } else {
+                        require(get(emu, 0x4901) == ((reading ? 0x9500 : 0x8500) | 0x35), "narrow command");
+                        if (reading) {
+                            require(get(emu, 0x4902) == 0
+                                && emu.readRegister("r0").intValue() == 0xabcd, "narrow read result");
+                        } else {
+                            require(get(emu, 0x4902) == 0x1234, "narrow write data");
+                        }
+                    }
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyHistogramVote(int entry) throws Exception {
+        for (int sum : new int[]{0, 5800, 5900, 6000, 6100, 6200, 10000}) {
+            for (int other : new int[]{0, 409, 410}) {
+                for (int gate : new int[]{0, 1}) {
+                    var emu = emulator(entry);
+                    try {
+                        emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                        emu.writeRegister("r2", BigInteger.valueOf(gate));
+                        emu.writeRegister("b0", BigInteger.valueOf(0x12345678));
+                        put(emu, 0xa6, 6000);
+                        put(emu, 0xa7, 100);
+                        put(emu, 0xa8, 200);
+                        put(emu, 0xae, 409);
+                        putPair(emu, 0xac, 0x98765432);
+                        int[] selected = {0x50e1, 0x50e2, 0x50e5, 0x50e6};
+                        int[] complement = {0x50e0, 0x50e3, 0x50e4, 0x50e7};
+                        for (int i = 0; i < 4; i++) {
+                            put(emu, selected[i], (sum+i)/4);
+                            put(emu, complement[i], (other+i)/4);
+                        }
+                        execute(emu);
+                        int expected = (sum <= 5900 ? 1 : 0) + (sum <= 5800 ? 1 : 0)
+                            - (sum >= 6100 ? 1 : 0) - (sum >= 6200 ? 1 : 0);
+                        int epoch = expected >= 0 ? 0x12345678 : 0x98765432;
+                        if (expected < 0 && gate != 0 && other > 409) {
+                            expected = 0;
+                        }
+                        require(emu.readRegister("a0").shortValue() == expected, "histogram feedback vote");
+                        require(pair(emu,0xac) == epoch, "histogram epoch update");
+                    } finally {
+                        emu.dispose();
+                    }
                 }
             }
         }
