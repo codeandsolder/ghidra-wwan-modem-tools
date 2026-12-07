@@ -18,6 +18,7 @@ import mtk_mddb.core.EdbArchive;
 import mtk_mddb.core.DbmdxFirmware;
 import mtk_mddb.core.DbmdxFilters;
 import mtk_mddb.core.DbmdxArithmetic;
+import mtk_mddb.core.DbmdxOperands;
 import mtk_mddb.core.DbmdxRegisterAccess;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
@@ -295,13 +296,14 @@ public final class Main {
             return 0;
         }
         var image = DbmdxFirmware.parse(source);
+        var arithmetic = DbmdxArithmetic.inspect(source, image);
         var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
             "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
             "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
             "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image),
             "sar_filters", DbmdxFilters.inspect(source, image),
             "register_accesses", DbmdxRegisterAccess.inspect(source, image),
-            "arithmetic", DbmdxArithmetic.inspect(source, image));
+            "arithmetic", arithmetic, "operands", DbmdxOperands.inspect(source, image, arithmetic));
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(report));
         return 0;

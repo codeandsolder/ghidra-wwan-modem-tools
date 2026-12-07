@@ -20,7 +20,7 @@ public final class DbmdxArithmetic {
                              Integer startBit, Integer width, Integer shift) {}
     public enum VariableOperation { SHORT_READ, SHORT_WRITE, LONG_WRITE }
     public record VariableAccess(long sourceWord, VariableOperation operation, int instructionWords,
-                                 int slot, int selector) {}
+                                 int slot, Integer selector) {}
     public record DiagnosticVariable(long sourceWord, int slot, long callWord, long callTarget,
                                      long pointerWord, long formatWord, String label, String format) {}
     /** Candidate same-register update: new = (old & preserveMask) | setMask.
@@ -94,13 +94,14 @@ public final class DbmdxArithmetic {
 
     private static VariableAccess variable(ByteBuffer b, int i, int count, long address) {
         int op = word(b, i);
-        // Only the corroborated short accumulator-0 read/write forms and
-        // extended write form. Slot indices are not physical DMEM addresses.
+        // Raw short-slot candidates have overlapping selector classes; preserve
+        // the ten-bit operand without claiming a register alias. Extended writes
+        // retain their explicit selector.
         if ((op & 0xfc00) == 0x6000) {
-            return new VariableAccess(address, VariableOperation.SHORT_READ, 1, op & 0x3ff, 8);
+            return new VariableAccess(address, VariableOperation.SHORT_READ, 1, op & 0x3ff, null);
         }
         if ((op & 0xfc00) == 0x3000) {
-            return new VariableAccess(address, VariableOperation.SHORT_WRITE, 1, op & 0x3ff, 8);
+            return new VariableAccess(address, VariableOperation.SHORT_WRITE, 1, op & 0x3ff, null);
         }
         if ((op & 0xffe0) == 0xff20 && i + 1 < count) {
             int operand = word(b, i + 1);

@@ -42,10 +42,10 @@ class DbmdxArithmeticTest {
         assertEquals(DbmdxArithmetic.Operation.CLEAR, fields.get(7).operation());
         // Slot relocation is independent of the instruction's PMEM location.
         assertEquals(List.of(
-            new DbmdxArithmetic.VariableAccess(0x18016, DbmdxArithmetic.VariableOperation.SHORT_READ, 1, 0x171, 8),
+            new DbmdxArithmetic.VariableAccess(0x18016, DbmdxArithmetic.VariableOperation.SHORT_READ, 1, 0x171, null),
             new DbmdxArithmetic.VariableAccess(0x18017, DbmdxArithmetic.VariableOperation.LONG_WRITE, 2, 0x171, 9),
-            new DbmdxArithmetic.VariableAccess(0x18019, DbmdxArithmetic.VariableOperation.SHORT_WRITE, 1, 0x212, 8),
-            new DbmdxArithmetic.VariableAccess(0x1801a, DbmdxArithmetic.VariableOperation.SHORT_READ, 1, 0x212, 8)
+            new DbmdxArithmetic.VariableAccess(0x18019, DbmdxArithmetic.VariableOperation.SHORT_WRITE, 1, 0x212, null),
+            new DbmdxArithmetic.VariableAccess(0x1801a, DbmdxArithmetic.VariableOperation.SHORT_READ, 1, 0x212, null)
         ), report.variables().stream().filter(v -> v.slot() == 0x171 || v.slot() == 0x212).toList());
     }
 

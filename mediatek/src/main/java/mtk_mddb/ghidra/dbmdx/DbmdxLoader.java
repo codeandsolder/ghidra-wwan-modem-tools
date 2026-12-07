@@ -21,6 +21,7 @@ import ghidra.util.exception.InvalidInputException;
 import ghidra.util.task.TaskMonitor;
 import mtk_mddb.core.DbmdxFilters;
 import mtk_mddb.core.DbmdxArithmetic;
+import mtk_mddb.core.DbmdxOperands;
 import mtk_mddb.core.DbmdxFirmware;
 import mtk_mddb.core.DbmdxRegisterAccess;
 
@@ -94,6 +95,7 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
             var arithmetic = DbmdxArithmetic.inspect(bytes, image);
             annotateVariables(program, arithmetic, settings.monitor());
             annotateMasks(program, arithmetic, settings.monitor());
+            annotateCallOperands(program, DbmdxOperands.inspect(bytes, image, arithmetic), settings.monitor());
             var vector = pm.getAddress(0, true);
             var target = pm.getAddress(reset, true);
             program.getSymbolTable().createLabel(vector, "reset_vector", SourceType.IMPORTED);
@@ -181,6 +183,29 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
                 listing.setComment(source, CommentType.PRE, "Raw " + access.operation() + " candidate: slot 0x"
                     + Integer.toHexString(access.slot()) + " (" + String.join(", ", labels) + ")");
             }
+        }
+    }
+
+    private static void annotateCallOperands(Program program, DbmdxOperands.Report report,
+                                             TaskMonitor monitor) throws CancelledException {
+        var pm = program.getAddressFactory().getAddressSpace(PMEM);
+        var listing = program.getListing();
+        for (var choice : report.literalChoices()) {
+            monitor.checkCancelled();
+            var source = pm.getAddress(choice.callWord(), true);
+            listing.setComment(source, CommentType.PRE, "Delayed literal choice candidate: selector "
+                + choice.selector() + ", predicate 0 = " + choice.predicateZeroValue()
+                + ", predicate 1 = " + choice.predicateOneValue() + ", slot 0x"
+                + Integer.toHexString(choice.slot()) + " " + String.join(", ", choice.labels())
+                + "; adjacent compare literal = " + choice.precedingCompareValue()
+                + " (predicate meaning unresolved)");
+        }
+        for (var result : report.namedResults()) {
+            monitor.checkCancelled();
+            var source = pm.getAddress(result.callWord(), true);
+            listing.setComment(source, CommentType.PRE, "Delayed call followed by named write: "
+                + String.join(", ", result.labels()) + "; packet immediates " + result.immediateArguments()
+                + "; candidate result slot 0x" + Integer.toHexString(result.slot()));
         }
     }
 

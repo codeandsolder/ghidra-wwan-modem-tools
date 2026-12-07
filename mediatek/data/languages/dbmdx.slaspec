@@ -29,6 +29,10 @@ define token instr(16)
   shortClearReg=(0,2)
   shortClearHigh=(3,3)
   shortClearAcc=(2,3)
+  movePrefix=(10,15)
+  moveSrc=(0,4)
+  moveDst=(5,9)
+  stackPrefix=(5,15)
 ;
 define token operand(16)
   lowWord=(0,15)
@@ -54,6 +58,8 @@ define token operand(16)
   shiftLow=(13,15)
   varFixed=(4,10)
   variableLow=(11,15)
+  compareTop=(13,15)
+  compareMid=(7,11)
 ;
 define token wideHigh(16)
   highWord=(0,15)
@@ -185,3 +191,12 @@ ShortMaskSelector: selector is shortClearLow & shortClearAcc=3
   [ selector = shortClearLow - 4; ]
 { export *[const]:2 selector; }
 :clear_imm16 ShortMaskSelector,Selector is shortClearPrefix=0x8fe & ShortMaskSelector ; Selector unimpl
+
+# Candidate operand classes, corroborated by relocated delayed logger packets.
+# In particular, a 5e00 immediate has a raw selector, not necessarily a full
+# accumulator write. Do not equate different register-encoding classes.
+:mov_sel moveDst,moveSrc is movePrefix=0x16 & moveDst & moveSrc unimpl
+:push_sel moveSrc is stackPrefix=0x2f2 & moveSrc unimpl
+:pop_sel moveSrc is stackPrefix=0x2f3 & moveSrc unimpl
+:imm16_sel moveSrc,Selector is stackPrefix=0x2f0 & moveSrc ; Selector unimpl
+:cmp_imm32 Selector,WideImmediate is opcode=0xfc38 ; Selector & compareTop=0 & compareMid=0xf ; WideImmediate unimpl

@@ -550,3 +550,20 @@ and tracked selector chains; unknown instructions terminate propagation.
 `dbmdx-info` exposes the arithmetic, variable, diagnostic-variable and
 mask-update candidate lists. The decoded operand fields are not an
 executable arithmetic or clock-tree model.
+
+The operand index also recognizes candidate short selector moves, stack
+push/pop operations, 16-bit literals, FC48 destination/predicate fields,
+and FC38 compare literals. It walks each mapped call's candidate delay
+packet by instruction width, stopping at unknown words or the end of the
+load record. "Complete" means all expected positions match recognized
+forms, not proof of executable instruction boundaries. Zero-delay calls
+are complete with an empty packet. Literal-choice records require two
+FC48 loads with predicate encodings 0 and 1, the same destination, and
+an extended write using that selector. Named-result records correlate
+packet immediates with the following named slot-write candidate. The
+three independently relocated DBMD8 images yield the same 32768 and
+24576000 literal choice preceded by a comparison with 254, and the same
+1000000 immediate in the packet preceding the cycles-per-microsecond
+slot write. The predicate polarity, physical short-slot selector aliases,
+division semantics and register effects are still unresolved; no
+executable p-code is assigned to these candidate forms.
