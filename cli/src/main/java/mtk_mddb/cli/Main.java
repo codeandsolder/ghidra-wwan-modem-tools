@@ -23,6 +23,7 @@ import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
 import mtk_mddb.core.UsipSharedAccessors;
 import mtk_mddb.core.UsipControlFlow;
+import mtk_mddb.core.UsipDiagnosticForms;
 import org.rocksdb.RocksDBException;
 
 /** Standalone entry point for the same decoder and database used by Ghidra. */
@@ -40,6 +41,7 @@ public final class Main {
           mtk-mddb modem-dsp-vectors <md1dsp> <0|1>
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
           mtk-mddb modem-dsp-flow <md1dsp> <0|1>
+          mtk-mddb modem-dsp-diagnostics <md1dsp> <0|1>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
           mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
           mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
@@ -69,7 +71,7 @@ public final class Main {
                 case "connac" -> connac(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
-                    "modem-dsp-accessors", "modem-dsp-flow" -> modemDsp(args, out);
+                    "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
@@ -180,7 +182,7 @@ public final class Main {
     private static int modemDsp(String[] args, PrintStream out) throws IOException {
         int count = switch (args[0]) {
             case "modem-dsp-extract" -> 5;
-            case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow" -> 3;
+            case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> 3;
             default -> 2;
         };
         if (args.length != count) {
@@ -207,6 +209,7 @@ public final class Main {
                 case "modem-dsp-vectors" -> ModemDspFirmware.usipVectors(resident);
                 case "modem-dsp-accessors" -> UsipSharedAccessors.scan(resident);
                 case "modem-dsp-flow" -> UsipControlFlow.scan(resident);
+                case "modem-dsp-diagnostics" -> UsipDiagnosticForms.scan(resident);
                 default -> throw new IllegalArgumentException("Invalid USIP command");
             };
         }

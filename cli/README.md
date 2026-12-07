@@ -108,3 +108,10 @@ instructions or data, and target offsets may fall outside the image.
 Correlate with independently mapped function symbols and executable regions.
 The same decoder is used for recognized vector jumps; the separate reset
 encoding remains unresolved.
+
+`mtk-mddb modem-dsp-diagnostics md1dsp 1` recognizes the complete shared
+DDL status-query form (five cross-ISA anchors, local data addresses) and
+candidate direct SST trace endpoint instructions. The latter distinguish
+four core/thread channels, start, 8/16/32-bit payload and end operations.
+The encoded endpoint field is not asserted to be a physical MMIO address;
+other trace forms and unclassified endpoint values are omitted.
