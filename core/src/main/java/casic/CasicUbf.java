@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.zip.CRC32;
 
-/** CASIC single-image UBF container and URANUS6 startup-layout reconstruction. */
+/** CASIC UBF container and URANUS6 startup-layout reconstruction. */
 public final class CasicUbf {
     public static final int MIN_HEADER_BYTES = 0xd0;
     public static final long IMAGE_BASE = 0x10000000L;
@@ -22,6 +22,7 @@ public final class CasicUbf {
 
     public record Metadata(String model, String version, String buildPath, String timestamp) {}
     public record Header(int length, long flashOffset, int payloadOffset, int codeType, Metadata metadata) {}
+    public record Block(int fileOffset, Header header) {}
     public record ScrambleRegion(int start, int end, int mask) {
         public ScrambleRegion {
             if (start < 0 || end <= start || (start & 3) != 0 || (end & 3) != 0) {
@@ -49,47 +50,87 @@ public final class CasicUbf {
         return new String(bytes, start, stop - start, StandardCharsets.US_ASCII);
     }
 
-    /** Parse one documented ATGM UBF block; offsets are relative to its header. */
-    public static Header header(byte[] source) {
-        if (source.length < MIN_HEADER_BYTES + CRC_BYTES
-                || source[0] != 0x41 || source[1] != 0x54) {
+    /** Parse a documented ATGM UBF header; offsets are relative to its block. */
+    private static Header header(byte[] source, int start) {
+        if (source.length - start < MIN_HEADER_BYTES + CRC_BYTES
+                || source[start] != 0x41 || source[start + 1] != 0x54) {
             throw new IllegalArgumentException("Not a CASIC UBF container");
         }
-        long length = unsignedWord(source, 2);
-        long flashOffset = unsignedWord(source, 6);
-        long payloadOffset = unsignedWord(source, 10);
-        int type = Short.toUnsignedInt(ByteBuffer.wrap(source, 14, 2)
+        long length = unsignedWord(source, start + 2);
+        long flashOffset = unsignedWord(source, start + 6);
+        long payloadOffset = unsignedWord(source, start + 10);
+        int type = Short.toUnsignedInt(ByteBuffer.wrap(source, start + 14, 2)
             .order(ByteOrder.LITTLE_ENDIAN).getShort());
-        if (payloadOffset < MIN_HEADER_BYTES || payloadOffset > source.length - CRC_BYTES
-                || length == 0 || length != source.length - payloadOffset - CRC_BYTES
-                || (length & 3) != 0 || type < 1 || type > 3) {
-            throw new IllegalArgumentException("Unsupported or malformed single-block CASIC UBF");
+        if (payloadOffset < MIN_HEADER_BYTES || payloadOffset > source.length - start - CRC_BYTES
+                || length == 0 || length > source.length - start - payloadOffset - CRC_BYTES
+                || (length & 3) != 0 || type == 0) {
+            throw new IllegalArgumentException("Malformed CASIC UBF block");
         }
         return new Header((int)length, flashOffset, (int)payloadOffset, type,
-            new Metadata(text(source, 0x10, 0x20), text(source, 0x20, 0x30),
-                text(source, 0x30, 0xb0), text(source, 0xb0, 0xd0)));
+            new Metadata(text(source, start + 0x10, start + 0x20),
+                text(source, start + 0x20, start + 0x30),
+                text(source, start + 0x30, start + 0xb0),
+                text(source, start + 0xb0, start + 0xd0)));
     }
 
-    /** Extract one UBF block and validate the documented XOR32 checksum. */
+    /** Validate all concatenated blocks, including blocks of unrecognized nonzero types. */
+    public static List<Block> blocks(byte[] source) {
+        List<Block> result = new ArrayList<>();
+        int start = 0;
+        while (start < source.length) {
+            Header h = header(source, start);
+            int begin = start + h.payloadOffset();
+            int end = begin + h.length();
+            int xor = 0;
+            for (int i = begin; i < end; i += 4) {
+                xor ^= word(source, i);
+            }
+            if (xor != word(source, end)) {
+                throw new IllegalArgumentException("CASIC UBF XOR checksum mismatch");
+            }
+            result.add(new Block(start, h));
+            start = end + CRC_BYTES;
+        }
+        if (result.isEmpty()) {
+            throw new IllegalArgumentException("Empty CASIC UBF");
+        }
+        return List.copyOf(result);
+    }
+
+    public static Header header(byte[] source) {
+        return singleBlock(source).header();
+    }
+
+    private static Block singleBlock(byte[] source) {
+        List<Block> all = blocks(source);
+        if (all.size() != 1) {
+            throw new IllegalArgumentException("Expected a single CASIC UBF block");
+        }
+        return all.getFirst();
+    }
+
     public static byte[] payload(byte[] source) {
-        Header header = header(source);
-        byte[] image = Arrays.copyOfRange(source, header.payloadOffset(), source.length - CRC_BYTES);
-        int xor = 0;
-        for (int i = 0; i < image.length; i += 4) {
-            xor ^= word(image, i);
+        return payload(source, singleBlock(source));
+    }
+
+    private static byte[] payload(byte[] source, Block b) {
+        int begin = b.fileOffset() + b.header().payloadOffset();
+        return Arrays.copyOfRange(source, begin, begin + b.header().length());
+    }
+
+    /** Select exactly one navigation block, avoiding silent ambiguity in multi-image packages. */
+    public static Block navigationBlock(byte[] source) {
+        List<Block> candidates = blocks(source).stream()
+            .filter(b -> b.header().codeType() == 1).toList();
+        if (candidates.size() != 1) {
+            throw new IllegalArgumentException("Expected exactly one CASIC navigation block");
         }
-        if (xor != word(source, source.length - CRC_BYTES)) {
-            throw new IllegalArgumentException("CASIC UBF XOR checksum mismatch");
-        }
-        return image;
+        return candidates.getFirst();
     }
 
     /** URANUS6 navigation image adds an internal CRC32 residue beyond the UBF XOR. */
     public static byte[] navigationImage(byte[] source) {
-        if (header(source).codeType() != 1) {
-            throw new IllegalArgumentException("Not a CASIC navigation image");
-        }
-        byte[] image = payload(source);
+        byte[] image = payload(source, navigationBlock(source));
         CRC32 crc = new CRC32();
         crc.update(image);
         if (crc.getValue() != 0xffffffffL) {
@@ -99,7 +140,7 @@ public final class CasicUbf {
     }
 
     public static Metadata metadata(byte[] source) {
-        return header(source).metadata();
+        return navigationBlock(source).header().metadata();
     }
 
     /** Apply the observed address-index OR-mask XOR transform; also its own inverse. */

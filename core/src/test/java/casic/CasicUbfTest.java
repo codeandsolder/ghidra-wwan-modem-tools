@@ -60,6 +60,37 @@ class CasicUbfTest {
         }
     }
 
+    private static byte[] concatenate(byte[]... parts) {
+        int length = 0;
+        for (byte[] part : parts) {
+            length += part.length;
+        }
+        ByteBuffer out = ByteBuffer.allocate(length);
+        for (byte[] part : parts) {
+            out.put(part);
+        }
+        return out.array();
+    }
+
+    @Test void concatenatedBlocksValidateAndSelectNavigation() {
+        byte[] nav = fixture(0x180, 0x1800, 0xbec80802);
+        byte[] boot = fixture(0x240, 0x1900, 0x64c01102);
+        little(boot).putShort(14, (short)2).putInt(6, 0);
+        byte[] cfg = fixture(0x400, 0x1a00, 0xbec80802);
+        little(cfg).putShort(14, (short)3).putInt(6, 0x3e000);
+        byte[] combined = concatenate(boot, nav, cfg);
+        var blocks = CasicUbf.blocks(combined);
+        assertEquals(3, blocks.size());
+        assertEquals(boot.length, blocks.get(1).fileOffset());
+        assertEquals(boot.length + nav.length, blocks.get(2).fileOffset());
+        assertArrayEquals(CasicUbf.decode(nav), CasicUbf.decode(combined));
+        assertThrows(IllegalArgumentException.class, () -> CasicUbf.decode(concatenate(nav, nav)));
+        assertThrows(IllegalArgumentException.class, () -> CasicUbf.decode(boot));
+        assertThrows(IllegalArgumentException.class, () -> CasicUbf.blocks(concatenate(nav, new byte[1])));
+        combined[combined.length - 1] ^= 1;
+        assertThrows(IllegalArgumentException.class, () -> CasicUbf.decode(combined));
+    }
+
     @Test void rejectsCorruptAndUnrecognizedInputs() {
         byte[] ubf = fixture(0x180, 0x1800, 0xbec80802);
         ubf[0x300] ^= 1;
