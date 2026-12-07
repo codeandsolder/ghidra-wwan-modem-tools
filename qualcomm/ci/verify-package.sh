@@ -18,6 +18,7 @@ for required in \
   VnaolteFirmware/ghidra_scripts/AnalyzeQualcommGnssSequencer.java \
   VnaolteFirmware/ghidra_scripts/MapArmScatterImage.java \
   VnaolteFirmware/ghidra_scripts/RecoverUnisocXdspNative.java \
+  VnaolteFirmware/ghidra_scripts/AnnotateUnisocTl420Image.java \
   VnaolteFirmware/lib/VnaolteFirmware.jar \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
@@ -51,6 +52,7 @@ for required in \
   vnaolte/ghidra/qcom/LegacyDiagnosticDescriptors.class \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
   vnaolte/ghidra/unisoc/UnisocImageLayout.class \
+  vnaolte/ghidra/unisoc/Tl420Image.class \
   vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
   vnaolte/ghidra/xmm/HuaweiXmmImage.class \
   vnaolte/ghidra/xmm/HuaweiXmmFileSystem.class \

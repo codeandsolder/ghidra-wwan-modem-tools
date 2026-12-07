@@ -944,3 +944,25 @@ without inventing branch predicates, return semantics, registers or an ABI.
 All instruction execution semantics are deliberately unimplemented. Zero
 words are not assumed to be NOPs. The packaged decoder is tested using
 synthetic encodings, including every observed target-index value.
+
+### SC9820E TL420 main modem DSPs
+
+Import the normalized GDSP or LDSP payload as `DATA:LE:64:default`, using
+raw binary base `0x89620000` (GDSP) or `0x89880000` (LDSP). Extract the
+DHTB payload first if wrapped. Then run:
+
+```sh
+analyzeHeadless /path/to/projects gdsp -process gdsp.bin -noanalysis \
+  -postScript AnnotateUnisocTl420Image.java gdsp /path/to/gdsp.bin report.tsv --apply
+```
+
+Use `ldsp` for the LTE payload. Both layouts are corroborated by the boot
+anchors and relocation metadata in G4E, Qin and Jio firmware. GDSP file
+`0x4e800..0x6e7ff` and LDSP file `0x2400..0x723ff` map into a separate
+byte-addressed local program overlay at zero. The original source bytes are
+preserved. The report distinguishes full direct halfword operands, immediate
+byte/word pointers, recurring indirect-access sequences and relative target
+anchors. Bookmarks and analysis data references do not establish executable
+instruction boundaries, direction of indirect access, or control flow. This
+is not the XDSP language and does not provide TL420 P-code. Omit `--apply`
+for report-only operation. No vendor firmware is redistributed.
