@@ -13,15 +13,17 @@ import mtk_mddb.ghidra.gnss.MtkGnssDspLoader;
 import mtk_mddb.ghidra.gnss.MtkGnssLibraryFileSystem;
 
 public class VerifyMtkGnssImport extends GhidraScript {
+    private static final String SAT_REGISTER = "SAT";
+    private static final String DATA_SPACE = "DATA";
     @Override protected void run() throws Exception {
         require(MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString()), "language");
         var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var memory = currentProgram.getMemory();
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 90, "code extent");
+        require(memory.getBlock(start).getSize() == 940, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -43,6 +45,19 @@ public class VerifyMtkGnssImport extends GhidraScript {
         require(currentProgram.getSymbolTable().getPrimarySymbol(converter).getName()
             .startsWith("gnss_hz_to_tuning_word"), "known routine label");
         verifyFrequencyConversion(converter);
+        verifyRoutine(code.getAddress(2L * 0x802d), "common_frequency_correction");
+        verifyRoutine(code.getAddress(2L * 0x8056), "divmod_1023");
+        verifyRoutine(code.getAddress(2L * 0x806e), "divmod_20");
+        verifyRoutine(code.getAddress(2L * 0x8086), "navigation_bit_alignment");
+        verifyCommonCorrection();
+        verifyBitPhase();
+        verifyRoutine(code.getAddress(2L * 0x80f0), "capture_calibration");
+        require("gnss_capture_filter_817b".equals(currentProgram.getSymbolTable().getPrimarySymbol(code.getAddress(2L * 0x817b))
+            .getName()), "capture filter label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x817b)),
+            "filter is an internal block");
+        verifyCaptureFilter();
+        verifyCaptureCalibration();
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
@@ -62,7 +77,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyFrequencyConversion(Address converter) throws Exception {
-        var data = currentProgram.getAddressFactory().getAddressSpace("DATA");
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var mask = BigInteger.ONE.shiftLeft(40).subtract(BigInteger.ONE);
         // Nominal multiply mode; return through the Teak stack to word address 0x8000.
         for (long frequency : new long[] {0, 1, -1, 1000, -1000, 1023000,
@@ -72,7 +87,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 for (String reg : new String[] {"SATA", "CMD", "CPC", "CCNTA", "CREP"}) {
                     emu.writeRegister(reg, BigInteger.ONE);
                 }
-                for (String reg : new String[] {"SAT", "HWM", "PS0", "PS1", "P0E", "a1", "p0", "x0", "y0"}) {
+                for (String reg : new String[] {SAT_REGISTER, "HWM", "PS0", "PS1", "P0E", "a1", "p0", "x0", "y0"}) {
                     emu.writeRegister(reg, BigInteger.ZERO);
                 }
                 emu.writeRegister("a0", BigInteger.valueOf(frequency).and(mask));
@@ -93,6 +108,189 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 require(actual == ideal && actual == fixedPoint, "frequency conversion: " + frequency);
             } finally {
                 emu.dispose();
+            }
+        }
+    }
+
+    private void verifyRoutine(Address address, String name) {
+        require(currentProgram.getSymbolTable().isExternalEntryPoint(address), "routine entry: " + name);
+        require(currentProgram.getSymbolTable().getPrimarySymbol(address).getName()
+            .startsWith("gnss_" + name), "routine label: " + name);
+    }
+
+    private EmulatorHelper emulator(int entry) throws Exception {
+        var emu = new EmulatorHelper(currentProgram);
+        for (String reg : new String[]{"SATA", "CMD", "CPC", "CCNTA", "CREP"}) {
+            emu.writeRegister(reg, BigInteger.ONE);
+        }
+        for (String reg : new String[]{SAT_REGISTER, "HWM", "PS0", "PS1", "P0E", "a0", "a1",
+                "p0", "x0", "y0", "PAGE", "BCN", "LP"}) {
+            emu.writeRegister(reg, BigInteger.ZERO);
+        }
+        emu.writeRegister("sp", BigInteger.valueOf(0x3f00));
+        putPair(emu, 0x3f00, 0x80000000);
+        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(entry));
+        return emu;
+    }
+
+    private void execute(EmulatorHelper emu) throws Exception {
+        for (int step = 0; step < 2000 && emu.readRegister("pc").intValue() != 0x8000; step++) {
+            require(emu.step(monitor), "emulator: " + emu.getLastError());
+        }
+        require(emu.readRegister("pc").intValue() == 0x8000, "routine returned");
+    }
+
+    private void put(EmulatorHelper emu, int address, int value) throws Exception {
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
+        emu.writeMemory(data.getAddress(2L * address), new byte[]{(byte) value, (byte) (value >>> 8)});
+    }
+
+    private void putPair(EmulatorHelper emu, int address, int value) throws Exception {
+        put(emu, address, value >>> 16);
+        put(emu, address + 1, value);
+    }
+
+    private int get(EmulatorHelper emu, int address) throws Exception {
+        var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
+        byte[] bytes = emu.readMemory(data.getAddress(2L * address), 2);
+        return Byte.toUnsignedInt(bytes[0]) | (Byte.toUnsignedInt(bytes[1]) << 8);
+    }
+
+    private void verifyCommonCorrection() throws Exception {
+        for (int mode = 0; mode < 8; mode++) {
+            for (int integer : new int[]{-1000, -1, 0, 1000}) {
+                int fraction = 32768;
+                var emu = emulator(0x802d);
+                try {
+                    put(emu, 0xf8, mode);
+                    putPair(emu, 0x93, integer);
+                    put(emu, 0x95, fraction);
+                    execute(emu);
+                    int shift = mode == 0 || mode == 3 || mode == 4 ? 26 : 24;
+                    long x = ((long) integer << 13) + (fraction >> 3);
+                    int expected = (int) -((x * 34360 + (1L << (shift - 1))) >> shift);
+                    require(((get(emu, 0x50bb) << 16) | get(emu, 0x50bc)) == expected,
+                        "common correction mode " + mode);
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyBitPhase() throws Exception {
+        // Match first logical context; the implicit BKREP backedge is not modeled yet.
+        for (int chips : new int[]{1023, 511}) {
+            int epochs = chips == 1023 ? 1500 : 1000;
+            int id = chips == 1023 ? 0x105 : 5;
+            for (int period : new int[]{10, 20}) {
+                for (int chipA : new int[]{0, chips / 2, chips / 2 + 1, chips * epochs - 1}) {
+                    var emu = emulator(0x8086);
+                    try {
+                        emu.writeRegister("r5", BigInteger.valueOf(id));
+                        emu.writeRegister("r7", BigInteger.valueOf(0x600));
+                        put(emu, 0x90a2, id);
+                        put(emu, 0x90a9, 2500);
+                        put(emu, 0x90a7, 8);
+                        put(emu, 0x9004, (chips == 1023 ? 1 : 0) | (period == 10 ? 16 : 0));
+                        putPair(emu, 0x90b0, chipA);
+                        putPair(emu, 0x90a0, 20);
+                        putPair(emu, 0x605, 1);
+                        putPair(emu, 0x601, 3);
+                        put(emu, 0x60c, 0xdead);
+                        execute(emu);
+                        int q = (Math.floorMod(chipA - 1, chips * epochs) + chips / 2) / chips;
+                        require(get(emu, 0x60c) == Math.floorMod(17 - q, period),
+                            "navigation bit phase " + chips + "/" + period);
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private static long rounded(long value, int shift) {
+        return (value + (1L << (shift - 1))) >> shift;
+    }
+
+    private int pair(EmulatorHelper emu, int address) throws Exception {
+        return (get(emu, address) << 16) | get(emu, address + 1);
+    }
+
+    private void verifyCaptureFilter() throws Exception {
+        int[][] gains = {{0x40e4,21,0x4082,19},{0x491c,22,0x51bd,21},
+            {0x524e,23,0x677e,23},{0x5c9e,24,0x417d,24},{0x6832,25,0x52dd,26},
+            {0x3a9b,25,0x68d6,28},{0x41eb,26,0x424f,29}};
+        for (int index = 0; index < gains.length; index++) {
+            for (int count : new int[]{49999,50001}) {
+                var emu = emulator(0x8138);
+                try {
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    emu.writeRegister("r0", BigInteger.valueOf(0x5053));
+                    put(emu, 0x5053, 1 | (count >>> 15 << 1));
+                    put(emu, 0x5054, ((count & 0x7fff) << 1) | 1);
+                    put(emu, 0xa0, 2);
+                    put(emu, 0x9c, index);
+                    int position = 50000 << 14;
+                    int rate = count == 49999 ? -1000 : 1000;
+                    putPair(emu, 0x79, position);
+                    putPair(emu, 0x7b, rate);
+                    execute(emu);
+                    long predicted = position + rounded(rate * 16777L, 24);
+                    long error = ((long) count << 14) - predicted;
+                    int[] gain = gains[index];
+                    require(pair(emu, 0x99) == (count << 16), "primary capture");
+                    require(get(emu, 0x5053) == 0x4000, "capture acknowledgement");
+                    require(pair(emu, 0x79) == predicted + rounded(error * gain[0], gain[1]),
+                        "capture position " + index);
+                    require(pair(emu, 0x7b) == rate + rounded(error * gain[2], gain[3]),
+                        "capture rate " + index);
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+        for (int count : new int[]{0,1,32767,32768,65535}) {
+            var emu = emulator(0x8138);
+            try {
+                emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                emu.writeRegister("r0", BigInteger.valueOf(0x5073));
+                put(emu, 0x5073, 1 | (count >>> 15 << 1));
+                put(emu, 0x5074, ((count & 0x7fff) << 1) | 1);
+                put(emu, 0xa1, 15);
+                execute(emu);
+                require(pair(emu, 0x9e) == (count << 16), "secondary capture");
+                require(get(emu, 0x5073) == 0x4000, "secondary acknowledgement");
+            } finally {
+                emu.dispose();
+            }
+        }
+    }
+
+    private void verifyCaptureCalibration() throws Exception {
+        for (int count : new int[]{47000,48000,49999,50000,51187,51188,53000}) {
+            for (int flag : new int[]{0,1}) {
+                var emu = emulator(0x80f0);
+                try {
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    putPair(emu, 0x82, 48000 << 16);
+                    putPair(emu, 0x84, -4000);
+                    putPair(emu, 0x86, 50000 << 16);
+                    putPair(emu, 0x88, 0);
+                    putPair(emu, 0x8a, 52000 << 16);
+                    putPair(emu, 0x8c, 8000);
+                    putPair(emu, 0x99, count << 16);
+                    putPair(emu, 0x79, 50500 << 14);
+                    put(emu, 0x9d, flag);
+                    execute(emu);
+                    int used = flag != 0 || count >= 51188 ? 50500 : count;
+                    int expected = (used - 50000) * (used >= 50000 ? 4 : 2);
+                    require(Math.abs(emu.readRegister("a0").intValue() - expected) <= 1,
+                        "capture calibration " + count + "/" + flag);
+                } finally {
+                    emu.dispose();
+                }
             }
         }
     }

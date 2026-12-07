@@ -329,10 +329,21 @@ the one two-word and two single-word forms observed in firmware. This avoids
 dropping register stores and arithmetic performed immediately before return.
 
 Complete relocation-independent signatures of recovered DSP algorithms are
-recognized during import. The initial signature identifies the nominal
-Hz-to-tuning-word conversion (including delayed-return arithmetic). It
-seeds an entry point and labels the match; a signature is not evidence that
-the code executes on the selected hardware or establishes a physical clock.
+recognized during import: nominal Hz-to-tuning-word conversion, common frequency
+correction, divmod by 1023 and 20, and navigation-bit alignment. The alignment
+recognizer checks complete variants, captures logical context count and PAGE
+base, verifies relocated internal branch destinations, and reports arithmetic
+call targets without asserting their contents when unmapped. Signatures seed
+entry points; they do not prove runtime execution or a physical clock.
+
+The optional third output path of `AnalyzeMtkGnssDsp.java` produces a memory
+effect TSV from instruction-local P-code dataflow. It reports CODE/DATA reads
+and writes, absolute word offsets, PAGE-relative offsets, or unresolved dynamic
+addresses, and access width in bytes. At internal branches, only expressions
+that agree on every incoming path remain known. No cross-instruction register
+propagation is assumed. Delay-slot owners include slot effects, marked
+`including_slots`; individual slot rows are marked `slot`. These are static
+P-code operations, not execution counts or physical MMIO classifications.
 
 ### MT6761/MT8766 modem MD32 DSP
 
