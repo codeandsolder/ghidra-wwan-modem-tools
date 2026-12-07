@@ -31,7 +31,9 @@ class CasicUbfTest {
         u.putInt(0, 0xd0545441);
         System.arraycopy(gns, 0, ubf, 256, gns.length);
         int xor = 0;
-        for (int i = 0; i < gns.length; i += 4) xor ^= little(gns).getInt(i);
+        for (int i = 0; i < gns.length; i += 4) {
+            xor ^= little(gns).getInt(i);
+        }
         u.putInt(ubf.length - 4, xor);
         return ubf;
     }

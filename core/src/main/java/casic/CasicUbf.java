@@ -43,7 +43,9 @@ public final class CasicUbf {
 
     private static String text(byte[] bytes, int start, int end) {
         int stop = start;
-        while (stop < end && bytes[stop] != 0) stop++;
+        while (stop < end && bytes[stop] != 0) {
+            stop++;
+        }
         return new String(bytes, start, stop - start, StandardCharsets.US_ASCII);
     }
 
@@ -55,7 +57,9 @@ public final class CasicUbf {
         }
         byte[] image = Arrays.copyOfRange(source, HEADER_BYTES, source.length - CRC_BYTES);
         int xor = 0;
-        for (int i = 0; i < image.length; i += 4) xor ^= word(image, i);
+        for (int i = 0; i < image.length; i += 4) {
+            xor ^= word(image, i);
+        }
         CRC32 crc = new CRC32();
         crc.update(image);
         if (xor != word(source, source.length - 4) || crc.getValue() != 0xffffffffL) {
@@ -109,20 +113,28 @@ public final class CasicUbf {
         for (int start = 0x100; start < table - 12; start += 4) {
             int mask = word(image, start);
             if (word(image, start - 4) != 0 || (mask & 3) != 2 || word(image, start + 4) != (mask | 1)
-                    || word(image, start + 8) != (mask | 2)) continue;
+                    || word(image, start + 8) != (mask | 2)) {
+                continue;
+            }
             ScrambleRegion region = new ScrambleRegion(start, end, mask);
             if (decodedWord(image, region, table) != (int)(IMAGE_BASE + end - 4 + 1)
-                    || decodedWord(image, region, end - 4) != 0x68616820) continue;
+                    || decodedWord(image, region, end - 4) != 0x68616820) {
+                continue;
+            }
             long zeroStart = Integer.toUnsignedLong(decodedWord(image, region, table + 4));
             long zeroLength = Integer.toUnsignedLong(decodedWord(image, region, table + 8));
             long trampoline = Integer.toUnsignedLong(decodedWord(image, region, table + 12));
             if (zeroStart < IMAGE_BASE + image.length || zeroStart >= stack
                     || zeroLength == 0 || zeroLength > stack - zeroStart
                     || !thumbInImage(trampoline, image.length)
-                    || reset - IMAGE_BASE < start || reset - IMAGE_BASE >= end) continue;
+                    || reset - IMAGE_BASE < start || reset - IMAGE_BASE >= end) {
+                continue;
+            }
             matches.add(new Startup(stack, reset, zeroStart, zeroLength, trampoline, region));
         }
-        if (matches.size() != 1) throw new IllegalArgumentException("No unique CASIC scramble layout");
+        if (matches.size() != 1) {
+            throw new IllegalArgumentException("No unique CASIC scramble layout");
+        }
         return matches.getFirst();
     }
 
@@ -144,8 +156,12 @@ public final class CasicUbf {
         int end = Math.min(image.length - CRC_BYTES, 0x400);
         for (int i = 1; i * 4 < end; i++) {
             long target = unsignedWord(image, i * 4);
-            if (target == 0) continue;
-            if (!thumbInImage(target, image.length)) break;
+            if (target == 0) {
+                continue;
+            }
+            if (!thumbInImage(target, image.length)) {
+                break;
+            }
             long addr = target & ~1L;
             end = Math.min(end, (int)(addr - IMAGE_BASE));
             result.add(new Vector(i, addr));
