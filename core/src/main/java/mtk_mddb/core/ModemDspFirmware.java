@@ -157,7 +157,7 @@ public final class ModemDspFirmware {
         }
     }
 
-    private void md32(String group, int base, int end, String[] kinds) {
+    private void md32(String group, int base, int end, String... kinds) {
         if (end - base < 32 + kinds.length * DESCRIPTOR_BYTES) {
             throw new IllegalArgumentException("Truncated " + group + " table");
         }
@@ -266,9 +266,9 @@ public final class ModemDspFirmware {
             throw new IllegalArgumentException("Unsupported DSP group tags");
         }
         usip(bases[0], bases[1]);
-        md32(RAKE, bases[1], bases[2], new String[] {CODE, DATA, CODE, DATA, CODE, DATA});
+        md32(RAKE, bases[1], bases[2], CODE, DATA, CODE, DATA, CODE, DATA);
         md32(SCQ16, bases[2], imageLength,
-            new String[] {CODE, "metadata", DATA, CODE, CODE, CODE, CODE});
+            CODE, "metadata", DATA, CODE, CODE, CODE, CODE);
         long previousEnd = bases[2] + 32L + 7L * DESCRIPTOR_BYTES;
         var chunks = sections.stream().flatMap(s -> s.chunks().stream())
             .sorted(Comparator.comparingInt(Chunk::offset)).toList();

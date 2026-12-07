@@ -15,6 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ModemDspFirmwareTest {
+    private static final String USIP_NAME = "USIP";
     private static final int DSP = 8;
     private static final int USIP = DSP + 0x48;
     private static final int RAKE = USIP + 0x240;
@@ -78,7 +79,7 @@ class ModemDspFirmwareTest {
             int base = new int[] {USIP, RAKE, SCQ}[i];
             b.putInt(at, i).putInt(at + 4, base - DSP);
         }
-        tag(data, USIP, "USIP");
+        tag(data, USIP, USIP_NAME);
         tag(data, RAKE, "RAKE");
         tag(data, SCQ, "SCQ16");
         b.putInt(USIP + 0x90, 0x20).putInt(USIP + 0x94, 0x10).putInt(USIP + 0x98, 0x10);
@@ -109,8 +110,8 @@ class ModemDspFirmwareTest {
         for (int i = 0; i < expected.length; i++) {
             expected[i] = (byte) (i + 1);
         }
-        assertArrayEquals(expected, ModemDspFirmware.extract(data, layout, "USIP", 2, true));
-        assertArrayEquals(expected, ModemDspFirmware.extract(data, layout, "USIP", 6, true));
+        assertArrayEquals(expected, ModemDspFirmware.extract(data, layout, USIP_NAME, 2, true));
+        assertArrayEquals(expected, ModemDspFirmware.extract(data, layout, USIP_NAME, 6, true));
         assertArrayEquals(code(), ModemDspFirmware.extract(data, layout, "RAKE", 0, true));
         assertArrayEquals(encodedCode(), ModemDspFirmware.extract(data, layout, "SCQ16", 0, false));
         assertEquals(3, layout.sections().get(2).chunks().size());
@@ -137,7 +138,7 @@ class ModemDspFirmwareTest {
         byte[] data = image();
         var layout = ModemDspFirmware.parse(data);
         var vectors = ModemDspFirmware.usipVectors(
-            ModemDspFirmware.extract(data, layout, "USIP", 0, false));
+            ModemDspFirmware.extract(data, layout, USIP_NAME, 0, false));
         assertEquals(List.of(new ModemDspFirmware.Vector(0, 0x400ee020L, 0x20),
             new ModemDspFirmware.Vector(4, 0x400ee01cL, 0x20),
             new ModemDspFirmware.Vector(8, 0x400ee000L, 8)), vectors);
