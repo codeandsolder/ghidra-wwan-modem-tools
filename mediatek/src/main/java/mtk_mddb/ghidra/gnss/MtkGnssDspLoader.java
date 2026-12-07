@@ -22,6 +22,7 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
 import mtk_mddb.core.GnssDspFirmware;
+import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 
 /** Load a structurally identified standalone GNSS DSP container. */
@@ -110,9 +111,39 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                     phase.contextCount(), phase.firstPage(), phase.loopEndWord(),
                     phase.chipDivmodTarget(), phase.epochDivmodTarget()));
             }
+            annotateCompensation(program, code, GnssCaptureAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
+        }
+    }
+
+    private static void annotateCompensation(Program program, AddressSpace code,
+            GnssCaptureAnalysis.Result compensation) throws InvalidInputException {
+        for (var filter : compensation.filters()) {
+            Address address = code.getAddress(2L * filter.codeWord());
+            // This block is reached within the capture routine; do not seed a new function.
+            program.getSymbolTable().createLabel(address, "gnss_capture_filter_" + Integer.toHexString(filter.codeWord()),
+                SourceType.IMPORTED);
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Capture alpha-beta filter; raw DATA:%04x, position Q14 DATA:%04x, rate DATA:%04x, "
+                + "gain index DATA:%04x, scratch DATA:%04x; seven gain pairs at CODE:%04x. "
+                + "Physical capture input unclassified.",
+                filter.rawCaptureWord(), filter.positionWord(), filter.rateWord(),
+                filter.gainIndexWord(), filter.scratchWord(), filter.gainTableWord()));
+            Address table = code.getAddress(2L * filter.gainTableWord());
+            program.getSymbolTable().createLabel(table, "gnss_capture_gains_" + Integer.toHexString(filter.gainTableWord()),
+                SourceType.IMPORTED);
+        }
+        for (var calibration : compensation.calibrations()) {
+            Address address = code.getAddress(2L * calibration.codeWord());
+            labelEntry(program, address, "gnss_capture_calibration_" + Integer.toHexString(calibration.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Three-point piecewise-linear compensation curve; raw DATA:%04x, filtered DATA:%04x, "
+                + "selection flag DATA:%04x, knot pairs at DATA:%04x. Raw threshold: %s. "
+                + "The captured physical quantity is not established.",
+                calibration.rawCaptureWord(), calibration.filteredStateWord(), calibration.selectionFlagWord(),
+                calibration.firstKnotWord(), calibration.rawThreshold()));
         }
     }
 
