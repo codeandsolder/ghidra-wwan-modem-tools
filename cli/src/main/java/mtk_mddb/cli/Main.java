@@ -15,6 +15,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
+import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
@@ -28,6 +29,8 @@ public final class Main {
           mtk-mddb tv-pkg <firmware.pkg>
           mtk-mddb tv-extract <firmware.pkg> <entry-index> <new-output-file>
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
+          mtk-mddb gnss-dsp <container-or-library>
+          mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
           mtk-mddb query <input.EDB|extracted-db> <text> [--cf <name>]... [--limit N] [--context N]
         """;
 
@@ -50,6 +53,8 @@ public final class Main {
                 case "extract" -> extract(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "gnss-dsp" -> gnssDsp(args, out);
+                case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
                 default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
@@ -128,6 +133,30 @@ public final class Main {
             }
             out.printf(Locale.ROOT, "%s: %d bytes -> %s%n", entry.name(), Files.size(target), target);
         }
+        return 0;
+    }
+
+    private static int gnssDsp(String[] args, PrintStream out) throws IOException {
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected GNSS DSP container or library path");
+        }
+        var images = GnssDspFirmware.scan(Files.readAllBytes(Path.of(args[1])));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(images));
+        return 0;
+    }
+
+    private static int gnssDspExtract(String[] args, PrintStream out) throws IOException {
+        if (args.length != 4) {
+            throw new IllegalArgumentException("Expected input path, file offset and output path");
+        }
+        byte[] source = Files.readAllBytes(Path.of(args[1]));
+        int offset = Integer.decode(args[2]);
+        var image = GnssDspFirmware.parse(source, offset);
+        byte[] decoded = GnssDspFirmware.decode(source, offset);
+        Files.write(Path.of(args[3]), decoded, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        out.printf(Locale.ROOT, "%d words, load 0x%04x, entry 0x%04x -> %s%n",
+            image.wordCount(), image.loadAddress(), image.entryAddress(), args[3]);
         return 0;
     }
 
