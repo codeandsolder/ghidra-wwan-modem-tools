@@ -68,6 +68,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
             "discriminator is internal");
         verifyCarrierTracking();
         verifyFrontend(Integer.parseInt(getScriptArgs()[2]));
+        verifyCorrelation(Integer.parseInt(getScriptArgs()[3]));
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
@@ -306,6 +307,134 @@ public class VerifyMtkGnssImport extends GhidraScript {
                         emu.dispose();
                     }
                 }
+            }
+        }
+    }
+
+    private void verifyCorrelation(int base) throws Exception {
+        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        verifyRoutine(code.getAddress(2L * base), "correlation_blend");
+        verifyCorrelationBlend(base);
+        int peak = base + 21;
+        Address peakAddress = code.getAddress(2L * peak);
+        require(currentProgram.getSymbolTable().getPrimarySymbol(peakAddress).getName()
+            .startsWith("gnss_correlation_peak_correction_"), "peak correction label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(peakAddress), "peak is internal");
+        disassemble(peakAddress);
+        verifyPeakCorrection(peak);
+        int deinterleave = peak + 67;
+        verifyRoutine(code.getAddress(2L * deinterleave), "inav_deinterleave");
+        verifyDeinterleave(deinterleave);
+    }
+
+    private void verifyCorrelationBlend(int entry) throws Exception {
+        for (int flags : new int[]{0, 32}) {
+            int denominator = flags == 0 ? 512 : 1024;
+            for (int mode : new int[]{0, 128}) {
+                for (int phase : new int[]{-1, 0, 1, 255, 511, 513, 1024, 2048}) {
+                    for (int value : new int[]{-12001, 12001}) {
+                        var emu = emulator(entry);
+                        try {
+                            emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                            emu.writeRegister("a0", BigInteger.valueOf(value));
+                            emu.writeRegister("y0", BigInteger.valueOf(4001));
+                            put(emu, 4, flags);
+                            put(emu, 0x25, mode);
+                            put(emu, 0xc, phase);
+                            execute(emu);
+                            int y = mode == 0 ? 4001 : value - 4001;
+                            int weight = Math.abs(denominator - phase) - denominator;
+                            int expected = value + Math.floorDiv(weight*y,denominator);
+                            require(emu.readRegister("a0").intValue() == expected, "correlation blend");
+                        } finally {
+                            emu.dispose();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyPeakCorrection(int entry) throws Exception {
+        for (int center : new int[]{0, 900, 1500, 2200}) {
+            for (int peak = 0; peak < 7; peak++) {
+                for (int background : new int[]{0, 995}) {
+                    var emu = emulator(entry);
+                    try {
+                        emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                        put(emu, 0x85, 0);
+                        put(emu, 0x8a, background);
+                        put(emu, 0x12, 200);
+                        put(emu, 0x87, 1000);
+                        put(emu, 0x56, 1);
+                        for (int i = 0; i < 7; i++) {
+                            put(emu, 0x9f6+i,i==3?center:i==peak?1000:10);
+                        }
+                        int repeat = 0;
+                        for (int i=0;i<120 && emu.readRegister("pc").intValue()!=0x8000;i++) {
+                            int pc=emu.readRegister("pc").intValue();
+                            require(emu.step(monitor), "peak emulator: " + emu.getLastError());
+                            if (pc == entry+12 && ++repeat < 7) {
+                                emu.writeRegister("pc",BigInteger.valueOf(entry+11));
+                            }
+                        }
+                        require(emu.readRegister("pc").intValue()==0x8000, "peak returned");
+                        boolean accepted = Math.abs(peak-3)<=2 && peak!=3 && background<=994 && center<=2000;
+                        if (Math.abs(peak-3)==1) {
+                            accepted &= 990 > (center>>2);
+                        }
+                        require(get(emu,0x87)==1000+(accepted?(peak-3)*100:0), "peak phase correction");
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyDeinterleave(int entry) throws Exception {
+        for (int channel : new int[]{0, 1, 7}) {
+            var emu = emulator(entry);
+            try {
+                emu.writeRegister(SAT_REGISTER,BigInteger.ONE);
+                for (String reg : new String[]{"mod2","cfgi","cfgj","EPI","EPJ"}) {
+                    emu.writeRegister(reg,BigInteger.ZERO);
+                }
+                put(emu,0x1a,channel);
+                int[] input = new int[240];
+                var random = new java.util.Random(17L+channel);
+                for (int i=0;i<input.length;i++) {
+                    input[i]=random.nextInt(16);
+                }
+                for (int i=0;i<60;i++) {
+                    int word=0;
+                    for (int j=0;j<4;j++) {
+                        word=(word<<4)|input[4*i+j];
+                    }
+                    put(emu,0x3193+60*channel+i,word);
+                    put(emu,0x3427+60*channel+i,0);
+                }
+                int inner=0;
+                int outer=0;
+                for (int i=0;i<20000 && emu.readRegister("pc").intValue()!=0x8000;i++) {
+                    int pc=emu.readRegister("pc").intValue();
+                    require(emu.step(monitor),"deinterleave emulator: "+emu.getLastError());
+                    if (pc==entry+45 && ++inner<8) {
+                        emu.writeRegister("pc",BigInteger.valueOf(entry+25));
+                    }
+                    if (pc==entry+52 && ++outer<30) {
+                        emu.writeRegister("pc",BigInteger.valueOf(entry+21));
+                        inner=0;
+                    }
+                }
+                require(emu.readRegister("pc").intValue()==0x8000,"deinterleaver returned");
+                for (int i=0;i<240;i++) {
+                    int word=get(emu,0x3427+60*channel+i/4);
+                    int actual=(word>>>(12-4*(i%4)))&15;
+                    require(actual==input[(i%8)*30+i/8],"deinterleaved symbol order");
+                }
+            } finally {
+                emu.dispose();
             }
         }
     }
