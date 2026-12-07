@@ -97,3 +97,14 @@ instruction-form extents, member offsets and record strides (zero for a fixed
 member). The scanner does not assert a runtime base address, argument width,
 or general USIP instruction semantics. Match against the firmware's DSP symbols
 before interpreting results.
+
+`mtk-mddb modem-dsp-flow md1dsp 1` scans halfword-aligned resident data
+for recovered forward/backward USIP direct call and jump forms. It reports
+the raw instruction word, image-relative source, kind and signed target
+offset. The recovered displacement combines a biased 12-bit page field
+with an even 12-bit low field and redundant sign checks. This is a
+candidate scan, not a disassembler: matches may be embedded in other
+instructions or data, and target offsets may fall outside the image.
+Correlate with independently mapped function symbols and executable regions.
+The same decoder is used for recognized vector jumps; the separate reset
+encoding remains unresolved.

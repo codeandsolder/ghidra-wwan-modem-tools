@@ -17,8 +17,6 @@ public final class ModemDspFirmware {
     private static final int XOR_BYTES = 16;
     private static final int MD32_WORD_XOR = 0x1e;
     private static final int USIP_VECTOR_BYTES = 0x400;
-    private static final int USIP_BRANCH_PREFIX = 0x400e0000;
-    private static final int USIP_BRANCH_ZERO = 0x400ee000;
     private static final String RAKE = "RAKE";
     private static final String SCQ16 = "SCQ16";
     private static final String USIP = "USIP";
@@ -338,7 +336,7 @@ public final class ModemDspFirmware {
     }
 
     /**
-     * Recover only the verified USIP vector encoding (0x400eXXXX).
+     * Recover the recognized USIP relative jump forms.
      * Other entries, including the reset instruction, remain unresolved.
      */
     public static List<Vector> usipVectors(byte[] resident) {
@@ -348,12 +346,10 @@ public final class ModemDspFirmware {
         ByteBuffer view = ByteBuffer.wrap(resident).order(ByteOrder.BIG_ENDIAN);
         List<Vector> result = new ArrayList<>();
         for (int at = 0; at < USIP_VECTOR_BYTES; at += 4) {
-            int word = view.getInt(at);
-            if ((word & 0xffff0000) == USIP_BRANCH_PREFIX) {
-                int target = at + word - USIP_BRANCH_ZERO;
-                if (target >= 0 && target < resident.length && (target & 1) == 0) {
-                    result.add(new Vector(at, Integer.toUnsignedLong(word), target));
-                }
+            var transfer = UsipControlFlow.decode(view.getInt(at), at);
+            if (transfer != null && transfer.kind() == UsipControlFlow.Kind.JUMP
+                    && transfer.targetOffset() >= 0 && transfer.targetOffset() < resident.length) {
+                result.add(new Vector(at, transfer.word(), (int) transfer.targetOffset()));
             }
         }
         return List.copyOf(result);

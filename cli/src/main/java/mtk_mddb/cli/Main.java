@@ -22,6 +22,7 @@ import mtk_mddb.core.LegacyLted;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
 import mtk_mddb.core.UsipSharedAccessors;
+import mtk_mddb.core.UsipControlFlow;
 import org.rocksdb.RocksDBException;
 
 /** Standalone entry point for the same decoder and database used by Ghidra. */
@@ -38,6 +39,7 @@ public final class Main {
           mtk-mddb modem-dsp-extract <md1dsp> <USIP|RAKE|SCQ16> <index> <new-output-file>
           mtk-mddb modem-dsp-vectors <md1dsp> <0|1>
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
+          mtk-mddb modem-dsp-flow <md1dsp> <0|1>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
           mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
           mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
@@ -67,7 +69,7 @@ public final class Main {
                 case "connac" -> connac(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
-                    "modem-dsp-accessors" -> modemDsp(args, out);
+                    "modem-dsp-accessors", "modem-dsp-flow" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
@@ -178,7 +180,7 @@ public final class Main {
     private static int modemDsp(String[] args, PrintStream out) throws IOException {
         int count = switch (args[0]) {
             case "modem-dsp-extract" -> 5;
-            case "modem-dsp-vectors", "modem-dsp-accessors" -> 3;
+            case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow" -> 3;
             default -> 2;
         };
         if (args.length != count) {
@@ -201,8 +203,12 @@ public final class Main {
                 throw new IllegalArgumentException("USIP resident index must be 0 or 1");
             }
             byte[] resident = ModemDspFirmware.extract(source, layout, "USIP", core, false);
-            result = "modem-dsp-vectors".equals(args[0])
-                ? ModemDspFirmware.usipVectors(resident) : UsipSharedAccessors.scan(resident);
+            result = switch (args[0]) {
+                case "modem-dsp-vectors" -> ModemDspFirmware.usipVectors(resident);
+                case "modem-dsp-accessors" -> UsipSharedAccessors.scan(resident);
+                case "modem-dsp-flow" -> UsipControlFlow.scan(resident);
+                default -> throw new IllegalArgumentException("Invalid USIP command");
+            };
         }
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(result));
