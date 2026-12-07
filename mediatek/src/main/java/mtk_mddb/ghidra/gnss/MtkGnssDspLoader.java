@@ -25,6 +25,7 @@ import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
+import mtk_mddb.core.GnssCarrierAnalysis;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -114,6 +115,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
             }
             annotateCompensation(program, code, GnssCaptureAnalysis.analyze(decoded, image.loadAddress()));
             annotateTiming(program, code, GnssTimingAnalysis.analyze(decoded, image.loadAddress()));
+            annotateCarrier(program, code, GnssCarrierAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
@@ -172,6 +174,34 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
             program.getListing().setComment(code.getAddress(2L * inference.callWord()), CommentType.EOL,
                 String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
                     inference.romWord(), inference.kind()));
+        }
+    }
+
+    private static void annotateCarrier(Program program, AddressSpace code,
+            GnssCarrierAnalysis.Result carrier) throws InvalidInputException {
+        for (var routine : carrier.routines()) {
+            Address address = code.getAddress(2L * routine.codeWord());
+            labelEntry(program, address, "gnss_" + routine.kind().name().toLowerCase(Locale.ROOT)
+                + "_" + Integer.toHexString(routine.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE,
+                "Matched carrier tracking arithmetic: " + routine.kind()
+                + ". Software frequency Q16 Hz, carrier phase Q32 cycles, code phase Q16 chips.");
+        }
+        for (var discriminator : carrier.discriminators()) {
+            Address address = code.getAddress(2L * discriminator.codeWord());
+            program.getSymbolTable().createLabel(address, "gnss_phase_discriminator_"
+                + Integer.toHexString(discriminator.codeWord()), SourceType.IMPORTED);
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Carrier phase discriminator block: PAGE:%02x/%02x I/Q inputs, PAGE:%02x modulo-pi angle, "
+                + "PAGE:%02x phase difference, Q13 radians in 3-degree steps. "
+                + "15 thresholds at CODE:%04x copied to DATA:%04x.",
+                discriminator.iOffset(), discriminator.qOffset(), discriminator.angleOffset(),
+                discriminator.deltaOffset(), discriminator.tableCodeWord(), discriminator.tableDataWord()));
+        }
+        for (var inference : carrier.inferredRomServices()) {
+            program.getListing().setComment(code.getAddress(2L * inference.callWord()), CommentType.EOL,
+                String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
+                    inference.romWord(), inference.role()));
         }
     }
 

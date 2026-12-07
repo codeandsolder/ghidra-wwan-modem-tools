@@ -484,7 +484,7 @@ EXPAND['moda3'] = ('Bx',)
 @sem('moda4', 'moda3')
 def _(c, ops):
     op, a, cond = ops
-    return cond_skip(cond) + moda_body(op.enumname, a)
+    return predicated_body(cond, moda_body(op.enumname, a))
 
 
 def double_clr(a, b):
@@ -1147,6 +1147,14 @@ def cond_skip(cond):
     return L('if (!%s) goto inst_next;' % cond.cond)
 
 
+def predicated_body(cond, body):
+    # A non-control instruction may execute in a delay slot. Its false path
+    # must continue the enclosing instruction, not branch to the next PC.
+    if cond.cond is None:
+        return body
+    return L('if (!%s) goto <predicate_end>;' % cond.cond) + body + L('<predicate_end>')
+
+
 @sig('br', 'Address18_16', 'Address18_2', 'Cond')
 def _(c, ops):
     a, hi, cd = ops
@@ -1316,7 +1324,7 @@ def _(c, ops):
 @sig('shfc', 'Ab', 'Ab', 'Cond')
 def _(c, ops):
     a, b, cd = ops
-    return cond_skip(cd) + L('local v:8 = sext(%s);' % full(a), 'ShiftBus40(%s, v, sv);' % full(b))
+    return predicated_body(cd, L('local v:8 = sext(%s);' % full(a), 'ShiftBus40(%s, v, sv);' % full(b)))
 
 
 @sig('shfi', 'Ab', 'Ab', 'Imm6s')
@@ -1331,9 +1339,9 @@ def _(c, ops):
     m.pat.append(m.unitf)
     acc = full(a)
     m.build = []
-    return L('if (N != 0) goto inst_next;', 'build %s;' % m.disp, 'local v:8 = sext(%s);' % acc, 'local v39:8 = (v << 25) s>> 25;', 'V = (v != v39);', 'VL = VL | V;',
+    return L('if (N != 0) goto <predicate_end>;', 'build %s;' % m.disp, 'local v:8 = sext(%s);' % acc, 'local v39:8 = (v << 25) s>> 25;', 'V = (v != v39);', 'VL = VL | V;',
              'v = v << 1;', 'C = v[40,1];', 'SignExt40(v);', 'SetAccAndFlag(%s, v);' % acc, 'local u:1 = %s;' % m.unitf,
-             'local rv:2 = 0;', 'RGet(rv, u);', 'R = (rv == 0);')
+             'local rv:2 = 0;', 'RGet(rv, u);', 'R = (rv == 0);', '<predicate_end>')
 
 
 @sig('exp', 'Bx')

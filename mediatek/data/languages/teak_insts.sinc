@@ -6,7 +6,7 @@
 
 :norm Ax_8,RnS_Rn_0_3 is f_5_7=0x6 & f_9_15=0x4a & Ax_8 & RnS_Rn_0_3 & RnN_0
 {
-    if (N != 0) goto inst_next;
+    if (N != 0) goto <predicate_end>;
     build RnS_Rn_0_3;
     local v:8 = sext(Ax_8);
     local v39:8 = (v << 25) s>> 25;
@@ -20,6 +20,7 @@
     local rv:2 = 0;
     RGet(rv, u);
     R = (rv == 0);
+    <predicate_end>
 }
 
 :swap "a0,b0" is f_4_15=0x498 & SwapType_0=0
@@ -4935,10 +4936,11 @@
 :shr "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=0 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 0xffff;
     ShiftBus40(a0, v, shv);
+    <predicate_end>
 }
 
 :shr "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=0 & Ax_12=1 & Cond_0=0
@@ -4951,10 +4953,11 @@
 :shr "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=0 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 0xffff;
     ShiftBus40(a1, v, shv);
+    <predicate_end>
 }
 
 :shr4 "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=0 & Cond_0=0
@@ -4967,10 +4970,11 @@
 :shr4 "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 0xfffc;
     ShiftBus40(a0, v, shv);
+    <predicate_end>
 }
 
 :shr4 "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=1 & Cond_0=0
@@ -4983,10 +4987,11 @@
 :shr4 "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 0xfffc;
     ShiftBus40(a1, v, shv);
+    <predicate_end>
 }
 
 :shl "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=0 & Cond_0=0
@@ -4999,10 +5004,11 @@
 :shl "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 1;
     ShiftBus40(a0, v, shv);
+    <predicate_end>
 }
 
 :shl "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=1 & Cond_0=0
@@ -5015,10 +5021,11 @@
 :shl "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 1;
     ShiftBus40(a1, v, shv);
+    <predicate_end>
 }
 
 :shl4 "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=0 & Cond_0=0
@@ -5031,10 +5038,11 @@
 :shl4 "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 4;
     ShiftBus40(a0, v, shv);
+    <predicate_end>
 }
 
 :shl4 "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=1 & Cond_0=0
@@ -5047,10 +5055,11 @@
 :shl4 "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 4;
     ShiftBus40(a1, v, shv);
+    <predicate_end>
 }
 
 :ror "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=0 & Cond_0=0
@@ -5067,7 +5076,7 @@
 :ror "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local vm:8 = v & 0xffffffffff;
     local oc:8 = zext(C);
@@ -5075,6 +5084,7 @@
     vm = (vm >> 1) | (oc << 39);
     SignExt40(vm);
     SetAccAndFlag(a0, vm);
+    <predicate_end>
 }
 
 :ror "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=1 & Cond_0=0
@@ -5091,7 +5101,7 @@
 :ror "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local vm:8 = v & 0xffffffffff;
     local oc:8 = zext(C);
@@ -5099,6 +5109,7 @@
     vm = (vm >> 1) | (oc << 39);
     SignExt40(vm);
     SetAccAndFlag(a1, vm);
+    <predicate_end>
 }
 
 :rol "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=5 & Ax_12=0 & Cond_0=0
@@ -5114,13 +5125,14 @@
 :rol "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=5 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local oc:8 = zext(C);
     C = v[39,1];
     v = (v << 1) | oc;
     SignExt40(v);
     SetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :rol "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=5 & Ax_12=1 & Cond_0=0
@@ -5136,13 +5148,14 @@
 :rol "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=5 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local oc:8 = zext(C);
     C = v[39,1];
     v = (v << 1) | oc;
     SignExt40(v);
     SetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :clr "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=6 & Ax_12=0 & Cond_0=0
@@ -5154,9 +5167,10 @@
 :clr "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=6 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     SatAndSetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :clr "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=6 & Ax_12=1 & Cond_0=0
@@ -5168,9 +5182,10 @@
 :clr "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=6 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     SatAndSetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :not "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=8 & Ax_12=0 & Cond_0=0
@@ -5183,10 +5198,11 @@
 :not "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=8 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     v = ~v;
     SetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :not "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=8 & Ax_12=1 & Cond_0=0
@@ -5199,10 +5215,11 @@
 :not "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=8 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     v = ~v;
     SetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :neg "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=9 & Ax_12=0 & Cond_0=0
@@ -5219,7 +5236,7 @@
 :neg "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=9 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     C = (v != 0);
     V = (v == 0xffffff8000000000);
@@ -5227,6 +5244,7 @@
     v = 0 - v;
     SignExt40(v);
     SatAndSetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :neg "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=9 & Ax_12=1 & Cond_0=0
@@ -5243,7 +5261,7 @@
 :neg "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=9 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     C = (v != 0);
     V = (v == 0xffffff8000000000);
@@ -5251,6 +5269,7 @@
     v = 0 - v;
     SignExt40(v);
     SatAndSetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :rnd "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=10 & Ax_12=0 & Cond_0=0
@@ -5265,12 +5284,13 @@
 :rnd "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=10 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local k:8 = 0x8000;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a0, r);
+    <predicate_end>
 }
 
 :rnd "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=10 & Ax_12=1 & Cond_0=0
@@ -5285,12 +5305,13 @@
 :rnd "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=10 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local k:8 = 0x8000;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a1, r);
+    <predicate_end>
 }
 
 :pacr "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=11 & Ax_12=0 & Cond_0=0
@@ -5306,13 +5327,14 @@
 :pacr "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=11 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     P40_0(v);
     local k:8 = 0x8000;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a0, r);
+    <predicate_end>
 }
 
 :pacr "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=11 & Ax_12=1 & Cond_0=0
@@ -5328,13 +5350,14 @@
 :pacr "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=11 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     P40_0(v);
     local k:8 = 0x8000;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a1, r);
+    <predicate_end>
 }
 
 :clrr "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=12 & Ax_12=0 & Cond_0=0
@@ -5346,9 +5369,10 @@
 :clrr "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=12 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0x8000;
     SatAndSetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :clrr "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=12 & Ax_12=1 & Cond_0=0
@@ -5360,9 +5384,10 @@
 :clrr "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=12 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0x8000;
     SatAndSetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :inc "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=13 & Ax_12=0 & Cond_0=0
@@ -5377,12 +5402,13 @@
 :inc "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=13 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local k:8 = 1;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a0, r);
+    <predicate_end>
 }
 
 :inc "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=13 & Ax_12=1 & Cond_0=0
@@ -5397,12 +5423,13 @@
 :inc "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=13 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local k:8 = 1;
     local r:8 = 0;
     AddAcc(r, v, k);
     SatAndSetAccAndFlag(a1, r);
+    <predicate_end>
 }
 
 :dec "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=14 & Ax_12=0 & Cond_0=0
@@ -5417,12 +5444,13 @@
 :dec "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=14 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local k:8 = 1;
     local r:8 = 0;
     SubAcc(r, v, k);
     SatAndSetAccAndFlag(a0, r);
+    <predicate_end>
 }
 
 :dec "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=14 & Ax_12=1 & Cond_0=0
@@ -5437,12 +5465,13 @@
 :dec "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=14 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local k:8 = 1;
     local r:8 = 0;
     SubAcc(r, v, k);
     SatAndSetAccAndFlag(a1, r);
+    <predicate_end>
 }
 
 :copy "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=15 & Ax_12=0 & Cond_0=0
@@ -5454,9 +5483,10 @@
 :copy "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=15 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     SatAndSetAccAndFlag(a0, v);
+    <predicate_end>
 }
 
 :copy "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=15 & Ax_12=1 & Cond_0=0
@@ -5468,9 +5498,10 @@
 :copy "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=15 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     SatAndSetAccAndFlag(a1, v);
+    <predicate_end>
 }
 
 :shr "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=0 & Cond_0=0
@@ -5483,10 +5514,11 @@
 :shr "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 0xffff;
     ShiftBus40(b0, v, shv);
+    <predicate_end>
 }
 
 :shr "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=1 & Cond_0=0
@@ -5499,10 +5531,11 @@
 :shr "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 0xffff;
     ShiftBus40(b1, v, shv);
+    <predicate_end>
 }
 
 :shr4 "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=0 & Cond_0=0
@@ -5515,10 +5548,11 @@
 :shr4 "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 0xfffc;
     ShiftBus40(b0, v, shv);
+    <predicate_end>
 }
 
 :shr4 "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=1 & Cond_0=0
@@ -5531,10 +5565,11 @@
 :shr4 "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 0xfffc;
     ShiftBus40(b1, v, shv);
+    <predicate_end>
 }
 
 :shl "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=0 & Cond_0=0
@@ -5547,10 +5582,11 @@
 :shl "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 1;
     ShiftBus40(b0, v, shv);
+    <predicate_end>
 }
 
 :shl "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=1 & Cond_0=0
@@ -5563,10 +5599,11 @@
 :shl "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 1;
     ShiftBus40(b1, v, shv);
+    <predicate_end>
 }
 
 :shl4 "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=0 & Cond_0=0
@@ -5579,10 +5616,11 @@
 :shl4 "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 4;
     ShiftBus40(b0, v, shv);
+    <predicate_end>
 }
 
 :shl4 "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=1 & Cond_0=0
@@ -5595,10 +5633,11 @@
 :shl4 "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 4;
     ShiftBus40(b1, v, shv);
+    <predicate_end>
 }
 
 :ror "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=0 & Cond_0=0
@@ -5615,7 +5654,7 @@
 :ror "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local vm:8 = v & 0xffffffffff;
     local oc:8 = zext(C);
@@ -5623,6 +5662,7 @@
     vm = (vm >> 1) | (oc << 39);
     SignExt40(vm);
     SetAccAndFlag(b0, vm);
+    <predicate_end>
 }
 
 :ror "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=1 & Cond_0=0
@@ -5639,7 +5679,7 @@
 :ror "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local vm:8 = v & 0xffffffffff;
     local oc:8 = zext(C);
@@ -5647,6 +5687,7 @@
     vm = (vm >> 1) | (oc << 39);
     SignExt40(vm);
     SetAccAndFlag(b1, vm);
+    <predicate_end>
 }
 
 :rol "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=5 & Bx_12=0 & Cond_0=0
@@ -5662,13 +5703,14 @@
 :rol "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=5 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local oc:8 = zext(C);
     C = v[39,1];
     v = (v << 1) | oc;
     SignExt40(v);
     SetAccAndFlag(b0, v);
+    <predicate_end>
 }
 
 :rol "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=5 & Bx_12=1 & Cond_0=0
@@ -5684,13 +5726,14 @@
 :rol "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=5 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local oc:8 = zext(C);
     C = v[39,1];
     v = (v << 1) | oc;
     SignExt40(v);
     SetAccAndFlag(b1, v);
+    <predicate_end>
 }
 
 :clr "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=6 & Bx_12=0 & Cond_0=0
@@ -5702,9 +5745,10 @@
 :clr "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=6 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     SatAndSetAccAndFlag(b0, v);
+    <predicate_end>
 }
 
 :clr "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=6 & Bx_12=1 & Cond_0=0
@@ -5716,9 +5760,10 @@
 :clr "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=6 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0;
     SatAndSetAccAndFlag(b1, v);
+    <predicate_end>
 }
 
 :clrr "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=7 & Bx_12=0 & Cond_0=0
@@ -5730,9 +5775,10 @@
 :clrr "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=7 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0x8000;
     SatAndSetAccAndFlag(b0, v);
+    <predicate_end>
 }
 
 :clrr "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=7 & Bx_12=1 & Cond_0=0
@@ -5744,9 +5790,10 @@
 :clrr "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=7 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = 0x8000;
     SatAndSetAccAndFlag(b1, v);
+    <predicate_end>
 }
 
 :pacr1 Ax_0 is f_1_15=0x6be1 & Ax_0
@@ -7731,9 +7778,10 @@
 :shfc Ab_10,Ab_5,CondT_0 is f_4_4=0x0 & f_7_9=0x5 & f_12_15=0xd & Ab_10 & Ab_5 & CondT_0 & Cond_0 & CondC_0!=0
 {
     build CondT_0;
-    if (!CondT_0) goto inst_next;
+    if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(Ab_10);
     ShiftBus40(Ab_5, v, sv);
+    <predicate_end>
 }
 
 :shfi Ab_10,Ab_7,Imm6s_0 is f_6_6=0x1 & f_9_9=0x1 & f_12_15=0x9 & Ab_10 & Ab_7 & Imm6s_0
