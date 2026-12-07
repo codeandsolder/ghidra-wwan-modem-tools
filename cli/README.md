@@ -45,6 +45,10 @@ formats are independent of MDDB. Encrypted payloads are not decoded.
 layout, reporting candidate container file offsets, payload word counts, DSP
 word load/entry addresses, and additive keys. Identical images at distinct
 offsets are retained. The scan is a structural heuristic, not chip identification.
+Each candidate includes recognized routine entry addresses and navigation-bit
+alignment layouts (logical context count, first DATA page, block-repeat end,
+arithmetic call targets, validity variant and optional modulo-10 phase folding).
+These are firmware-visible context layouts, not physical correlator counts.
 
 `mtk-mddb gnss-dsp-extract libmnl.so 0x19d2ce decoded.bin` decodes an explicitly
 selected image to little-endian 16-bit words, without overwriting existing files.
