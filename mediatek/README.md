@@ -404,6 +404,23 @@ authenticate the signature, or assert compatibility with newer SSPM ISAs.
 Raw modem MD32 vectors are separate bare halfword indexes, not SSPM branch
 instructions. Packaged smoke verification exercises both formats.
 
+### MT6761/MT8766 USIP resident evidence
+
+Open the original `md1dsp` using **MediaTek modem DSP (USIP resident
+evidence)** and select USIP core 0 or 1. This imports original resident
+bytes in a raw big-endian DATA program at image-relative byte offsets.
+USIP instruction boundaries, separate local/overlay address spaces and
+register semantics are not yet sufficiently known for a general processor
+specification; the loader deliberately creates no fake instructions.
+
+Run `AnnotateMtkUsipFirmware.java` with the sectioned DSP symbol dump
+from `mtk_bp`. It imports only absolute resident symbols for the chosen
+core, adds candidate direct-control-transfer references to named entries,
+and annotates recognized shared accessors, DDL queries and diagnostic
+patterns. References are DATA evidence, not recovered Ghidra call edges.
+Other cores, local TCM symbols and mutually exclusive overlays are excluded.
+The original encoded operands remain available for independent checking.
+
 ### MT6761/MT8766 SCP Cortex-M4 firmware
 
 Open the stock `scp-verified.img` partition (or a named main-image wrapper)

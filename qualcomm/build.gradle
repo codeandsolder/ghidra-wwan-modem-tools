@@ -70,3 +70,20 @@ def verifyGnssSeq = tasks.register('verifyQcomGnssSeqLanguage', Exec) {
     }
 }
 tasks.named('packageExtension') { dependsOn verifyGnssSeq }
+
+def verifyTl420 = tasks.register('verifyTl420Mapping', Exec) {
+    group = 'verification'
+    description = 'Smoke-test the packaged TL420 local program mapping'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-tl420-mapping.sh')
+    inputs.file file('ci/ghidra_scripts/VerifyTl420Mapping.java')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-tl420-mapping.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('tl420-regression').get().asFile.absolutePath
+    }
+}
+tasks.named('packageExtension') { dependsOn verifyTl420 }
