@@ -43,7 +43,7 @@ public final class UsipResidentSymbols {
                 continue;
             }
             String[] fields = line.strip().split("\\s+");
-            if (fields.length != 3 || !fields[2].equals("f")) {
+            if (fields.length != 3 || !"f".equals(fields[2])) {
                 continue;
             }
             long offset = Long.decode(fields[1]) - base;
