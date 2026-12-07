@@ -567,3 +567,19 @@ three independently relocated DBMD8 images yield the same 32768 and
 slot write. The predicate polarity, physical short-slot selector aliases,
 division semantics and register effects are still unresolved; no
 executable p-code is assigned to these candidate forms.
+
+The F908–F90F candidate two-source merge family retains both source
+selectors and the destination. Disjoint masked inputs establish a
+bitfield-assembly operation, but OR, XOR and addition agree on those
+inputs; overlapping-input behavior is not assigned. The field-update
+analysis tracks four disjoint 32-bit masks (unchanged old bits, forced
+one, forced zero, unresolved) through contiguous immediate masks and
+disjoint merge candidates. Recognized shift/extract instructions forget
+the destination's value rather than inventing extension or saturation
+semantics. Exact constant mask updates are derived from the same
+analysis. An immediately repeated read can reuse an unchanged address
+selector, but register clobbers, unknown instructions, overlapping
+merge operands and record boundaries terminate inference. The Ghidra
+loader annotates both exact masks and partially resolved field updates.
+The unresolved bits are candidate writable fields, not observed changes
+or measured hardware behavior.

@@ -18,6 +18,9 @@ public final class DbmdxArithmetic {
     public record Arithmetic(long sourceWord, Operation operation, int instructionWords,
                              int sourceSelector, int destinationSelector, Long immediate,
                              Integer startBit, Integer width, Integer shift) {}
+    /** F908–F90F candidate two-source bitfield merge. Exact operation on
+     * overlapping input bits is not established (OR, XOR and add agree on disjoint masks). */
+    public record RegisterMerge(long sourceWord, int firstSelector, int secondSelector, int destinationSelector) {}
     public enum VariableOperation { SHORT_READ, SHORT_WRITE, LONG_WRITE }
     public record VariableAccess(long sourceWord, VariableOperation operation, int instructionWords,
                                  int slot, Integer selector) {}
@@ -28,8 +31,16 @@ public final class DbmdxArithmetic {
     public record MaskUpdate(long readWord, long writeWord, DbmdxRegisterAccess.Form form,
                              long address, String diagnosticBank, Long bankOffset,
                              long preserveMask, long setMask, List<Long> operationWords) {}
+    /** Bit masks partition the 32-bit bus value. An unresolved bit can depend
+     * on an input other than the old register bit, or on an unmodeled alias.
+     * It is not necessarily a bit that changed. */
+    public record FieldUpdate(long readWord, long writeWord, DbmdxRegisterAccess.Form form,
+                              long address, String diagnosticBank, Long bankOffset,
+                              long preserveMask, long setMask, long zeroMask, long unresolvedMask,
+                              List<Long> operationWords) {}
     public record Report(List<Arithmetic> arithmetic, List<VariableAccess> variables,
-                         List<DiagnosticVariable> diagnosticVariables, List<MaskUpdate> maskUpdates) {}
+                         List<DiagnosticVariable> diagnosticVariables, List<MaskUpdate> maskUpdates,
+                         List<RegisterMerge> registerMerges, List<FieldUpdate> fieldUpdates) {}
     private static final Pattern SCALAR_FORMAT = Pattern.compile(
         "([A-Za-z][A-Za-z0-9_ .-]*?) *[:=] *%[0-9]*[duXx]\\s*");
     private static final String PLL_FORMAT = " = %9d (%d x %d / %d)\n";
@@ -113,92 +124,181 @@ public final class DbmdxArithmetic {
         return null;
     }
 
+    private static RegisterMerge registerMerge(ByteBuffer b, int i, int count, long address) {
+        if (i + 1 >= count) {
+            return null;
+        }
+        int op = word(b, i);
+        int selector = word(b, i + 1);
+        if ((op & 0xfff8) == 0xf908 && (selector & 0xff80) == 0x0180) {
+            return new RegisterMerge(address, op & 7, selector & 15, (selector >>> 4) & 7);
+        }
+        return null;
+    }
+
     private static final long BUS_MASK = 0xffffffffL;
-    private record Mask(long preserve, long set, List<Long> operations) {
-        Mask apply(Arithmetic operation) {
-            long immediate = operation.immediate();
-            long nextPreserve;
-            long nextSet;
+    private static final Bits UNKNOWN = new Bits(0, 0, 0, false, List.of());
+    private static final Bits READ = new Bits(BUS_MASK, 0, 0, true, List.of());
+
+    private record Bits(long preserve, long one, long zero, boolean fromRead, List<Long> operations) {
+        long unresolved() {
+            return BUS_MASK & ~(preserve | one | zero);
+        }
+
+        Bits apply(Arithmetic operation) {
+            if (operation.immediate() == null) {
+                // Shift/extract operands are recognized, but their extension
+                // and saturation semantics are not yet established. Preserve
+                // the other registers and forget all bits of this result.
+                return new Bits(0, 0, 0, fromRead, append(operations, List.of(), operation.sourceWord()));
+            }
+            long mask = operation.immediate();
+            long keep;
+            long set;
             switch (operation.operation()) {
                 case AND -> {
-                    nextPreserve = preserve & immediate;
-                    nextSet = set & immediate;
+                    keep = mask;
+                    set = 0;
                 }
                 case OR -> {
-                    nextPreserve = preserve & ~immediate;
-                    nextSet = set | immediate;
+                    keep = BUS_MASK & ~mask;
+                    set = mask;
                 }
                 case CLEAR -> {
-                    nextPreserve = preserve & ~immediate;
-                    nextSet = set & ~immediate;
+                    keep = BUS_MASK & ~mask;
+                    set = 0;
                 }
                 default -> throw new IllegalArgumentException("Not a bitwise mask");
             }
-            List<Long> chain = new ArrayList<>(operations);
-            chain.add(operation.sourceWord());
-            return new Mask(nextPreserve & BUS_MASK, nextSet & BUS_MASK, List.copyOf(chain));
+            return new Bits(preserve & keep, (one & keep) | set,
+                (zero & keep) | (BUS_MASK & ~(keep | set)), fromRead,
+                append(operations, List.of(), operation.sourceWord()));
+        }
+
+        Bits merge(Bits other, long address) {
+            // The candidates exhibit disjoint field replacement. Do not infer
+            // OR rather than XOR/add when both sources might have a one.
+            if ((BUS_MASK & ~zero & ~other.zero) != 0) {
+                return null;
+            }
+            return new Bits(preserve | other.preserve, one | other.one, zero & other.zero,
+                fromRead || other.fromRead, append(operations, other.operations, address));
         }
     }
 
-    /** Follow only contiguous decoded 32-bit mask operations from a resolved
-     * read to a write. No implicit aliasing between selector classes, no
-     * propagation across an unknown instruction, address clobber or branch.
-     */
-    private static List<MaskUpdate> maskUpdates(List<Arithmetic> operations,
+    private static List<Long> append(List<Long> first, List<Long> second, long address) {
+        var words = new java.util.TreeSet<>(first);
+        words.addAll(second);
+        words.add(address);
+        return List.copyOf(words);
+    }
+
+    private static boolean sameRegister(DbmdxRegisterAccess.Access anchor,
+                                        DbmdxRegisterAccess.Access access) {
+        if (anchor.form() != access.form()) {
+            return false;
+        }
+        return access.literalAddress() != null
+            ? anchor.literalAddress().equals(access.literalAddress())
+            : anchor.addressSelector() != null && anchor.addressSelector().equals(access.addressSelector());
+    }
+
+    private static int accessWords(DbmdxRegisterAccess.Access access) {
+        return access.form() == DbmdxRegisterAccess.Form.DIRECT_DATA ? 4 : 2;
+    }
+
+    private record Trace(FieldUpdate update, long nextWord) {}
+
+    /** Interpret contiguous mask and disjoint merge candidates. Treat all
+     * other inputs as unknown. Do not infer register aliases, propagate
+     * through unknown instructions, or change the address selector. */
+    private static Trace trace(DbmdxRegisterAccess.Access anchor, DbmdxRegisterAccess.Access read,
+                               Map<Long, Arithmetic> arithmetic, Map<Long, RegisterMerge> merges,
+                               Map<Long, DbmdxRegisterAccess.Access> io, long end) {
+        Map<Integer, Bits> values = new HashMap<>();
+        values.put(read.valueSelector(), READ);
+        long cursor = read.sourceWord() + accessWords(read);
+        while (cursor < end) {
+            var operation = arithmetic.get(cursor);
+            var merge = merges.get(cursor);
+            int destination;
+            Bits next;
+            int width;
+            if (operation != null) {
+                destination = operation.destinationSelector();
+                next = values.getOrDefault(operation.sourceSelector(), UNKNOWN).apply(operation);
+                width = operation.instructionWords();
+            } else if (merge != null) {
+                destination = merge.destinationSelector();
+                next = values.getOrDefault(merge.firstSelector(), UNKNOWN)
+                    .merge(values.getOrDefault(merge.secondSelector(), UNKNOWN), cursor);
+                width = 2;
+            } else {
+                break;
+            }
+            if (Integer.valueOf(destination).equals(anchor.addressSelector()) || cursor + width > end
+                    || next == null) {
+                return null;
+            }
+            values.put(destination, next);
+            cursor += width;
+        }
+        var write = io.get(cursor);
+        if (write == null || cursor + accessWords(write) > end
+                || write.direction() != DbmdxRegisterAccess.Direction.WRITE || !sameRegister(anchor, write)) {
+            return null;
+        }
+        Bits result = values.get(write.valueSelector());
+        if (result == null || !result.fromRead() || result.operations().isEmpty()) {
+            return null;
+        }
+        return new Trace(new FieldUpdate(read.sourceWord(), write.sourceWord(), write.form(),
+            anchor.literalAddress(), anchor.diagnosticBank(), anchor.bankOffset(),
+            result.preserve(), result.one(), result.zero(), result.unresolved(), result.operations()),
+            cursor + accessWords(write));
+    }
+
+    private static List<FieldUpdate> fieldUpdates(DbmdxFirmware.Image image, List<Arithmetic> operations,
+                                                  List<RegisterMerge> merges,
                                                   List<DbmdxRegisterAccess.Access> accesses) {
         Map<Long, Arithmetic> arithmetic = new HashMap<>();
+        Map<Long, RegisterMerge> mergeIndex = new HashMap<>();
         Map<Long, DbmdxRegisterAccess.Access> io = new HashMap<>();
         for (Arithmetic op : operations) {
-            if (op.immediate() != null) {
-                arithmetic.put(op.sourceWord(), op);
-            }
+            arithmetic.put(op.sourceWord(), op);
+        }
+        for (var merge : merges) {
+            mergeIndex.put(merge.sourceWord(), merge);
         }
         for (var access : accesses) {
             io.put(access.sourceWord(), access);
         }
-        List<MaskUpdate> result = new ArrayList<>();
-        for (var read : accesses) {
-            if (read.literalAddress() == null || read.direction() != DbmdxRegisterAccess.Direction.READ
-                    || read.addressSelector() != null && read.addressSelector() == read.valueSelector()) {
+        List<FieldUpdate> result = new ArrayList<>();
+        for (var anchor : accesses) {
+            if (anchor.literalAddress() == null || anchor.direction() != DbmdxRegisterAccess.Direction.READ
+                    || Integer.valueOf(anchor.valueSelector()).equals(anchor.addressSelector())) {
                 continue;
             }
-            Map<Integer, Mask> values = new HashMap<>();
-            values.put(read.valueSelector(), new Mask(BUS_MASK, 0, List.of()));
-            long cursor = read.sourceWord() + (read.form() == DbmdxRegisterAccess.Form.DIRECT_DATA ? 4 : 2);
-            boolean validAddress = true;
-            // Each iteration advances by the width of a decoded operation.
-            // Stop at any other instruction, including other memory accesses.
-            Arithmetic operation = arithmetic.get(cursor);
-            while (operation != null) {
-                if (read.addressSelector() != null && operation.destinationSelector() == read.addressSelector()) {
-                    validAddress = false;
+            long end = image.segments().stream()
+                .filter(s -> s.space() == DbmdxFirmware.Space.PROGRAM
+                    && anchor.sourceWord() >= s.wordAddress() && anchor.sourceWord() < s.endWordExclusive())
+                .mapToLong(DbmdxFirmware.Segment::endWordExclusive).findFirst().orElse(anchor.sourceWord());
+            var read = anchor;
+            while (read != null && read.sourceWord() < end) {
+                var trace = trace(anchor, read, arithmetic, mergeIndex, io, end);
+                if (trace == null) {
                     break;
                 }
-                var value = values.get(operation.sourceSelector());
-                if (value == null) {
-                    values.remove(operation.destinationSelector());
-                } else {
-                    values.put(operation.destinationSelector(), value.apply(operation));
+                result.add(trace.update());
+                // A fresh read immediately after a completed write can reuse
+                // the unchanged address register. Restart value provenance.
+                read = io.get(trace.nextWord());
+                if (read == null || read.literalAddress() != null
+                        || read.direction() != DbmdxRegisterAccess.Direction.READ
+                        || !sameRegister(anchor, read)
+                        || Integer.valueOf(read.valueSelector()).equals(anchor.addressSelector())) {
+                    break;
                 }
-                cursor += operation.instructionWords();
-                operation = arithmetic.get(cursor);
-            }
-            if (!validAddress) {
-                continue;
-            }
-            var write = io.get(cursor);
-            if (write == null || write.direction() != DbmdxRegisterAccess.Direction.WRITE
-                    || read.form() != write.form()) {
-                continue;
-            }
-            boolean sameAddress = write.literalAddress() != null
-                ? read.literalAddress().equals(write.literalAddress())
-                : read.addressSelector() != null && read.addressSelector().equals(write.addressSelector());
-            Mask value = values.get(write.valueSelector());
-            if (sameAddress && value != null && !value.operations().isEmpty()) {
-                result.add(new MaskUpdate(read.sourceWord(), write.sourceWord(), read.form(),
-                    read.literalAddress(), read.diagnosticBank(), read.bankOffset(),
-                    value.preserve(), value.set(), value.operations()));
             }
         }
         return List.copyOf(result);
@@ -294,6 +394,7 @@ public final class DbmdxArithmetic {
 
     public static Report inspect(byte[] source, DbmdxFirmware.Image image) {
         List<Arithmetic> operations = new ArrayList<>();
+        List<RegisterMerge> merges = new ArrayList<>();
         List<VariableAccess> variables = new ArrayList<>();
         List<DiagnosticVariable> diagnostics = new ArrayList<>();
         Map<Long, DbmdxFirmware.Branch> calls = new HashMap<>();
@@ -314,6 +415,10 @@ public final class DbmdxArithmetic {
                 if (arithmetic != null) {
                     operations.add(arithmetic);
                 }
+                var merge = registerMerge(b, i, segment.wordCount(), address);
+                if (merge != null) {
+                    merges.add(merge);
+                }
                 var variable = variable(b, i, segment.wordCount(), address);
                 if (variable != null) {
                     variables.add(variable);
@@ -327,7 +432,11 @@ public final class DbmdxArithmetic {
                 }
             }
         }
+        var fields = fieldUpdates(image, operations, merges, DbmdxRegisterAccess.inspect(source, image));
+        var masks = fields.stream().filter(f -> f.unresolvedMask() == 0)
+            .map(f -> new MaskUpdate(f.readWord(), f.writeWord(), f.form(), f.address(),
+                f.diagnosticBank(), f.bankOffset(), f.preserveMask(), f.setMask(), f.operationWords())).toList();
         return new Report(List.copyOf(operations), List.copyOf(variables), List.copyOf(diagnostics),
-            maskUpdates(operations, DbmdxRegisterAccess.inspect(source, image)));
+            masks, List.copyOf(merges), fields);
     }
 }

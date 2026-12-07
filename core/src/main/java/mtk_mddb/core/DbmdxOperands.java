@@ -11,10 +11,11 @@ import java.util.Map;
  * Selector numbers are local to instruction families until aliases are established. */
 public final class DbmdxOperands {
     public enum Kind { MOVE, PUSH, POP, IMMEDIATE16, IMMEDIATE32, COMPARE32,
-        ARITHMETIC, VARIABLE_READ, VARIABLE_WRITE, REGISTER_ACCESS }
+        ARITHMETIC, REGISTER_MERGE, VARIABLE_READ, VARIABLE_WRITE, REGISTER_ACCESS }
     public record Operand(long sourceWord, int instructionWords, int opcode, Kind kind,
                           Integer sourceSelector, Integer destinationSelector,
-                          Integer predicate, Long immediate, Integer slot, Integer encodedSelector) {}
+                          Integer predicate, Long immediate, Integer slot, Integer encodedSelector,
+                          Integer secondSourceSelector) {}
     public record DelayPacket(long callWord, long targetWord, int expectedInstructions,
                               List<Operand> instructions, boolean complete, long nextWord) {}
     public record LiteralChoice(long callWord, long targetWord, int slot,
@@ -40,26 +41,26 @@ public final class DbmdxOperands {
         int op = word(b, i);
         if ((op & 0xfc00) == 0x5800) {
             return new Operand(address, 1, op, Kind.MOVE, op & 31, (op >>> 5) & 31,
-                null, null, null, null);
+                null, null, null, null, null);
         }
         if ((op & 0xffe0) == 0x5e40 || (op & 0xffe0) == 0x5e60) {
             boolean push = (op & 0x20) == 0;
             return new Operand(address, 1, op, push ? Kind.PUSH : Kind.POP,
-                push ? op & 31 : null, push ? null : op & 31, null, null, null, null);
+                push ? op & 31 : null, push ? null : op & 31, null, null, null, null, null);
         }
         if ((op & 0xffe0) == 0x5e00 && i + 1 < count) {
             return new Operand(address, 2, op, Kind.IMMEDIATE16, null, op & 31,
-                null, (long) word(b, i + 1), null, null);
+                null, (long) word(b, i + 1), null, null, null);
         }
         if (i + 3 < count) {
             int selector = word(b, i + 1);
             if (op == 0xfc48 && (selector & 0xfe60) == 0) {
                 return new Operand(address, 4, op, Kind.IMMEDIATE32, null, selector & 31,
-                    (selector >>> 7) & 3, wide(b, i + 2), null, selector);
+                    (selector >>> 7) & 3, wide(b, i + 2), null, selector, null);
             }
             if (op == 0xfc38 && (selector & 0xef80) == 0x0780) {
                 return new Operand(address, 4, op, Kind.COMPARE32, null, null,
-                    null, wide(b, i + 2), null, selector);
+                    null, wide(b, i + 2), null, selector, null);
             }
         }
         return null;
@@ -131,18 +132,23 @@ public final class DbmdxOperands {
         Map<Long, Operand> known = new HashMap<>();
         for (var a : arithmetic.arithmetic()) {
             known.put(a.sourceWord(), new Operand(a.sourceWord(), a.instructionWords(), 0,
-                Kind.ARITHMETIC, a.sourceSelector(), a.destinationSelector(), null, a.immediate(), null, null));
+                Kind.ARITHMETIC, a.sourceSelector(), a.destinationSelector(), null, a.immediate(), null, null, null));
+        }
+        for (var merge : arithmetic.registerMerges()) {
+            known.put(merge.sourceWord(), new Operand(merge.sourceWord(), 2, 0,
+                Kind.REGISTER_MERGE, merge.firstSelector(), merge.destinationSelector(),
+                null, null, null, null, merge.secondSelector()));
         }
         for (var v : arithmetic.variables()) {
             boolean read = v.operation() == DbmdxArithmetic.VariableOperation.SHORT_READ;
             known.put(v.sourceWord(), new Operand(v.sourceWord(), v.instructionWords(), 0,
                 read ? Kind.VARIABLE_READ : Kind.VARIABLE_WRITE, read ? null : v.selector(),
-                read ? v.selector() : null, null, null, v.slot(), null));
+                read ? v.selector() : null, null, null, v.slot(), null, null));
         }
         for (var a : DbmdxRegisterAccess.inspect(source, image)) {
             int width = a.form() == DbmdxRegisterAccess.Form.DIRECT_DATA ? 4 : 2;
             known.put(a.sourceWord(), new Operand(a.sourceWord(), width, 0,
-                Kind.REGISTER_ACCESS, null, null, null, null, null, null));
+                Kind.REGISTER_ACCESS, null, null, null, null, null, null, null));
         }
         Map<Integer, List<String>> names = new HashMap<>();
         for (var d : arithmetic.diagnosticVariables()) {
@@ -172,7 +178,8 @@ public final class DbmdxOperands {
                     if (existing != null && i + existing.instructionWords() <= s.wordCount()) {
                         operand = new Operand(address, existing.instructionWords(), word(b, i),
                             existing.kind(), existing.sourceSelector(), existing.destinationSelector(),
-                            existing.predicate(), existing.immediate(), existing.slot(), existing.encodedSelector());
+                            existing.predicate(), existing.immediate(), existing.slot(), existing.encodedSelector(),
+                            existing.secondSourceSelector());
                     }
                 }
                 if (operand != null) {

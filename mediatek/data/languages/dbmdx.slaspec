@@ -200,3 +200,7 @@ ShortMaskSelector: selector is shortClearLow & shortClearAcc=3
 :pop_sel moveSrc is stackPrefix=0x2f3 & moveSrc unimpl
 :imm16_sel moveSrc,Selector is stackPrefix=0x2f0 & moveSrc ; Selector unimpl
 :cmp_imm32 Selector,WideImmediate is opcode=0xfc38 ; Selector & compareTop=0 & compareMid=0xf ; WideImmediate unimpl
+
+# Disjoint masked inputs establish a merge candidate; overlapping input
+# behavior is not known. Preserve all three selectors.
+:merge_reg aluDst,ioReg,aluSrc is ioGroup=0x1f21 & ioReg ; aluDst & aluSrc & aluFixed=3 unimpl

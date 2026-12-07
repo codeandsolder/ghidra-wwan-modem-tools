@@ -225,6 +225,23 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
             String previous = listing.getComment(CommentType.PRE, source);
             listing.setComment(source, CommentType.PRE, previous == null ? note : previous + "\n" + note);
         }
+        for (var update : report.fieldUpdates()) {
+            if (update.unresolvedMask() == 0) {
+                continue;
+            }
+            monitor.checkCancelled();
+            var source = pm.getAddress(update.writeWord(), true);
+            String location = update.diagnosticBank() == null
+                ? "0x" + Long.toHexString(update.address())
+                : update.diagnosticBank() + "+0x" + Long.toHexString(update.bankOffset());
+            String note = "Disjoint merge candidate (" + location + "): preserve 0x"
+                + Long.toHexString(update.preserveMask()) + ", set 0x"
+                + Long.toHexString(update.setMask()) + ", zero 0x"
+                + Long.toHexString(update.zeroMask()) + ", unresolved 0x"
+                + Long.toHexString(update.unresolvedMask());
+            String previous = listing.getComment(CommentType.PRE, source);
+            listing.setComment(source, CommentType.PRE, previous == null ? note : previous + "\n" + note);
+        }
     }
 
     private static void annotateAccesses(Program program, List<DbmdxRegisterAccess.Access> accesses,

@@ -68,6 +68,7 @@ public class VerifyDbmdxImport extends GhidraScript {
         verifyArithmetic(decoder, pm.getAddress(0x139, true), "pop_sel", 2, 8);
         verifyArithmetic(decoder, pm.getAddress(0x13a, true), "imm16_sel", 4, 8, 0x1234);
         verifyArithmetic(decoder, pm.getAddress(0x13c, true), "cmp_imm32", 8, 0x07a0, 254);
+        verifyArithmetic(decoder, pm.getAddress(0x140, true), "merge_reg", 4, 1, 2, 1);
         println("DBMDX_MAP_FIXTURE_PASS");
     }
 
