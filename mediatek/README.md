@@ -370,7 +370,13 @@ Ghidra model. SCQ16 has a separate native scalar-pair profile; unclassified
 `vop_unknown` instruction and opaque p-code user operation. This allows
 scalar control-flow analysis to continue through vector kernels. It does
 not model vector arithmetic, vector state or memory side effects, and is
-not suitable for emulating those kernels. USIP has a separate ISA and is
+not suitable for emulating those kernels. The scalar hardware-loop model
+preserves the loop back edge, including both variable-width delay instructions,
+and uses a provisional three-entry logical start/end/count stack. It does not
+model undocumented LF flags, interrupts within active loops, or silicon behavior
+for dynamically modified loop registers or zero trip counts. SCQ16 vector
+synchronization and idle wait are represented by distinct opaque userops.
+USIP has a separate ISA and is
 not imported as MD32.
 
 ### CASIC GNSS firmware

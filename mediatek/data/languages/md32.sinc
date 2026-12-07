@@ -45,6 +45,9 @@ define context contextreg
 	end_of_loop = (2, 2) noflow
 	# Set by the loader when the first of two delay instructions is 32 bits.
 	delay2_long_first = (3, 3) noflow
+	loop_back = (5, 16) noflow
+	delay2_long_second = (17, 17) noflow
+	loop_dynamic = (18, 18) noflow
 
 	# SCQ16 moves the scalar-pair tag out of the vector opcode space.
 	scq16 = (4, 4)
@@ -256,17 +259,55 @@ define pcodeop swi;
 define pcodeop vu_read;
 define pcodeop vu_write;
 define pcodeop vu_execute_unknown;
+define pcodeop vu_sync_unknown;
+define pcodeop idle_wait_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
 }
 
-:^instruction is phase=0 & end_of_loop=1 & instruction [ phase = 1; ] {
-	build instruction;
-	if (lc0 == 1) goto <end_loop>;
-	lc0 = lc0 - 1;
-	goto [ls0];
-	<end_loop>
+# Loop register triples are present in exception-state saves. Model them as
+# a three-entry logical stack, without assigning undocumented LF bits.
+macro push_loop(start, end, count) {
+    ls2 = ls1; le2 = le1; lc2 = lc1;
+    ls1 = ls0; le1 = le0; lc1 = lc0;
+    ls0 = start; le0 = end; lc0 = count;
+}
+
+macro pop_loop() {
+    ls0 = ls1; le0 = le1; lc0 = lc1;
+    ls1 = ls2; le1 = le2; lc1 = lc2;
+    ls2 = 0; le2 = 0; lc2 = 0;
+}
+
+loop_target: target is loop_back [ target = inst_start - loop_back; ] {
+    export *[PMEM]:4 target;
+}
+
+# Preserve an explicit backward control-flow edge. Use a real next
+# instruction target instead of a terminal local p-code label: Ghidra
+# rejects the latter when lifting some native loop-end instructions.
+macro advance_loop() {
+    if (le0 != inst_start) goto inst_next;
+    if (lc0 > 1) goto <repeat>;
+    pop_loop();
+    goto inst_next;
+    <repeat>
+    lc0 = lc0 - 1;
+}
+
+:^instruction is phase=0 & end_of_loop=1 & loop_dynamic=0 & loop_target & instruction [ phase = 1; ] {
+    build instruction;
+    advance_loop();
+    goto loop_target;
+}
+
+# Multiple loop setups can share an endpoint. Do not select one
+# arbitrary static back edge when the loader detects this ambiguity.
+:^instruction is phase=0 & end_of_loop=1 & loop_dynamic=1 & instruction [ phase = 1; ] {
+    build instruction;
+    advance_loop();
+    goto [ls0];
 }
 
 with: phase=1 {
@@ -511,10 +552,21 @@ with: phase=1 {
 	halt();
 }
 
-# Return from interrupt.
-# FIXME: Properly implement returning from an interrupt (this is just a placeholder to make decompilation work).
+# SCQ16 completion and idle operations. The exact synchronization,
+# wake-up conditions and hardware side effects are not established.
+:vsync is scq16=1 & op_31_0=0x05900000 {
+    vu_sync_unknown();
+}
+
+:wait is scq16=1 & op_31_0=0x05980000 {
+    idle_wait_unknown();
+}
+
+# Both interrupt veneers restore saved ISR and IPC immediately before RTI.
+# Restore the saved status and resume through IPC, not the current PC.
 :rti is op_31_0=0x05a00000 {
-	return [pc];
+    sr = isr;
+    return [ipc];
 }
 
 # Software interrupt?
@@ -799,52 +851,50 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	goto rel_simm_17_9;
 }
 
-# FIXME: Handle nested loops.
 # Delay byte count is selected by first decoded instruction width.
-:do.d2 #imm32_7_0, #loop_end is delay2_long_first=0 & op_31_20=0x14c & imm_19_8 & imm32_7_0 [
+:do.d2 #imm32_7_0, #loop_end is delay2_long_first=0 & op_31_20=0x14c & imm_19_8 & imm32_7_0 & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
 	delayslot(4);
-	ls0 = inst_next;
-	lc0 = imm32_7_0;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-:do.d2 #imm32_7_0, #loop_end is delay2_long_first=1 & op_31_20=0x14c & imm_19_8 & imm32_7_0 [
+:do.d2 #imm32_7_0, #loop_end is delay2_long_first=1 & op_31_20=0x14c & imm_19_8 & imm32_7_0 & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
 	delayslot(6);
-	ls0 = inst_next;
-	lc0 = imm32_7_0;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-# FIXME: Handle nested loops.
 # Delay byte count is selected by first decoded instruction width.
-:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & imm_19_8 & rd [
+:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
 	delayslot(4);
-	ls0 = inst_next;
-	lc0 = rd;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, rd);
 }
 
-:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & imm_19_8 & rd [
+:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
 	delayslot(6);
-	ls0 = inst_next;
-	lc0 = rd;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, rd);
 }
 
 :bne.d1 rs1, rd, rel_simm_22_8 is op_31_23=0b000101010 & rel_simm_22_8 & rs1 & rd {
@@ -980,26 +1030,24 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	goto rel_simm_17_9;
 }
 
-# FIXME: Handle nested loops.
 :do #imm32_7_0, #loop_end is op_31_20=0x1cc & imm_19_8 & imm32_7_0 [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 4;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
-	ls0 = inst_next;
-	lc0 = imm32_7_0;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-# FIXME: Handle nested loops.
 :do rd, #loop_end is op_31_20=0x1ce & imm_19_8 & rd [
 	loop_end = inst_start + imm_19_8;
-	end_of_loop = 1;
-	globalset(loop_end, end_of_loop);
+    end_of_loop = 1;
+    loop_back = imm_19_8 - 4;
+    globalset(loop_end, end_of_loop);
+    globalset(loop_end, loop_back);
 ] {
-	ls0 = inst_next;
-	lc0 = rd;
-	le0 = loop_end;
+	push_loop(inst_next, loop_end, rd);
 }
 
 # Branch if registers are not equal.

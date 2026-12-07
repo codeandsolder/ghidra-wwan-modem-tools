@@ -52,11 +52,17 @@ public final class ModemDspFixture {
     }
 
     static byte[] code() {
-        byte[] data = new byte[0x100];
+        byte[] data = new byte[0x220];
+        // Fill gaps with aligned compact NOPs, not half of a wide instruction.
+        for (int i = 0x80; i < data.length; i += 2) {
+            data[i] = (byte) 0x80;
+        }
         ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN).putInt(0, 0x40).putInt(4, 0x48);
         // sethi r1, #0xd034; or r1, r1, #0xac; lw16 r1, 0(r1); j16 r15
         byte[] instructions = HexFormat.of().parseHex("0fd034010d00ac11a801a03f");
         System.arraycopy(instructions, 0, data, 0x80, instructions.length);
+        byte[] rti = HexFormat.of().parseHex("05a00000");
+        System.arraycopy(rti, 0, data, 0x8c, rti.length);
         // Return with two delay instructions of each width combination.
         // sethi/or materialize r1; 16-bit mv/nop provide short slots.
         String[] cases = {"a02f98118000", "a02f98110d002211",
@@ -79,11 +85,33 @@ public final class ModemDspFixture {
         byte[] pairs = HexFormat.of().parseHex("4c00ac51a03f80004c10a1838000a03f"
             + "4000202f0f1234010d56781180008000");
         System.arraycopy(pairs, 0, data, 0xe0, pairs.length);
+        // Three nested loops: count one register per level. Middle count is r6.
+        byte[] nested = HexFormat.of().parseHex("1cc010021ce00a061cc00404861186128613a03f");
+        System.arraycopy(nested, 0, data, 0x180, nested.length);
+        // Delayed loop: each delay instruction increments its own register;
+        // the two-instruction loop body increments r1 and r2.
+        for (int i = 0; i < 4; i++) {
+            byte[] first = HexFormat.of().parseHex((i & 2) != 0 ? "08000144" : "8614");
+            byte[] second = HexFormat.of().parseHex((i & 1) != 0 ? "08000155" : "8615");
+            int entry = 0x1a0 + i * 0x18;
+            int endOffset = 4 + first.length + second.length + 2;
+            ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN).putInt(entry,
+                0x14c00003 | (endOffset << 8));
+            int body = entry + 4 + first.length + second.length;
+            System.arraycopy(first, 0, data, entry + 4, first.length);
+            System.arraycopy(second, 0, data, entry + 4 + first.length, second.length);
+            byte[] counts = HexFormat.of().parseHex("86118612a03f");
+            System.arraycopy(counts, 0, data, body, counts.length);
+        }
+        // Alternative loop setups share a final instruction but have different
+        // body starts. Each path jumps over the other setup.
+        byte[] alternate = HexFormat.of().parseHex("1cc010028611a1841cc00803862186128613a03f");
+        System.arraycopy(alternate, 0, data, 0x200, alternate.length);
         return data;
     }
 
     static byte[] scqCode() {
-        byte[] data = Arrays.copyOf(code(), 0x180);
+        byte[] data = Arrays.copyOf(code(), 0x220);
         // Same scalar pairs using native SCQ16 encodings, including ALU class 110.
         byte[] firstDelay = HexFormat.of().parseHex("a02f200020008000");
         System.arraycopy(firstDelay, 0, data, 0xb8, firstDelay.length);
@@ -104,6 +132,8 @@ public final class ModemDspFixture {
         byte[] bits = HexFormat.of().parseHex("04880711048827110488471104886711"
             + "04899f110489bf110489df110489ff11a03f");
         System.arraycopy(bits, 0, data, 0x150, bits.length);
+        byte[] wait = HexFormat.of().parseHex("0590000005980000a03f");
+        System.arraycopy(wait, 0, data, 0x194, wait.length);
         return data;
     }
 
@@ -122,7 +152,7 @@ public final class ModemDspFixture {
     }
 
     static byte[] image() {
-        byte[] data = new byte[0x2800];
+        byte[] data = new byte[0x3000];
         tag(data, 0, "MMM");
         data[3] = 1;
         data[4] = 8;
@@ -154,15 +184,15 @@ public final class ModemDspFixture {
         }
         descriptor(data, USIP + 0xb0, 0x1800, overlay, 0x10, 0x20, 0xadc4);
         descriptor(data, USIP + 0xf0, 0x1900, overlay, 0x0c, 0x40, 0x7440);
-        descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x100, 0x100, 0);
-        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x180, 0x180, 0);
+        descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x220, 0x220, 0);
+        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x220, 0x220, 0);
         byte[] encodedOverlay = encodeCode(code(), false);
-        descriptor(data, RAKE + 0x40, 0x2200, encodedOverlay, 0x100, 0x100, 0x5180);
+        descriptor(data, RAKE + 0x40, 0x2a00, encodedOverlay, 0x220, 0x220, 0x5180);
         descriptor(data, RAKE + 0x30, 0x2300, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, RAKE + 0x50, 0x2340, new byte[0x20], 0x20, 0x20, 0x2798);
         descriptor(data, SCQ + 0x30, 0x2380, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, SCQ + 0x40, 0x23c0, new byte[0x20], 0x20, 0x20, 0);
-        descriptor(data, SCQ + 0x50, 0x2400, encodeCode(scqCode(), false), 0x180, 0x180, 0x20100);
+        descriptor(data, SCQ + 0x50, 0x2d00, encodeCode(scqCode(), false), 0x220, 0x220, 0x20100);
         return data;
     }
 

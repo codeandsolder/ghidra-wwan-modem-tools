@@ -34,17 +34,22 @@ public class VerifyMtkModemImport extends GhidraScript {
         if (getSymbolAt(entry) == null) {
             throw new IllegalStateException("Missing reset entry");
         }
+        verifyInterruptReturn(pmem.getAddress(0x8c));
         verifyDelayWidths(pmem.getAddress(0x90));
         verifyPairedDelay(pmem.getAddress(0xb8));
         verifyIo(pmem.getAddress(0xd0));
         verifyByteStore(pmem.getAddress(0xdc));
         verifyPairs(pmem.getAddress(0xe0));
+        verifyNestedLoops(pmem.getAddress(0x180));
+        verifyDelayedLoops(pmem.getAddress(0x1a0));
+        verifyAlternativeLoops(pmem.getAddress(0x200));
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
             verifyPackedExponent(pmem.getAddress(0x120));
             verifyOpaqueVector(pmem.getAddress(0x130));
             verifyBitOperations(pmem.getAddress(0x150));
+            verifyWaitOperations(pmem.getAddress(0x194));
         }
         println("MTK_MODEM_IMPORT_OK " + group);
     }
@@ -259,6 +264,116 @@ public class VerifyMtkModemImport extends GhidraScript {
                     }
                 }
             }
+        }
+    }
+
+    private void verifyLoopEdge(Address end, Address start) {
+        var instruction = getInstructionAt(end);
+        if (instruction == null || !java.util.Arrays.asList(instruction.getFlows()).contains(start)) {
+            throw new IllegalStateException("Missing hardware loop edge " + end + " -> " + start);
+        }
+    }
+
+    private void executeLoop(Address entry, int middleCount, int... expected) throws Exception {
+        var emu = new EmulatorHelper(currentProgram);
+        try {
+            for (String register : new String[] {"r1", "r2", "r3", "r4", "r5",
+                    "ls0", "le0", "lc0", "ls1", "le1", "lc1", "ls2", "le2", "lc2"}) {
+                emu.writeRegister(register, BigInteger.ZERO);
+            }
+            emu.writeRegister("r6", BigInteger.valueOf(middleCount));
+            emu.writeRegister("r15", BigInteger.valueOf(0x40000000L));
+            emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(entry.getOffset()));
+            for (int step = 0; step < 200
+                    && emu.readRegister("pc").longValue() != 0x40000000L; step++) {
+                if (!emu.step(monitor)) {
+                    throw new IllegalStateException("Loop emulator: " + emu.getLastError());
+                }
+            }
+            if (emu.readRegister("pc").longValue() != 0x40000000L) {
+                throw new IllegalStateException("Loop did not return");
+            }
+            for (int i = 0; i < expected.length; i++) {
+                if (emu.readRegister("r" + (i + 1)).intValue() != expected[i]) {
+                    throw new IllegalStateException("Incorrect loop iteration count in r" + (i + 1));
+                }
+            }
+        } finally {
+            emu.dispose();
+        }
+    }
+
+    private void verifyNestedLoops(Address start) throws Exception {
+        // Decode the endpoint first, as happens for alternate entry paths.
+        // The loop edge must be present even before decoding its setup.
+        disassemble(start.add(16));
+        verifyLoopEdge(start.add(16), start.add(4));
+        disassemble(start);
+        verifyLoopEdge(start.add(12), start.add(12));
+        verifyLoopEdge(start.add(14), start.add(8));
+        verifyLoopEdge(start.add(16), start.add(4));
+        for (int middleCount : new int[] {1, 2, 5}) {
+            executeLoop(start, middleCount, 8 * middleCount, 2 * middleCount, 2);
+        }
+    }
+
+    private void verifyAlternativeLoops(Address start) throws Exception {
+        // Enter through either setup; the shared endpoint must choose the
+        // active loop's body rather than the other setup's body.
+        disassemble(start.add(16));
+        disassemble(start);
+        disassemble(start.add(8));
+        executeLoop(start, 0, 2, 2, 2);
+        executeLoop(start.add(8), 0, 6, 3, 3);
+    }
+
+    private void verifyDelayedLoops(Address start) throws Exception {
+        for (int i = 0; i < 4; i++) {
+            Address entry = start.add(i * 0x18L);
+            int firstWidth = (i & 2) != 0 ? 4 : 2;
+            int secondWidth = (i & 1) != 0 ? 4 : 2;
+            Address body = entry.add(4 + firstWidth + secondWidth);
+            disassemble(body.add(2));
+            verifyLoopEdge(body.add(2), body);
+            disassemble(entry);
+            var first = getInstructionAt(entry.add(4));
+            var second = getInstructionAt(entry.add(4 + firstWidth));
+            if (first == null || second == null || !first.isInDelaySlot() || !second.isInDelaySlot()
+                    || first.getLength() != firstWidth || second.getLength() != secondWidth) {
+                throw new IllegalStateException("Incorrect loop delay width at " + entry);
+            }
+            verifyLoopEdge(body.add(2), body);
+            executeLoop(entry, 0, 3, 3, 0, 1, 1);
+        }
+    }
+
+    private void verifyInterruptReturn(Address start) throws Exception {
+        disassemble(start);
+        var emu = new EmulatorHelper(currentProgram);
+        try {
+            emu.writeRegister("ipc", BigInteger.valueOf(0x80));
+            emu.writeRegister("isr", BigInteger.valueOf(0xa507));
+            emu.writeRegister("sr", BigInteger.ZERO);
+            emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(start.getOffset()));
+            if (!emu.step(monitor)
+                    || emu.readRegister("pc").intValue() != 0x80
+                    || emu.readRegister("sr").intValue() != 0xa507) {
+                throw new IllegalStateException("RTI did not restore saved interrupt PC and status");
+            }
+        } finally {
+            emu.dispose();
+        }
+    }
+
+    private void verifyWaitOperations(Address start) throws Exception {
+        disassemble(start);
+        var sync = getInstructionAt(start);
+        var wait = getInstructionAt(start.add(4));
+        var end = getInstructionAt(start.add(8));
+        if (sync == null || wait == null || end == null
+                || !"vsync".equals(sync.getMnemonicString()) || !"wait".equals(wait.getMnemonicString())
+                || !sync.getFallThrough().equals(start.add(4)) || !wait.getFallThrough().equals(start.add(8))) {
+            throw new IllegalStateException("SCQ16 wait operation lost resume control flow");
         }
     }
 
