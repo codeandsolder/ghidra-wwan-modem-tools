@@ -45,7 +45,7 @@ public final class GnssDspRoutines {
         return List.copyOf(matches);
     }
 
-    private static boolean matchesAt(byte[] decoded, int index, int[] words) {
+    private static boolean matchesAt(byte[] decoded, int index, int... words) {
         if (words.length > decoded.length / 2 - index) {
             return false;
         }
