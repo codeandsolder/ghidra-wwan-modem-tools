@@ -49,7 +49,7 @@ public final class MtkModemDspLoader extends AbstractProgramWrapperLoader {
         return NAME;
     }
 
-    private static byte[] readContainer(ByteProvider provider) throws IOException {
+    static byte[] readContainer(ByteProvider provider) throws IOException {
         long size = provider.length();
         if (size < 0x100 || size > MAX_IMAGE_SIZE) {
             return new byte[0];

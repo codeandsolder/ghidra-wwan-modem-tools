@@ -135,6 +135,10 @@ public final class ModemDspFixture {
         byte[] resident = new byte[0x800];
         ByteBuffer.wrap(resident).order(ByteOrder.BIG_ENDIAN).putInt(0, 0x400ee020)
             .putInt(4, 0x400ee01c).putInt(8, 0x400ee000).putInt(12, 0x400fd7e8);
+        byte[] usipEvidence = HexFormat.of().parseHex("400ef0204588c2044230c030e13edef9");
+        System.arraycopy(usipEvidence, 0, resident, 0x440, usipEvidence.length);
+        resident[0x460] = (byte) 0xde;
+        resident[0x461] = (byte) 0xf9;
         descriptor(data, USIP + 0x30, 0x800, resident, resident.length, resident.length, 0);
         descriptor(data, USIP + 0x40, 0x1000, resident, resident.length, resident.length, 0);
         byte[] overlay = new byte[0x28];

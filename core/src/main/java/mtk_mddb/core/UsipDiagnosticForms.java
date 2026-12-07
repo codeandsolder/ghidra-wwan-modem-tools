@@ -20,7 +20,11 @@ public final class UsipDiagnosticForms {
     public record DdlQuery(int imageOffset, int localDataAddress) {}
     public record TracePort(int imageOffset, int core, int thread, Operation operation,
             int encodedEndpoint) {}
-    public record Scan(List<DdlQuery> ddlQueries, List<TracePort> tracePorts) {}
+    /** Linked operand fields, not a fully decoded load/store or a physical address. */
+    public record RegisterTransfer(int imageOffset, int sourceForm, int encodedSource,
+            int sinkForm, int valueSelector) {}
+    public record Scan(List<DdlQuery> ddlQueries, List<TracePort> tracePorts,
+            List<RegisterTransfer> registerTransfers) {}
 
     private UsipDiagnosticForms() {}
 
@@ -50,7 +54,10 @@ public final class UsipDiagnosticForms {
      * logging routines. The endpoint is not a physical bus address.
      */
     public static TracePort tracePort(int word, int at) {
-        if ((word & TRACE_MASK) != TRACE_FORM || at < 0 || (at & 1) != 0) {
+        int form = word & TRACE_MASK;
+        boolean inlineStart = (form == 0x0588c000 || form == 0x4588c000)
+            && (word & 0xff) == 4;
+        if ((form != TRACE_FORM && !inlineStart) || at < 0 || (at & 1) != 0) {
             return null;
         }
         Operation operation = switch (word & 0xff) {
@@ -67,11 +74,29 @@ public final class UsipDiagnosticForms {
             (word >>> 8) & 1, operation, word & 0xffff);
     }
 
+    /**
+     * Recognize the linked register fields of a six-byte diagnostic transfer.
+     * The Cxxx operand range is corroborated by long register-dump runs
+     * on both cores. No base-register, width or bus-address meaning is
+     * assigned to the remaining bits.
+     */
+    public static RegisterTransfer registerTransfer(int source, int operand, int sink, int at) {
+        if (at < 0 || (at & 1) != 0 || (source | operand | sink) >>> 16 != 0
+                || (source & 0xe00f) != 0x4000 || (operand & 0xf000) != 0xc000
+                || (sink & 0xe00f) != 0xe00e) {
+            return null;
+        }
+        int value = (source >>> 4) & 0xf;
+        return value == ((sink >>> 4) & 0xf)
+            ? new RegisterTransfer(at, source, operand, sink, value) : null;
+    }
+
     /** Halfword scan; matches outside named code must be corroborated. */
     public static Scan scan(byte[] resident) {
         ByteBuffer view = ByteBuffer.wrap(resident).order(ByteOrder.BIG_ENDIAN);
         List<DdlQuery> queries = new ArrayList<>();
         List<TracePort> ports = new ArrayList<>();
+        List<RegisterTransfer> transfers = new ArrayList<>();
         for (int at = 0; at <= resident.length - Integer.BYTES; at += 2) {
             DdlQuery query = ddlQuery(view, at);
             if (query != null) {
@@ -81,7 +106,15 @@ public final class UsipDiagnosticForms {
             if (port != null) {
                 ports.add(port);
             }
+            if (at <= resident.length - 6) {
+                RegisterTransfer transfer = registerTransfer(Short.toUnsignedInt(view.getShort(at)),
+                    Short.toUnsignedInt(view.getShort(at + 2)),
+                    Short.toUnsignedInt(view.getShort(at + 4)), at);
+                if (transfer != null) {
+                    transfers.add(transfer);
+                }
+            }
         }
-        return new Scan(List.copyOf(queries), List.copyOf(ports));
+        return new Scan(List.copyOf(queries), List.copyOf(ports), List.copyOf(transfers));
     }
 }
