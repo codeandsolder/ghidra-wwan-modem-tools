@@ -2,14 +2,128 @@
 //@category CASIC
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Locale;
 
 import ghidra.app.script.GhidraScript;
+import ghidra.program.model.data.ArrayDataType;
+import ghidra.program.model.data.CategoryPath;
+import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.DataTypeConflictHandler;
+import ghidra.program.model.data.DWordDataType;
+import ghidra.program.model.data.StructureDataType;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.symbol.SourceType;
 
 /** Specimen-specific evidence labels, deliberately gated by the full decoded image hash. */
 public class AnnotateCasicFirmware extends GhidraScript {
     private static final String HASH = "8888272500188ff9b7260a1cb05f9bc634018455821d0f827a41b13733a53ac9";
+    private static final CategoryPath MMIO_CATEGORY = new CategoryPath("/CASIC/AT6668-V6380");
+
+    private StructureDataType layout(String name, int length) {
+        return new StructureDataType(MMIO_CATEGORY, name, length, currentProgram.getDataTypeManager());
+    }
+
+    private static void register(StructureDataType type, int offset, String name, String note) {
+        type.replaceAtOffset(offset, DWordDataType.dataType, 4, name, note);
+    }
+
+    private static void registers(StructureDataType type, int offset, int count, String name, String note) {
+        type.replaceAtOffset(offset, new ArrayDataType(DWordDataType.dataType, count, 4),
+            count * 4, name, note);
+    }
+
+    /** Map only observed register ranges. Never overwrite an existing mapping or user data. */
+    private void peripheral(long base, String name, StructureDataType type, int count) throws Exception {
+        monitor.checkCancelled();
+        var memory = currentProgram.getMemory();
+        var start = toAddr(base);
+        long length = (long) type.getLength() * count;
+        var end = start.add(length - 1);
+        for (var existing : memory.getBlocks()) {
+            if (existing.getStart().getAddressSpace().equals(start.getAddressSpace())
+                    && existing.getStart().compareTo(end) <= 0
+                    && existing.getEnd().compareTo(start) >= 0) {
+                println("Preserving existing mapping overlapping " + name + ": " + existing.getName());
+                return;
+            }
+        }
+        var manager = currentProgram.getDataTypeManager();
+        DataType resolved = manager.addDataType(type, DataTypeConflictHandler.DEFAULT_HANDLER);
+        if (!resolved.isEquivalent(type) || resolved.getLength() != type.getLength()) {
+            throw new IllegalStateException("Incompatible register type: " + type.getName());
+        }
+        var block = memory.createUninitializedBlock(name, start, length, false);
+        block.setRead(true);
+        block.setWrite(true);
+        block.setExecute(false);
+        block.setVolatile(true);
+        DataType data = count == 1 ? resolved : new ArrayDataType(resolved, count, resolved.getLength());
+        currentProgram.getListing().createData(start, data);
+        currentProgram.getSymbolTable().createLabel(start, name.toLowerCase(Locale.ROOT),
+            SourceType.ANALYSIS);
+        currentProgram.getListing().setComment(start, CommentType.PLATE,
+            "Observed AT6668 V6.3.8.0 firmware MMIO layout; synthetic register replay, not silicon validation. Undefined offsets are uncharacterized.");
+    }
+
+    private void mapPeripherals() throws Exception {
+        var tracking = layout("TrackingSlot", 0x80);
+        register(tracking, 0x00, "control", "Enable command last; stop word 0x06000000.");
+        register(tracking, 0x04, "carrier_nco", "32-bit carrier NCO command.");
+        register(tracking, 0x08, "code_nco", "Carrier-aided code NCO command.");
+        register(tracking, 0x0c, "correlation_config", "Tap and mode configuration.");
+        register(tracking, 0x10, "code_phase_adjust", "Piecewise signed code-phase adjustment command.");
+        register(tracking, 0x14, "symbol_epoch_config", "Mode, symbol phase and integration period.");
+        registers(tracking, 0x1c, 11, "prn_config", "Shared code-generator words.");
+        peripheral(0x50018000L, "CASIC_TRACKING", tracking, 48);
+
+        var measurement = layout("MeasurementSlot", 0x40);
+        registers(measurement, 0, 7, "correlations", "Packed signed correlator I/Q words; exact tap mapping depends on mode.");
+        register(measurement, 0x1c, "status_aux", "Copied to channel snapshot.");
+        register(measurement, 0x20, "code_epoch_phase", "Packed epoch and phase fields.");
+        register(measurement, 0x24, "correlation_status", "Low 16 bits and bulk-copy gate.");
+        register(measurement, 0x28, "whole_cycles", "Signed integer cycles accumulated by firmware.");
+        register(measurement, 0x2c, "fractional_phase", "Full 32-bit phase register.");
+        register(measurement, 0x30, "week_ms_increment", "Added to software week milliseconds.");
+        register(measurement, 0x34, "code_phase", "Raw code phase.");
+        peripheral(0x500c0000L, "CASIC_MEASUREMENTS", measurement, 48);
+
+        var acquisition = layout("AcquisitionSlot", 0x100);
+        register(acquisition, 0, "control", "Start command last; stop word 0xc00.");
+        register(acquisition, 4, "carrier_nco", "Tracking carrier command divided by 256, truncated.");
+        register(acquisition, 8, "code_nco", "Acquisition-specific scaled code command.");
+        register(acquisition, 0xc, "search_config", "Copied acquisition configuration.");
+        register(acquisition, 0x10, "search_window", "Window or shifted search offset.");
+        register(acquisition, 0x14, "integration_count", "Signal descriptor period minus one.");
+        register(acquisition, 0x18, "mode_config", "Stock initialization 0x1404a.");
+        registers(acquisition, 0x1c, 11, "prn_config", "Shared code-generator words, acquisition mode.");
+        register(acquisition, 0x4c, "status", "Read on stop and polling.");
+        register(acquisition, 0x50, "result_header", "Returned with candidates.");
+        registers(acquisition, 0x58, 8, "candidate_offsets", "Low12 code offset; signed bits12..15 frequency index.");
+        registers(acquisition, 0x78, 8, "candidate_power", "Raw candidate powers.");
+        peripheral(0x50028000L, "CASIC_ACQUISITION", acquisition, 2);
+
+        var aux = layout("AuxAcquisitionSlot", 0x40);
+        register(aux, 0, "control", "Start configuration; zero stops.");
+        register(aux, 4, "status", "Result status returned to software.");
+        register(aux, 8, "first_result", "Low24 result, bits24..30 auxiliary metadata.");
+        register(aux, 0xc, "second_result", "Low24 result.");
+        peripheral(0x50030000L, "CASIC_AUX_ACQUISITION", aux, 8);
+
+        var timer = layout("GnssTimer", 0xe0);
+        register(timer, 4, "initial_epoch_interval", "Initial nominal sample-clock interval.");
+        register(timer, 8, "epoch_period", "Low26 period, signed high6 remainder.");
+        register(timer, 0xc, "epoch_realign", "Low26 adjusted period, high6 count.");
+        register(timer, 0x24, "elapsed_samples_tag", "Low26 elapsed samples, high6 tag.");
+        register(timer, 0x30, "tag_snapshot", "Saved into per-tag timing diagnostics.");
+        register(timer, 0x40, "pulse_width", "Width in timepulse-clock ticks.");
+        register(timer, 0x44, "pulse_phase_adjust", "Signed-magnitude correction.");
+        register(timer, 0x48, "pulse_period", "Initial configured clock rate minus two.");
+        register(timer, 0x4c, "pulse_rate_adjust", "Rate correction shifted left 16.");
+        register(timer, 0x8c, "pulse_control", "Mode/config applied at tag1.");
+        registers(timer, 0xc0, 8, "latched_snapshot", "First word used by timepulse alignment.");
+        peripheral(0x50008000L, "CASIC_GNSS_TIMER", timer, 1);
+    }
+
     private void label(long address, String name, String note) throws Exception {
         monitor.checkCancelled();
         var a = toAddr(address);
@@ -84,6 +198,29 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x1001bd44L, "casic_apply_navigation_epoch_alignment", "Programs mode 7 alignment using decoded navigation timing.");
         label(0x1001bceaL, "casic_compose_tracking_status", "Composes lock, symbol sync, navigation timing and other status bits; not a slip-free guarantee.");
         label(0x1001cb26L, "casic_demote_tracking_on_loss", "Selects assisted reacquisition or stopped state; clears quality fields.");
+        label(0x10003e88L, "casic_program_prn_generator", "Shared 11-word PRN config: verified C/A, BeiDou B1I/B2I, Galileo E1B/E1C first chips and B1C Weil seeds/positions.");
+        label(0x1000399cL, "casic_program_tracking_prn", "Writes shared PRN words at tracking slot +0x1c.");
+        label(0x100038a0L, "casic_start_acquisition_slot", "Programs search and PRN parameters, acquisition NCOs, then final start control.");
+        label(0x1001b550L, "casic_program_acquisition_ncos", "Reduced-scale acquisition carrier and code commands.");
+        label(0x1001b592L, "casic_read_acquisition_candidates", "Returns raw candidate powers, 12-bit code positions and signed four-bit frequency indexes.");
+        label(0x1001b53aL, "casic_stop_acquisition_slot", "Writes 0xc00 then returns status register.");
+        label(0x1002353aL, "casic_commit_acquisition_control", "Packs descriptor control and search phase/mode fields.");
+        label(0x1001b5eaL, "casic_start_aux_acquisition", "Writes one of eight auxiliary acquisition control words.");
+        label(0x1001b5f8L, "casic_stop_aux_acquisition", "Clears auxiliary control word.");
+        label(0x1001b606L, "casic_read_aux_acquisition", "Reads status and two packed low24 results.");
+        label(0x10003b00L, "casic_program_code_phase_shift", "Piecewise signed code correction packing around +/-0x32000.");
+        label(0x1001b62cL, "casic_commit_tracking_control", "Final tracking enable/control word.");
+        label(0x10003bc0L, "casic_configure_tracking_slot", "Integration, code correction, correlation, PRN and NCO programming before final enable.");
+        label(0x1001b89eL, "casic_initialize_tracking_slot", "Initializes software tracking and hardware, but leaves measurement phase accumulator/history intact.");
+        label(0x1002355aL, "casic_stop_tracking_slot", "Writes 0x06000000 to tracking control.");
+        label(0x100050acL, "casic_tracking_irq_and_deferred_stop", "IRQ1 handler; deferred slot stop does not reset phase history/accumulator.");
+        label(0x100242b6L, "casic_frequency_search_completion", "Starts or polls search, applies NCO correction, selects tracking state or timeout.");
+        label(0x1001bbd8L, "casic_initialize_related_signal", "Transfers identity, frequency aid and code alignment to another tracking slot.");
+        label(0x100238f2L, "casic_transfer_related_code_alignment", "Derives related-signal code phase from source code counter and descriptor-specific ratio/offset.");
+        label(0x1002393aL, "casic_schedule_b1c_from_b1i", "Uses B1I source to initialize B1C if enabled and not already assigned; independent carrier arc.");
+        label(0x10023982L, "casic_schedule_related_band", "Schedules supported related-band signal using source epoch and assignment bitmaps.");
+        label(0x1001a79cL, "casic_advance_tracking_integration", "Advances coherent integration stages at code boundaries.");
+        mapPeripherals();
         println("CASIC_FIRMWARE_ANNOTATIONS_OK");
     }
 }
