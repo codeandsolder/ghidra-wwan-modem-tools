@@ -279,6 +279,25 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x100174d8L, "soft_binary64_sine", "Software binary64 sine, independently replayed.");
         label(0x10002590L, "soft_binary64_cosine", "Software binary64 cosine, independently replayed.");
         label(0x10017ac4L, "soft_binary64_sqrt", "Software binary64 square root, independently replayed.");
+        label(0x10002f5cL, "casic_rotate_satellite_earth_rotation", "Small-angle ECEF rotation using supplied range metres in d0; position only.");
+        label(0x1001dcd0L, "casic_ecef_difference_f64", "Three binary64 vector components, receiver minus satellite.");
+        label(0x1001dcd6L, "casic_ecef_range_and_los_f64", "Binary64 norm and normalized line of sight; output direction guard.");
+        label(0x1000a9c8L, "casic_range_and_los_with_earth_rotation", "Rotates temporary satellite position and computes range in d0 plus binary32 LOS.");
+        label(0x10000748L, "casic_prepare_navigation_geometry_history", "Rotates current satellite position but not velocity; contiguous history uses corrected prior XYZ, fallback extrapolates unrotated XYZ.");
+        label(0x1002561eL, "casic_predict_code_doppler_carrier_residuals", "Code uses satellite and receiver clocks, atmosphere, group delay and calibration. Doppler projects unrotated velocity against corrected LOS; carrier difference uses current and previous geometry.");
+        label(0x10009140L, "casic_lookup_signal_calibration", "Selects signal/channel code calibration from 22 entries of 12 bytes; fallback zero.");
+        label(0x1000f218L, "casic_convert_phase_and_doppler_observation", "Converts carrier frequency and phase increment to metres and metres per second; substitutes Doppler integration when phase increment invalid.");
+        label(0x100115c0L, "casic_predict_klobuchar_ionosphere", "GPS/BDS broadcast coefficients; type1 skips geomagnetic term; integer-second local time and binary32 result.");
+        label(0x10011398L, "casic_select_broadcast_ionosphere_model", "Selects global broadcast ionosphere record by score, mode 1/3/5/0.");
+        label(0x10029d0eL, "casic_select_ionosphere_delay", "Grid candidate, mode5 spherical-harmonic model or broadcast Klobuchar fallback.");
+        label(0x10011fa0L, "casic_estimate_troposphere_zenith", "2.47*exp(-0.000133*max(height,0)) metres; zero above 200 km.");
+        label(0x10011fe8L, "casic_map_troposphere_slant", "Zenith delay divided by sin(abs(elevation))+0.0121.");
+        label(0x10002d74L, "casic_signal_ionosphere_scale", "Signal-specific scale lookup, default 1.0; reference frequency requires qualification.");
+        label(0x10012554L, "casic_apply_atmospheric_corrections", "Compute per-satellite angles, scale ionosphere per signal and store ionosphere/troposphere range delays.");
+        label(0x10029ec6L, "casic_validate_group_delay_freshness", "Packed modulo1024 week, validity bit, 2^26-ms time bin; approximate age window.");
+        label(0x10012178L, "casic_select_gps_group_delay", "Fresh signed cache or LNAV TGD fallback; L2 scaled by squared frequency ratio; L5 needs valid cache.");
+        label(0x10012218L, "casic_select_beidou_group_delay", "Two signed cache pairs with separate validity and legacy/modern fallback; status0 may leave stale value.");
+        label(0x1001234cL, "casic_dispatch_signal_group_delay", "Constellation-specific group delay correction and validity.");
         mapPeripherals();
         println("CASIC_FIRMWARE_ANNOTATIONS_OK");
     }
