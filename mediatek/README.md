@@ -370,6 +370,11 @@ does not claim support for unrelated package generations. Raw input offsets
 are file offsets, not asserted physical flash addresses. The decoded
 image is intended for analysis rather than programming.
 
+For the verified AT6668 V6.3.8.0 specimen, run `AnnotateCasicFirmware.java`
+after analysis. The script checks the decoded image SHA-256 before applying
+measurement, timepulse, tracking-loop, symbol synchronization and correlation labels and comments.
+It does not infer that other URANUS builds share those addresses.
+
 ### MT6761/MT8766 SSPM power-management MD32
 
 Open either the original `sspm-verified.img` partition or its extracted
