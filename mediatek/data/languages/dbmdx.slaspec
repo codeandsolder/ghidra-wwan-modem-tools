@@ -16,6 +16,19 @@ define token instr(16)
   condTest=(0,5)
   ioGroup=(3,15)
   ioReg=(0,2)
+  extractPrefix=(3,15)
+  fieldHigh=(0,2)
+  shiftPrefix=(3,15)
+  shiftHigh=(0,2)
+  variablePrefix=(5,15)
+  variableHigh=(0,4)
+  shortSlot=(0,9)
+  shortSlotOp=(10,15)
+  shortClearPrefix=(4,15)
+  shortClearLow=(0,3)
+  shortClearReg=(0,2)
+  shortClearHigh=(3,3)
+  shortClearAcc=(2,3)
 ;
 define token operand(16)
   lowWord=(0,15)
@@ -31,6 +44,16 @@ define token operand(16)
   relPredMid=(9,10)
   relPredHigh=(12,12)
   absPredBase=(3,12)
+  aluSrc=(0,3)
+  aluDst=(4,6)
+  aluFixed=(7,15)
+  fieldFixed=(7,8)
+  fieldStart=(9,13)
+  fieldLow=(14,15)
+  shiftFixed=(7,12)
+  shiftLow=(13,15)
+  varFixed=(4,10)
+  variableLow=(11,15)
 ;
 define token wideHigh(16)
   highWord=(0,15)
@@ -134,3 +157,31 @@ WideRelative: target is signedHigh ; wideLowWord
 :write_io ioReg,indirectReg is ioGroup=0x1f48 & ioReg ; indirectGroup=0xb8 & indirectReg unimpl
 :read_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x1c & directReg ; WideImmediate unimpl
 :write_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x5c & directReg ; WideImmediate unimpl
+
+# Corroborated arithmetic operands. Register aliases, flags and saturation
+# remain unresolved, so these are operand decodes rather than executable p-code.
+ExtractWidth: width is fieldHigh ; fieldLow
+  [ width = (fieldHigh << 2) | fieldLow; ]
+{ export *[const]:2 width; }
+ShiftAmount: amount is shiftHigh ; shiftLow
+  [ amount = (((shiftHigh << 3) | shiftLow) ^ 32) - 32; ]
+{ export *[const]:2 amount; }
+VariableSlot: slot is variableHigh ; variableLow
+  [ slot = (variableHigh << 5) | variableLow; ]
+{ export *[const]:2 slot; }
+
+:extract_bits aluDst,aluSrc,fieldStart,ExtractWidth is (extractPrefix=0x1fe0 ; aluDst & aluSrc & fieldStart & fieldFixed=3) & ExtractWidth unimpl
+:shift_bits aluDst,aluSrc,ShiftAmount is (shiftPrefix=0x1ff1 ; aluDst & aluSrc & shiftFixed=0x1f) & ShiftAmount unimpl
+:and_imm aluDst,aluSrc,WideImmediate is opcode=0xfc00 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:or_imm aluDst,aluSrc,WideImmediate is opcode=0xfc08 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:clear_imm aluDst,aluSrc,WideImmediate is opcode=0xfc28 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:read_slot shortSlot is shortSlotOp=0x18 & shortSlot unimpl
+:write_slot shortSlot is shortSlotOp=0x0c & shortSlot unimpl
+:write_slot_ext VariableSlot,aluSrc is (variablePrefix=0x7f9 ; aluSrc & varFixed=0x5c) & VariableSlot unimpl
+
+ShortMaskSelector: shortClearReg is shortClearReg & shortClearHigh=0
+{ export *[const]:2 shortClearReg; }
+ShortMaskSelector: selector is shortClearLow & shortClearAcc=3
+  [ selector = shortClearLow - 4; ]
+{ export *[const]:2 selector; }
+:clear_imm16 ShortMaskSelector,Selector is shortClearPrefix=0x8fe & ShortMaskSelector ; Selector unimpl

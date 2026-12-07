@@ -16,7 +16,7 @@ class DbmdxFirmwareTest {
         byte[] source = DbmdxFixture.image();
         var image = DbmdxFirmware.parse(source);
         assertEquals(4, image.segments().size());
-        assertEquals("18ce1205", image.checksumHex());
+        assertEquals("3c4d1f05", image.checksumHex());
         assertEquals(0x0501c000, image.segments().getFirst().wordAddress());
         assertArrayEquals(new byte[] {(byte) 0xef, (byte) 0xbe, (byte) 0xff, (byte) 0xff},
             DbmdxFirmware.extract(source, image.segments().get(2)));

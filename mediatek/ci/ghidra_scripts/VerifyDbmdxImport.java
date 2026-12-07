@@ -53,7 +53,36 @@ public class VerifyDbmdxImport extends GhidraScript {
         }
         verifyDelayedBranch(decoder, pm.getAddress(0x118, true), entry, "br_rel_cond", 6);
         verifyDelayedBranch(decoder, pm.getAddress(0x11b, true), entry, "br_abs_delayed", 8);
+        verifyArithmetic(decoder, pm.getAddress(0x11f, true), "extract_bits", 4, 1, 9, 8, 13);
+        verifyArithmetic(decoder, pm.getAddress(0x121, true), "shift_bits", 4, 3, 9, 14);
+        verifyArithmetic(decoder, pm.getAddress(0x123, true), "shift_bits", 4, 0, 8, 0xffff);
+        verifyArithmetic(decoder, pm.getAddress(0x125, true), "and_imm", 8, 0, 0, 0xff003fffL);
+        verifyArithmetic(decoder, pm.getAddress(0x129, true), "or_imm", 8, 0, 0, 0x40000000L);
+        verifyArithmetic(decoder, pm.getAddress(0x12d, true), "clear_imm", 8, 0, 6, 0x0800);
+        verifyArithmetic(decoder, pm.getAddress(0x131, true), "read_slot", 2, 0x171);
+        verifyArithmetic(decoder, pm.getAddress(0x132, true), "write_slot_ext", 4, 0x171, 9);
+        verifyArithmetic(decoder, pm.getAddress(0x134, true), "write_slot", 2, 0x212);
+        verifyArithmetic(decoder, pm.getAddress(0x135, true), "clear_imm16", 4, 8, 0x3fff);
         println("DBMDX_MAP_FIXTURE_PASS");
+    }
+
+    private void verifyArithmetic(ghidra.app.util.PseudoDisassembler decoder,
+                                  ghidra.program.model.address.Address source,
+                                  String mnemonic, int length, long... values) throws Exception {
+        var instruction = decoder.disassemble(source);
+        if (!mnemonic.equals(instruction.getMnemonicString()) || instruction.getLength() != length
+                || instruction.getNumOperands() != values.length) {
+            throw new IllegalStateException("DBMDx arithmetic decode mismatch: " + instruction);
+        }
+        for (int i = 0; i < values.length; i++) {
+            var operands = instruction.getOpObjects(i);
+            if (operands.length != 1
+                    || !(operands[0] instanceof ghidra.program.model.scalar.Scalar scalar)
+                    || scalar.getUnsignedValue() != values[i]) {
+                throw new IllegalStateException("DBMDx arithmetic operand mismatch: " + instruction
+                    + " operand " + i + " " + java.util.Arrays.toString(operands));
+            }
+        }
     }
 
     private void verifyDelayedBranch(ghidra.app.util.PseudoDisassembler decoder,

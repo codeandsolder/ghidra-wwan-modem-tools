@@ -20,12 +20,15 @@ import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
 import ghidra.util.task.TaskMonitor;
 import mtk_mddb.core.DbmdxFilters;
+import mtk_mddb.core.DbmdxArithmetic;
 import mtk_mddb.core.DbmdxFirmware;
 import mtk_mddb.core.DbmdxRegisterAccess;
 
 /** Maps a verified DBMDx boot stream without assigning unverified DSP opcodes. */
 public final class DbmdxLoader extends AbstractProgramWrapperLoader {
     private static final String NAME = "DSP Group DBMDx word-addressed boot stream";
+    private static final String PMEM = "PMEM";
+    private static final String DMEM = "DMEM";
     private static final String LANGUAGE = "DSPG_DBMDX:LE:32:wordmap";
 
     @Override public String getName() {
@@ -57,8 +60,8 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
             byte[] bytes = read(settings.provider());
             var image = DbmdxFirmware.parse(bytes);
             long reset = DbmdxFirmware.resetTarget(bytes, image);
-            var pm = program.getAddressFactory().getAddressSpace("PMEM");
-            var dm = program.getAddressFactory().getAddressSpace("DMEM");
+            var pm = program.getAddressFactory().getAddressSpace(PMEM);
+            var dm = program.getAddressFactory().getAddressSpace(DMEM);
             for (var segment : image.segments()) {
                 settings.monitor().checkCancelled();
                 boolean code = segment.space() == DbmdxFirmware.Space.PROGRAM;
@@ -88,6 +91,9 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
             }
             annotateFilters(program, DbmdxFilters.inspect(bytes, image), settings.monitor());
             annotateAccesses(program, DbmdxRegisterAccess.inspect(bytes, image), settings.monitor());
+            var arithmetic = DbmdxArithmetic.inspect(bytes, image);
+            annotateVariables(program, arithmetic, settings.monitor());
+            annotateMasks(program, arithmetic, settings.monitor());
             var vector = pm.getAddress(0, true);
             var target = pm.getAddress(reset, true);
             program.getSymbolTable().createLabel(vector, "reset_vector", SourceType.IMPORTED);
@@ -105,8 +111,8 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
 
     private static void annotateFilters(Program program, DbmdxFilters.Report report, TaskMonitor monitor)
             throws CancelledException, InvalidInputException {
-        var dm = program.getAddressFactory().getAddressSpace("DMEM");
-        var pm = program.getAddressFactory().getAddressSpace("PMEM");
+        var dm = program.getAddressFactory().getAddressSpace(DMEM);
+        var pm = program.getAddressFactory().getAddressSpace(PMEM);
         var symbols = program.getSymbolTable();
         var refs = program.getReferenceManager();
         var listing = program.getListing();
@@ -147,10 +153,59 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
     }
 
 
+    private static void annotateVariables(Program program, DbmdxArithmetic.Report report, TaskMonitor monitor)
+            throws CancelledException {
+        var pm = program.getAddressFactory().getAddressSpace(PMEM);
+        var dm = program.getAddressFactory().getAddressSpace(DMEM);
+        var listing = program.getListing();
+        var refs = program.getReferenceManager();
+        var names = new java.util.HashMap<Integer, java.util.Set<String>>();
+        for (var diagnostic : report.diagnosticVariables()) {
+            monitor.checkCancelled();
+            var source = pm.getAddress(diagnostic.sourceWord(), true);
+            names.computeIfAbsent(diagnostic.slot(), key -> new java.util.TreeSet<>()).add(diagnostic.label());
+            listing.setComment(source, CommentType.PRE, "Diagnostic variable slot 0x"
+                + Integer.toHexString(diagnostic.slot()) + ": " + diagnostic.label()
+                + " (physical DMEM base unresolved)");
+            refs.addMemoryReference(pm.getAddress(diagnostic.pointerWord(), true),
+                dm.getAddress(diagnostic.formatWord(), true), RefType.DATA, SourceType.IMPORTED, 0);
+        }
+        for (var access : report.variables()) {
+            monitor.checkCancelled();
+            if (access.operation() == DbmdxArithmetic.VariableOperation.SHORT_READ) {
+                continue;
+            }
+            var labels = names.get(access.slot());
+            if (labels != null) {
+                var source = pm.getAddress(access.sourceWord(), true);
+                listing.setComment(source, CommentType.PRE, "Raw " + access.operation() + " candidate: slot 0x"
+                    + Integer.toHexString(access.slot()) + " (" + String.join(", ", labels) + ")");
+            }
+        }
+    }
+
+    private static void annotateMasks(Program program, DbmdxArithmetic.Report report, TaskMonitor monitor)
+            throws CancelledException {
+        var pm = program.getAddressFactory().getAddressSpace(PMEM);
+        var listing = program.getListing();
+        for (var update : report.maskUpdates()) {
+            monitor.checkCancelled();
+            var source = pm.getAddress(update.writeWord(), true);
+            String location = update.diagnosticBank() == null
+                ? "0x" + Long.toHexString(update.address())
+                : update.diagnosticBank() + "+0x" + Long.toHexString(update.bankOffset());
+            String note = "Mask update candidate (" + update.form() + " " + location + "): "
+                + "new = (old & 0x" + Long.toHexString(update.preserveMask()) + ") | 0x"
+                + Long.toHexString(update.setMask()) + "; read PMEM:0x" + Long.toHexString(update.readWord());
+            String previous = listing.getComment(CommentType.PRE, source);
+            listing.setComment(source, CommentType.PRE, previous == null ? note : previous + "\n" + note);
+        }
+    }
+
     private static void annotateAccesses(Program program, List<DbmdxRegisterAccess.Access> accesses,
                                          TaskMonitor monitor) throws CancelledException {
-        var pm = program.getAddressFactory().getAddressSpace("PMEM");
-        var dm = program.getAddressFactory().getAddressSpace("DMEM");
+        var pm = program.getAddressFactory().getAddressSpace(PMEM);
+        var dm = program.getAddressFactory().getAddressSpace(DMEM);
         for (var access : accesses) {
             monitor.checkCancelled();
             if (access.literalAddress() == null) {

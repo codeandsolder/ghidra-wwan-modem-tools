@@ -536,3 +536,17 @@ bits 14:13 of the extended flow selectors. Diagnostic call arguments
 corroborate the counts even when a delayed instruction occupies multiple
 words. The partial SLEIGH decoder preserves raw selectors; variable-length
 delay-slot execution order and condition predicates are not modeled.
+
+Arithmetic indexing recovers candidate bitfield extracts (FF00–FF07),
+signed-count shifts (FF88–FF8F), 32-bit immediate AND/OR/clear operations
+(FC00/FC08/FC28), and short clear masks. The variable-slot index includes
+short reads/writes and extended writes; its slots are encoded operands,
+not verified physical data addresses. Delayed diagnostic calls associate
+slots with format strings without assuming a fixed build-specific address.
+The loader adds these associations and contiguous read/modify/write
+mask-update comments. The latter report a 32-bit symbolic update
+`(old & preserve_mask) | set_mask` only for matching read/write addresses
+and tracked selector chains; unknown instructions terminate propagation.
+`dbmdx-info` exposes the arithmetic, variable, diagnostic-variable and
+mask-update candidate lists. The decoded operand fields are not an
+executable arithmetic or clock-tree model.
