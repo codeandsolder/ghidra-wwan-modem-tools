@@ -356,3 +356,13 @@ The optional symbol script accepts the sectioned DSP symbol dump from
 The included MD32 processor is derived from cyrozap's Apache-2.0
 Ghidra model; instruction bundles, delay slots and SCQ16 vector operations
 are incomplete. USIP has a separate ISA and is not imported as MD32.
+
+### CASIC GNSS UBF
+
+The CASIC URANUS6 GNSS UBF loader validates all concatenated package XOR
+trailers, selects a unique navigation image and validates its internal CRC,
+then reconstructs the address-dependent word transform using the
+compiler startup table, maps the Cortex-M image and zero-init RAM, and seeds
+the interrupt vectors. Detection is structural for the recovered layout; it
+does not claim support for unrelated UBF package generations. The decoded
+image is intended for analysis rather than programming.
