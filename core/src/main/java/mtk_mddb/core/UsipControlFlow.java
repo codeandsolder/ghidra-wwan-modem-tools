@@ -34,7 +34,8 @@ public final class UsipControlFlow {
         int opcode = word & OPCODE_MASK;
         int page = (word >>> 20) - PAGE_BIAS;
         boolean backward = page < 0;
-        if (((word & 1) != 0) != backward) {
+        boolean encodedBackward = (word & 1) != 0;
+        if (encodedBackward != backward) {
             return null;
         }
         Kind kind;
@@ -45,7 +46,8 @@ public final class UsipControlFlow {
         } else {
             return null;
         }
-        long target = (long) imageOffset + (long) page * PAGE_BYTES + (word & 0xffe);
+        long displacement = page * PAGE_BYTES + (word & 0xffe);
+        long target = imageOffset + displacement;
         return new Transfer(imageOffset, Integer.toUnsignedLong(word), kind, target);
     }
 

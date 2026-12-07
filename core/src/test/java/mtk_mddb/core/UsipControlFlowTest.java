@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.HexFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class UsipControlFlowTest {
     @Test
@@ -26,24 +28,41 @@ class UsipControlFlowTest {
             UsipControlFlow.Kind.JUMP, 0x47d20), UsipControlFlow.decode(0x3fce667b, 0x4b6a6));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "000e7001, CALL, -2097152",
+        "000e6001, JUMP, -2097152",
+        "3ede7fff, CALL, 2023422",
+        "3ede6fff, JUMP, 2023422",
+        "3ffe7001, CALL, 2093056",
+        "3ffe6001, JUMP, 2093056",
+        "3ffe7fff, CALL, 2097150",
+        "3ffe6fff, JUMP, 2097150",
+        "400ef000, CALL, 2097152",
+        "400ee000, JUMP, 2097152",
+        "400ef002, CALL, 2097154",
+        "400ee002, JUMP, 2097154",
+        "400efffe, CALL, 2101246",
+        "400eeffe, JUMP, 2101246",
+        "401ef000, CALL, 2101248",
+        "401ee000, JUMP, 2101248",
+        "42defa8a, CALL, 2284170",
+        "42deea8a, JUMP, 2284170",
+        "7ffefffe, CALL, 6291454",
+        "7ffeeffe, JUMP, 6291454"
+    })
+    void respectsSignedDisplacementsAndRejectsInconsistentForms(String encoded,
+            UsipControlFlow.Kind kind, long target) {
+        int word = Integer.parseUnsignedInt(encoded, 16);
+        assertEquals(new UsipControlFlow.Transfer(0x200000, Integer.toUnsignedLong(word),
+            kind, target), UsipControlFlow.decode(word, 0x200000));
+        assertNull(UsipControlFlow.decode(word ^ 1, 0x200000));
+        assertNull(UsipControlFlow.decode(word ^ 0x8000, 0x200000));
+        assertNull(UsipControlFlow.decode(word | 0x80000000, 0x200000));
+    }
+
     @Test
-    void respectsSignedDisplacementsAndRejectsInconsistentForms() {
-        for (int displacement : new int[]{-0x400000, -0x12002, -0x1000, -2, 0, 2, 0xffe,
-                0x1000, 0x2da8a, 0x3ffffe}) {
-            int page = Math.floorDiv(displacement, 0x1000);
-            for (UsipControlFlow.Kind kind : UsipControlFlow.Kind.values()) {
-                int opcode = kind == UsipControlFlow.Kind.CALL ? 0xf000 : 0xe000;
-                boolean backward = displacement < 0;
-                int word = ((page + 0x400) << 20) | 0xe0000
-                    | (backward ? opcode & ~0x8000 : opcode)
-                    | (displacement & 0xffe) | (backward ? 1 : 0);
-                assertEquals(new UsipControlFlow.Transfer(0x200000, Integer.toUnsignedLong(word),
-                    kind, 0x200000L + displacement), UsipControlFlow.decode(word, 0x200000));
-                assertNull(UsipControlFlow.decode(word ^ 1, 0x200000));
-                assertNull(UsipControlFlow.decode(word ^ 0x8000, 0x200000));
-                assertNull(UsipControlFlow.decode(word | 0x80000000, 0x200000));
-            }
-        }
+    void rejectsUnrecognizedAndUnalignedForms() {
         assertNull(UsipControlFlow.decode(0x400fd7e8, 0));
         assertNull(UsipControlFlow.decode(0x400ef002, 1));
     }
