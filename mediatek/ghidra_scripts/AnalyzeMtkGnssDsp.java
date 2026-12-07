@@ -1,0 +1,96 @@
+// Export decoded GNSS DSP evidence without inferring physical peripheral names.
+//@category MediaTek
+
+import java.io.BufferedWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Locale;
+
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.listing.Instruction;
+import mtk_mddb.ghidra.gnss.MtkGnssDspLoader;
+
+public class AnalyzeMtkGnssDsp extends GhidraScript {
+    @Override protected void run() throws Exception {
+        if (!MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString())) {
+            throw new IllegalArgumentException("Expected MediaTek GNSS DSP program");
+        }
+        String[] args = getScriptArgs();
+        Path path = args.length == 0 ? askFile("Save GNSS DSP evidence TSV", "Save").toPath()
+            : Path.of(args[0]);
+        int instructions = 0;
+        int direct = 0;
+        int flows = 0;
+        int repeats = 0;
+        try (BufferedWriter out = Files.newBufferedWriter(path, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE)) {
+            out.write("code_word\tkind\ttarget_space\ttarget_word\tdetail\tinstruction\n");
+            for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
+                monitor.checkCancelled();
+                if (!ins.getAddress().getAddressSpace().getName().equals("CODE")) {
+                    continue;
+                }
+                instructions++;
+                byte[] bytes = ins.getBytes();
+                if (bytes.length == 4 && ins.getMnemonicString().equals("mov")) {
+                    int op = word(bytes, 0) & 0xfeff;
+                    if (op == 0xd4b8 || op == 0xd4bc) {
+                        row(out, ins, op == 0xd4b8 ? "direct_read" : "direct_write",
+                            "DATA", word(bytes, 2), "absolute_long_move");
+                        direct++;
+                    }
+                }
+                if (ins.getFlowType().isCall() || ins.getFlowType().isJump()) {
+                    for (Address target : ins.getDefaultFlows()) {
+                        var block = currentProgram.getMemory().getBlock(target);
+                        String scope = block == null ? "outside_image" : "mapped";
+                        row(out, ins, ins.getFlowType().isCall() ? "call" : "branch",
+                            target.getAddressSpace().getName(), target.getAddressableWordOffset(), scope);
+                        flows++;
+                    }
+                }
+                // The upstream p-code cannot express the implicit block-repeat backedge.
+                // Preserve it as separate evidence, not an unconditional native branch.
+                if (bytes.length == 4 && ins.getMnemonicString().startsWith("bkrep")) {
+                    int op = word(bytes, 0);
+                    long end = word(bytes, 2);
+                    String count = null;
+                    if ((op & 0xff00) == 0x5c00) {
+                        end |= ins.getAddress().add(4).getAddressableWordOffset() & 0x30000;
+                        count = "immediate_iterations=" + ((op & 0xff) + 1);
+                    } else if ((op & 0xff80) == 0x5d00) {
+                        end |= (long) ((op >> 5) & 3) << 16;
+                        count = "register_count";
+                    } else if ((op & 0xfffc) == 0x8fdc) {
+                        end |= (long) (op & 3) << 16;
+                        count = "r6_count";
+                    }
+                    if (count != null) {
+                        row(out, ins, "block_repeat", "CODE", end, count
+                            + ";body_start=" + hex(ins.getAddress().add(4).getAddressableWordOffset()));
+                        repeats++;
+                    }
+                }
+            }
+        }
+        printf("GNSS DSP instructions=%d direct_accesses=%d flows=%d block_repeats=%d%n",
+            instructions, direct, flows, repeats);
+    }
+
+    private static int word(byte[] bytes, int off) {
+        return Byte.toUnsignedInt(bytes[off]) | (Byte.toUnsignedInt(bytes[off + 1]) << 8);
+    }
+
+    private static String hex(long value) {
+        return String.format(Locale.ROOT, "%04x", value);
+    }
+
+    private static void row(BufferedWriter out, Instruction ins, String kind, String space, long target,
+            String detail) throws java.io.IOException {
+        out.write(String.join("\t", hex(ins.getAddress().getAddressableWordOffset()),
+            kind, space, hex(target), detail, ins.toString()));
+        out.newLine();
+    }
+}

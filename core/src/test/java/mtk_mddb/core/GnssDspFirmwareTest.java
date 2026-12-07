@@ -25,6 +25,21 @@ class GnssDspFirmwareTest {
     }
 
     @Test
+    void recognizesVectorsAndDispatchWithoutTreatingRomTargetsAsLoaded() {
+        int[] words = {0x4180, 0x8009, 0x4180, 0x8009, 0x4180, 0x8009,
+            0x41c0, 0x0123, 0x4580, 0x4580};
+        ByteBuffer b = ByteBuffer.allocate(8 + words.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) words.length).putShort((short) 0x8000)
+            .putShort((short) 0x8004).putShort((short) 0x7b);
+        for (int word : words) {
+            b.putShort((short) (word + 0x7b));
+        }
+        var layout = GnssDspFirmware.bootLayout(b.array(), 0);
+        assertEquals(4, layout.size());
+        assertEquals(new GnssDspFirmware.BootStub(0x8006, 0x0123, "dispatch"), layout.getLast());
+    }
+
+    @Test
     void additiveDecodeIncludesOperandsAndWraparound() {
         ByteBuffer expected = ByteBuffer.allocate(WORDS.length * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (int word : WORDS) {

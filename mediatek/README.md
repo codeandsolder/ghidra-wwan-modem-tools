@@ -297,3 +297,27 @@ NCTL calibration program windows are recognized using matched transfer
 delimiters, not by guessing an ISA or assuming all contiguous register tables
 are code. The annotations distinguish uploaded words from trailing repeated
 0x3000 halfwords. Host upload addresses are not asserted to be CPU addresses.
+
+### MediaTek GNSS DSP
+
+Open a firmware library such as `libmnl.so` in the filesystem browser and
+choose **MediaTek GNSS DSP images in ELF**. Structurally identified candidates
+are exposed as individual encoded .dsp containers, named by original file offset
+and load address. Automatic ELF probing is bounded to 64 MiB; use the standalone
+CLI scanner for other sources. Import a candidate directly using **MediaTek GNSS
+DSP (additive container)**, or import an already extracted standalone container.
+
+The loader subtracts the header key modulo 65536 from every payload word,
+maps CODE at its word-addressed load address, marks entry vectors and dispatch
+stubs and creates a separate uninitialized logical DATA space. Run standard
+analysis, then `AnalyzeMtkGnssDsp.java` to export a TSV of explicit long data
+loads/stores, decoded control flow (including unmapped candidate ROM targets)
+and block-repeat bounds/counts. Unresolved data space is not claimed to be RAM,
+nor are individual addresses identified as physical MMIO by the loader.
+
+The bundled `MTK_GNSS_TEAK:LE:16:default` language adapts the pinned upstream
+Teak processor specification to remove Nintendo-specific memory and vector
+defaults. MediaTek ABI, exact core variant and hardware semantics are
+provisional; block repeat backedges are exported as evidence because the
+upstream SLEIGH cannot express them in p-code. The scanner does not identify
+the chipset selected by a host library. No vendor firmware is distributed.

@@ -1,0 +1,99 @@
+package mtk_mddb.ghidra.gnss;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
+
+import ghidra.app.util.bin.ByteProvider;
+import ghidra.app.util.opinion.AbstractProgramWrapperLoader;
+import ghidra.app.util.opinion.LoadSpec;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSpace;
+import ghidra.program.model.lang.LanguageCompilerSpecPair;
+import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.SourceType;
+import ghidra.util.exception.CancelledException;
+import mtk_mddb.core.GnssDspFirmware;
+
+/** Load a structurally identified standalone GNSS DSP container. */
+public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
+    public static final String NAME = "MediaTek GNSS DSP (additive container)";
+    public static final String LANGUAGE = "MTK_GNSS_TEAK:LE:16:default";
+    private static final int MAX_CONTAINER_SIZE = 8 + 2 * 0xffff;
+
+    @Override public String getName() {
+        return NAME;
+    }
+
+    private static byte[] readContainer(ByteProvider provider) throws IOException {
+        long size = provider.length();
+        if (size < 20 || size > MAX_CONTAINER_SIZE) {
+            return new byte[0];
+        }
+        return provider.readBytes(0, size);
+    }
+
+    @Override public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider) throws IOException {
+        byte[] bytes = readContainer(provider);
+        var images = GnssDspFirmware.scan(bytes);
+        if (!images.isEmpty() && images.getFirst().offset() == 0
+                && images.getFirst().byteLength() == bytes.length) {
+            return List.of(new LoadSpec(this, 0,
+                new LanguageCompilerSpecPair(LANGUAGE, "default"), true));
+        }
+        return List.of();
+    }
+
+    @Override protected void load(Program program, ImporterSettings settings)
+            throws CancelledException, IOException {
+        byte[] bytes = readContainer(settings.provider());
+        try {
+            var image = GnssDspFirmware.parse(bytes, 0);
+            if (image.byteLength() != bytes.length || GnssDspFirmware.scan(bytes).stream().noneMatch(candidate -> candidate.offset() == 0)) {
+                throw new IOException("Invalid standalone GNSS DSP container");
+            }
+            byte[] decoded = GnssDspFirmware.decode(bytes, 0);
+            AddressSpace code = program.getAddressFactory().getAddressSpace("CODE");
+            AddressSpace data = program.getAddressFactory().getAddressSpace("DATA");
+            Address start = code.getAddress(2L * image.loadAddress());
+            MemoryBlock block = program.getMemory().createInitializedBlock("GNSS_DSP_CODE", start,
+                new ByteArrayInputStream(decoded), decoded.length, settings.monitor(), false);
+            block.setRead(true);
+            block.setWrite(false);
+            block.setExecute(true);
+            // Logical address space only: this is not an assertion that all addresses have RAM.
+            MemoryBlock unknown = program.getMemory().createUninitializedBlock("DSP_DATA_UNCLASSIFIED",
+                data.getAddress(0), 0x20000, false);
+            unknown.setExecute(false);
+            unknown.setComment("Logical DATA space; physical RAM, MMIO, and unmapped regions not yet classified.");
+            program.getListing().setComment(start, CommentType.PLATE, String.format(
+                "MediaTek GNSS DSP: %d words, load 0x%04x, entry 0x%04x, additive key 0x%04x. "
+                + "Provisional Teak ABI; resident ROM not included.",
+                image.wordCount(), image.loadAddress(), image.entryAddress(), image.key()));
+            var layout = GnssDspFirmware.bootLayout(bytes, 0);
+            for (var vector : layout) {
+                settings.monitor().checkCancelled();
+                Address address = code.getAddress(2L * vector.address());
+                labelEntry(program, address, vector.kind() + "_" + Integer.toHexString(vector.address()));
+                if (vector.target() >= image.loadAddress()
+                        && vector.target() < image.loadAddress() + image.wordCount()) {
+                    Address target = code.getAddress(2L * vector.target());
+                    program.getSymbolTable().addExternalEntryPoint(target);
+                }
+            }
+            labelEntry(program, code.getAddress(2L * image.entryAddress()), "gnss_dsp_entry");
+        } catch (CancelledException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("Cannot import GNSS DSP container", e);
+        }
+    }
+
+    private static void labelEntry(Program program, Address address, String name) throws Exception {
+        program.getSymbolTable().createLabel(address, name, SourceType.IMPORTED);
+        program.getSymbolTable().addExternalEntryPoint(address);
+    }
+}

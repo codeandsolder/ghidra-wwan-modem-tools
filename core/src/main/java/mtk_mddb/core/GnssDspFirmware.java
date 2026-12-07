@@ -14,6 +14,25 @@ public final class GnssDspFirmware {
         }
     }
 
+    public record BootStub(int address, int target, String kind) {}
+
+    /** Consecutive absolute branch vectors followed by absolute call/return stubs. */
+    public static List<BootStub> bootLayout(byte[] source, int offset) {
+        Image image = parse(source, offset);
+        List<BootStub> result = new ArrayList<>();
+        int i = 0;
+        while (i + 1 < image.wordCount() && word(source, image, i) == 0x4180) {
+            result.add(new BootStub(image.loadAddress() + i, word(source, image, i + 1), "vector"));
+            i += 2;
+        }
+        while (i + 2 < image.wordCount() && word(source, image, i) == 0x41c0
+                && word(source, image, i + 2) == 0x4580) {
+            result.add(new BootStub(image.loadAddress() + i, word(source, image, i + 1), "dispatch"));
+            i += 3;
+        }
+        return List.copyOf(result);
+    }
+
     private GnssDspFirmware() {}
 
     private static int u16(byte[] source, int offset) {
