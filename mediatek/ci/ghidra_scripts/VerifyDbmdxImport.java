@@ -26,6 +26,12 @@ public class VerifyDbmdxImport extends GhidraScript {
         if (references.length != 1 || !references[0].getToAddress().equals(entry)) {
             throw new IllegalStateException("DBMDx reset reference mismatch");
         }
+        // Decode the reset instruction explicitly; the remainder is still data-only.
+        var decoded = new ghidra.app.util.PseudoDisassembler(currentProgram).disassemble(vector);
+        if (!"br".equals(decoded.getMnemonicString()) || decoded.getLength() != 4
+                || decoded.getFlows().length != 1 || !decoded.getFlows()[0].equals(entry)) {
+            throw new IllegalStateException("DBMDx reset branch decoder mismatch: " + decoded);
+        }
         println("DBMDX_MAP_FIXTURE_PASS");
     }
 }

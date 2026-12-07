@@ -21,8 +21,55 @@ class DbmdxFirmwareTest {
         assertArrayEquals(new byte[] {(byte) 0xef, (byte) 0xbe, (byte) 0xff, (byte) 0xff},
             DbmdxFirmware.extract(source, image.segments().get(2)));
         assertEquals(0x100, DbmdxFirmware.resetTarget(source, image));
-        assertEquals(List.of(new DbmdxFirmware.Branch(0x101, 0x100),
-            new DbmdxFirmware.Branch(0, 0x100)), DbmdxFirmware.branchCandidates(source, image));
+        assertEquals(List.of(new DbmdxFirmware.Branch(0x101, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true),
+            new DbmdxFirmware.Branch(0, 0x100, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e00, null, true)), DbmdxFirmware.branchCandidates(source, image));
+    }
+
+    @Test
+    void decodesRelocatedControlFlowAndHighWordFirstImmediates() {
+        var out = new java.io.ByteArrayOutputStream();
+        DbmdxFixture.record(out, 1, 0, 0x0e40, 0x0010);
+        DbmdxFixture.record(out, 1, 0x10010,
+            0xd29b, 0xfffe, 0xfc5b, 0x6180, 0xffff, 0xfffa,
+            0x0e45, 0x0010, 0x0e80, 0x0010, 0xfc48, 0x0188, 0x0501, 0xc000);
+        DbmdxFixture.record(out, 2, 0x0501c000, 0x41, 0);
+        out.writeBytes(new byte[4]);
+        byte[] source = DbmdxFirmware.repairChecksum(out.toByteArray());
+        var image = DbmdxFirmware.parse(source);
+        assertEquals(0x10010, DbmdxFirmware.resetTarget(source, image));
+        assertEquals(List.of(
+            new DbmdxFirmware.Branch(0, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e40, null, true),
+            new DbmdxFirmware.Branch(0x10010, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_16, 0xd29b, null, true),
+            new DbmdxFirmware.Branch(0x10012, 0x10010, DbmdxFirmware.FlowKind.RELATIVE_32, 0xfc5b, 0x6180, true),
+            new DbmdxFirmware.Branch(0x10016, 0x10010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e45, null, true),
+            new DbmdxFirmware.Branch(0x10018, 0x20010, DbmdxFirmware.FlowKind.ABSOLUTE, 0x0e80, null, false)),
+            DbmdxFirmware.branchCandidates(source, image));
+        assertEquals(List.of(new DbmdxFirmware.Immediate(0x1001a, 0x0188, 0x0501c000, true)),
+            DbmdxFirmware.immediateCandidates(source, image));
+    }
+
+    @Test
+    void recoversBankArgumentsInBothBusAndStringAddressForms() {
+        var out = new java.io.ByteArrayOutputStream();
+        DbmdxFixture.record(out, 1, 0,
+            0xfc4e, 0x0989, 0x0500, 0, 0x5e0a, 0x18, 0xfc48, 0x0188, 0x0501, 0xc000,
+            0x5e0a, 0x4a, 0x5e1d, 0x0500, 0x5e08, 0x100,
+            0x7f60, 0x5e0a, 0x34, 0xfe0a, 0x0988, 0x104,
+            0xfc4e, 0x0989, 0x0700, 0, 0x5e0a, 0x14, 0x5e08, 0x200);
+        DbmdxFixture.record(out, 2, 0x0501c000, 'T', 'I', 'M', 'E', 'R', '0', 0);
+        DbmdxFixture.record(out, 2, 0x100, 'D', 'D', 'F', 0, 'U', 'A', 'R', 'T', '0', 0);
+        DbmdxFixture.record(out, 2, 0x200, 'S', 'P', 'I'); // missing terminator
+        out.writeBytes(new byte[4]);
+        byte[] source = DbmdxFirmware.repairChecksum(out.toByteArray());
+        var image = DbmdxFirmware.parse(source);
+        assertEquals(List.of(
+            new DbmdxFirmware.DiagnosticBank(DbmdxFirmware.DumpBus.PERIPHERAL,
+                "TIMER0", 0x05000000, 0x18, 0, 0x0501c000),
+            new DbmdxFirmware.DiagnosticBank(DbmdxFirmware.DumpBus.AUDIO,
+                "DDF", 0x05000000, 0x4a, 10, 0x100),
+            new DbmdxFirmware.DiagnosticBank(DbmdxFirmware.DumpBus.PERIPHERAL,
+                "UART0", 0, 0x34, 16, 0x104)),
+            DbmdxFirmware.diagnosticBanks(source, image));
     }
 
     @Test

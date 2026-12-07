@@ -19,7 +19,13 @@ public final class DbmdxFirmware {
             segments = List.copyOf(segments);
         }
     }
-    public record Branch(long sourceWord, long targetWord) {}
+    public enum FlowKind { ABSOLUTE, RELATIVE_16, RELATIVE_32 }
+    public record Branch(long sourceWord, long targetWord, FlowKind kind, int opcode,
+                         Integer selector, boolean mapped) {}
+    public record Immediate(long sourceWord, int selector, long value, boolean mappedData) {}
+    public enum DumpBus { AUDIO, PERIPHERAL }
+    public record DiagnosticBank(DumpBus bus, String name, long base, int dumpLimit,
+                                 long sourceWord, long nameWord) {}
 
     private DbmdxFirmware() {}
 
@@ -120,10 +126,11 @@ public final class DbmdxFirmware {
             throw new IllegalArgumentException("Missing DBMDx reset vector");
         }
         ByteBuffer b = ByteBuffer.wrap(extract(source, vectors)).order(ByteOrder.LITTLE_ENDIAN);
-        if (Short.toUnsignedInt(b.getShort()) != 0x0e00) {
+        int opcode = Short.toUnsignedInt(b.getShort());
+        if ((opcode & 0xff3f) != 0x0e00) {
             throw new IllegalArgumentException("Unrecognized DBMDx reset vector");
         }
-        long target = Short.toUnsignedInt(b.getShort());
+        long target = absoluteTarget(opcode, Short.toUnsignedInt(b.getShort()));
         if (!containsProgram(image, target)) {
             throw new IllegalArgumentException("Unmapped DBMDx reset target");
         }
@@ -131,12 +138,38 @@ public final class DbmdxFirmware {
     }
 
     private static boolean containsProgram(Image image, long word) {
-        return image.segments().stream().anyMatch(s -> s.space() == Space.PROGRAM
+        return contains(image, Space.PROGRAM, word);
+    }
+
+    private static boolean contains(Image image, Space space, long word) {
+        return image.segments().stream().anyMatch(s -> s.space() == space
             && s.wordAddress() <= word && word < s.endWordExclusive());
     }
 
-    /** Candidate absolute branches with the same opcode as the reset vector.
-     * Scans word positions, not recovered instruction boundaries. */
+    private static long absoluteTarget(int opcode, int operand) {
+        return ((long) (opcode & 0xc0) << 10) | operand;
+    }
+
+    private static int word(ByteBuffer b, int index) {
+        return Short.toUnsignedInt(b.getShort(index * 2));
+    }
+
+    private static long wideOperand(ByteBuffer b, int index) {
+        return ((long) word(b, index) << 16) | word(b, index + 1);
+    }
+
+    private static boolean relative16(int opcode) {
+        return opcode == 0xd29b || opcode == 0xd69b || opcode == 0xda9b || opcode == 0xde9b;
+    }
+
+    private static boolean relative32(int opcode, int selector) {
+        return (opcode == 0xfc59 || opcode == 0xfc5b)
+            && (selector & 0x9fff) == 0x0180;
+    }
+
+    /** Evidence from relocated code across DBMD8 images. Raw word positions may
+     * contain operands or data, so candidates are not recovered instructions.
+     * Unmapped candidates are retained, not silently counted as valid edges. */
     public static List<Branch> branchCandidates(byte[] source, Image image) {
         List<Branch> result = new ArrayList<>();
         for (Segment s : image.segments()) {
@@ -145,14 +178,149 @@ public final class DbmdxFirmware {
             }
             ByteBuffer b = ByteBuffer.wrap(extract(source, s)).order(ByteOrder.LITTLE_ENDIAN);
             for (int i = 0; i + 1 < s.wordCount(); i++) {
-                if (Short.toUnsignedInt(b.getShort(i * 2)) == 0x0e00) {
-                    long target = Short.toUnsignedInt(b.getShort(i * 2 + 2));
-                    if (containsProgram(image, target)) {
-                        result.add(new Branch(s.wordAddress() + i, target));
-                    }
+                long address = s.wordAddress() + i;
+                int opcode = word(b, i);
+                int operand = word(b, i + 1);
+                long target;
+                FlowKind kind;
+                Integer selector = null;
+                if ((opcode & 0xff00) == 0x0e00) {
+                    target = absoluteTarget(opcode, operand);
+                    kind = FlowKind.ABSOLUTE;
+                } else if (relative16(opcode)) {
+                    target = address + 2 + (short) operand;
+                    kind = FlowKind.RELATIVE_16;
+                } else if (i + 3 < s.wordCount() && relative32(opcode, operand)) {
+                    target = address + 4 + (int) wideOperand(b, i + 2);
+                    kind = FlowKind.RELATIVE_32;
+                    selector = operand;
+                } else {
+                    continue;
+                }
+                result.add(new Branch(address, target, kind, opcode, selector, containsProgram(image, target)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** FC48 carries an immediate in high-word, low-word order despite LE16
+     * storage. The selector and value are preserved without inventing registers. */
+    public static List<Immediate> immediateCandidates(byte[] source, Image image) {
+        List<Immediate> result = new ArrayList<>();
+        for (Segment s : image.segments()) {
+            if (s.space() != Space.PROGRAM) {
+                continue;
+            }
+            ByteBuffer b = ByteBuffer.wrap(extract(source, s)).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i + 3 < s.wordCount(); i++) {
+                if (word(b, i) == 0xfc48) {
+                    long value = wideOperand(b, i + 2);
+                    result.add(new Immediate(s.wordAddress() + i, word(b, i + 1), value,
+                        contains(image, Space.DATA, value)));
                 }
             }
         }
         return List.copyOf(result);
     }
+
+    private static String bankName(byte[] source, Image image, long address) {
+        for (Segment s : image.segments()) {
+            if (s.space() != Space.DATA || address < s.wordAddress() || address >= s.endWordExclusive()) {
+                continue;
+            }
+            int start = (int) (address - s.wordAddress());
+            ByteBuffer b = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
+            StringBuilder name = new StringBuilder();
+            for (int i = start; i < s.wordCount() && i - start <= 32; i++) {
+                int ch = Short.toUnsignedInt(b.getShort(s.fileOffset() + 2 * i));
+                if (ch == 0) {
+                    return name.length() >= 2 ? name.toString() : null;
+                }
+                if (!(ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_')) {
+                    return null;
+                }
+                name.append((char) ch);
+            }
+        }
+        return null;
+    }
+
+    private record NamePointer(long address, int words) {}
+
+    private static NamePointer namePointer(ByteBuffer b, int i, int count) {
+        if (i + 1 >= count) {
+            return null;
+        }
+        int op = word(b, i);
+        int next = word(b, i + 1);
+        if (op == 0x5e08) {
+            return new NamePointer(next, 2);
+        }
+        if (op == 0xfe0a && next == 0x0988 && i + 2 < count) {
+            return new NamePointer(word(b, i + 2), 3);
+        }
+        if (i + 3 < count && (op == 0xfc48 && next == 0x0188
+                || op == 0xfc4a && next == 0x0988)) {
+            return new NamePointer(wideOperand(b, i + 2), 4);
+        }
+        return null;
+    }
+
+    private record DumpArgs(DumpBus bus, long base, int limit, int nameIndex) {}
+
+    private static DumpArgs dumpArgs(ByteBuffer b, int i, int count) {
+        if (i + 4 >= count) {
+            return null;
+        }
+        int op = word(b, i);
+        if (op == 0xfc4e && word(b, i + 1) == 0x0989
+                && i + 6 < count && word(b, i + 4) == 0x5e0a) {
+            return new DumpArgs(DumpBus.PERIPHERAL, wideOperand(b, i + 2), word(b, i + 5), i + 6);
+        }
+        if (op == 0x7f60 && word(b, i + 1) == 0x5e0a) {
+            return new DumpArgs(DumpBus.PERIPHERAL, 0, word(b, i + 2), i + 3);
+        }
+        if (op != 0x5e0a) {
+            return null;
+        }
+        int extent = word(b, i + 1);
+        if (word(b, i + 2) == 0x5e1d) {
+            return new DumpArgs(DumpBus.AUDIO, (long) word(b, i + 3) << 16, extent, i + 4);
+        }
+        if (i + 6 < count && word(b, i + 2) == 0xfc48 && word(b, i + 3) == 0x0189) {
+            return new DumpArgs(DumpBus.AUDIO, wideOperand(b, i + 4), extent, i + 6);
+        }
+        return null;
+    }
+
+    /** Recover named register-bank dump arguments from the stock debug routine.
+     * The bus variants have overlapping numeric addresses: do not flatten them.
+     * The limit is a firmware argument, not a claimed physical memory size. */
+    public static List<DiagnosticBank> diagnosticBanks(byte[] source, Image image) {
+        List<DiagnosticBank> result = new ArrayList<>();
+        for (Segment s : image.segments()) {
+            if (s.space() != Space.PROGRAM) {
+                continue;
+            }
+            ByteBuffer b = ByteBuffer.wrap(extract(source, s)).order(ByteOrder.LITTLE_ENDIAN);
+            int count = s.wordCount();
+            for (int i = 0; i + 4 < count; i++) {
+                DumpArgs args = dumpArgs(b, i, count);
+                if (args == null) {
+                    continue;
+                }
+                NamePointer ptr = namePointer(b, args.nameIndex(), count);
+                if (ptr == null || args.nameIndex() + ptr.words() > count) {
+                    continue;
+                }
+                String name = bankName(source, image, ptr.address());
+                if (name != null) {
+                    result.add(new DiagnosticBank(args.bus(), name, args.base(), args.limit(),
+                        s.wordAddress() + i, ptr.address()));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
 }

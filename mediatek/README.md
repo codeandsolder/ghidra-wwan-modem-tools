@@ -472,8 +472,11 @@ little-endian 0x5a01/0x5a02 records into separate 16-bit-word-addressed PMEM
 and DMEM spaces. It validates record extents, the additive 32-bit boot
 checksum, non-overlapping mappings, and a mapped reset-vector target.
 A program-memory address is a word address, not a byte offset.
-Blocks remain non-executable: the TL3/Quark instruction model is not yet
-implemented, and the loader makes no claim of a recovered ABI.
+Blocks remain non-executable by default because only a small subset of the
+TL3/Quark instruction model is recovered. Explicit disassembly decodes
+absolute branches, relative control-flow candidates and FC48 immediates;
+only the unconditional absolute branch has defined p-code. The loader
+makes no claim of a recovered ABI.
 
 The CLI provides `dbmdx-info <image.bin>` (memory map, reset vector and
 raw absolute branch candidates) and
@@ -483,3 +486,15 @@ sums command bytes, unsigned 32-bit count/address fields, unsigned LE16
 payload words, and the checksum request 0x5a+0x0e, modulo 2^32.
 The validated scope is the DBMD8 boot-stream variants, not acoustic model
 or ASRP tuning files. No authentication or hardware execution is implied.
+
+The DBMD8 index also reports absolute control-flow candidates with 18-bit
+word targets (0x0e prefix, high address bits 6–7), signed 16-bit relative
+candidates (D29B/D69B/DA9B/DE9B), and signed 32-bit relative candidates
+(FC59/FC5B with the observed selectors). Relative operands are measured from
+the end of their respective instruction. FC48 high-word-first immediates
+are indexed separately. The raw scans deliberately retain unmapped
+targets and do not claim instruction boundaries or condition semantics.
+The named register-dump arguments are recovered from both 16- and 32-bit
+string references; audio and peripheral bus addresses may overlap. The
+loader adds these diagnostic strings as data references and comments,
+without manufacturing register widths or mapping unverified memory ranges.

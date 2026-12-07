@@ -70,7 +70,18 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
                 block.setWrite(!code);
                 block.setExecute(false);
                 block.setComment("DBMDx " + segment.wordCount() + " words; source offset 0x"
-                    + Integer.toHexString(segment.fileOffset()) + "; no verified ISA decoder");
+                    + Integer.toHexString(segment.fileOffset()) + "; partial ISA only, autoanalysis disabled");
+            }
+            for (var bank : DbmdxFirmware.diagnosticBanks(bytes, image)) {
+                settings.monitor().checkCancelled();
+                var address = pm.getAddress(bank.sourceWord(), true);
+                var nameAddress = dm.getAddress(bank.nameWord(), true);
+                program.getReferenceManager().addMemoryReference(address, nameAddress,
+                    RefType.DATA, SourceType.IMPORTED, 0);
+                program.getListing().setComment(address, CommentType.PRE,
+                    "Register dump " + bank.bus() + " " + bank.name() + " base 0x"
+                        + Long.toHexString(bank.base()) + ", limit argument 0x"
+                        + Integer.toHexString(bank.dumpLimit()));
             }
             var vector = pm.getAddress(0, true);
             var target = pm.getAddress(reset, true);
@@ -80,7 +91,7 @@ public final class DbmdxLoader extends AbstractProgramWrapperLoader {
                 RefType.UNCONDITIONAL_JUMP, SourceType.IMPORTED, 0);
             program.getListing().setComment(vector, CommentType.PLATE,
                 "DBMDx boot stream; checksum bytes " + image.checksumHex()
-                    + " (verified additive checksum); PMEM and DMEM are word-addressed. No auto-disassembly.");
+                    + " (verified additive checksum); PMEM and DMEM are word-addressed. Partial control-flow decoder; no auto-disassembly.");
         } catch (IllegalArgumentException | AddressOverflowException | LockException
                 | MemoryConflictException | InvalidInputException e) {
             throw new IOException("Cannot map DBMDx boot stream", e);

@@ -279,7 +279,9 @@ public final class Main {
         }
         var image = DbmdxFirmware.parse(source);
         var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
-            "candidate_branches", DbmdxFirmware.branchCandidates(source, image));
+            "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
+            "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
+            "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image));
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(report));
         return 0;

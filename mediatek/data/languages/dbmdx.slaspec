@@ -5,10 +5,65 @@ define space DMEM type=ram_space size=4 wordsize=2;
 define space register type=register_space size=4;
 # Placeholder registers only, not a claimed processor register model or ABI.
 define register offset=0 size=4 [ pc sp ];
-define register offset=0x100 size=4 contextreg;
-define context contextreg
-  reserved=(0,0)
+define token instr(16)
+  opcode=(0,15)
+  prefix=(8,15)
+  targetHigh=(6,7)
+  condBits=(0,5)
+  condTest=(0,5)
 ;
-define token word(16) opcode=(0,15);
-# SLEIGH requires a constructor; disabled by default, as in Ghidra's DATA model.
-:unavailable is reserved=1 & opcode=0 unimpl
+define token operand(16)
+  lowWord=(0,15)
+  signedWord=(0,15) signed
+  selLow=(0,12)
+  selTop=(15,15)
+;
+define token wideHigh(16)
+  highWord=(0,15)
+  signedHigh=(0,15) signed
+;
+define token wideLow(16)
+  wideLowWord=(0,15)
+;
+
+AbsoluteWord: target is prefix=0x0e & condBits=0 & targetHigh ; lowWord
+  [ target = (targetHigh << 16) | lowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+RelativeWord: target is signedWord [ target = inst_next + signedWord; ]
+{
+  export *[PMEM]:4 target;
+}
+ConditionalWord: condBits,target is prefix=0x0e & condBits & condTest!=0 & targetHigh ; lowWord
+  [ target = (targetHigh << 16) | lowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+Selector: lowWord is lowWord { export *[const]:2 lowWord; }
+FlowSelector: lowWord is lowWord & selLow=0x180 & selTop=0 { export *[const]:2 lowWord; }
+WideImmediate: value is highWord ; wideLowWord
+  [ value = (highWord << 16) | wideLowWord; ]
+{
+  export *[const]:4 value;
+}
+WideRelative: target is signedHigh ; wideLowWord
+  [ target = inst_next + (signedHigh << 16) + wideLowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+
+# Absolute unconditional branch corroborated by the reset vectors and relocation.
+:br AbsoluteWord is AbsoluteWord
+{
+  goto AbsoluteWord;
+}
+# The condition meanings and relative branch/call effects remain unresolved.
+:br_cond ConditionalWord is ConditionalWord unimpl
+:flow_d29b RelativeWord is opcode=0xd29b ; RelativeWord unimpl
+:flow_d69b RelativeWord is opcode=0xd69b ; RelativeWord unimpl
+:flow_da9b RelativeWord is opcode=0xda9b ; RelativeWord unimpl
+:flow_de9b RelativeWord is opcode=0xde9b ; RelativeWord unimpl
+:flow_fc59 FlowSelector,WideRelative is opcode=0xfc59 ; FlowSelector ; WideRelative unimpl
+:flow_fc5b FlowSelector,WideRelative is opcode=0xfc5b ; FlowSelector ; WideRelative unimpl
+:imm_fc48 Selector,WideImmediate is opcode=0xfc48 ; Selector ; WideImmediate unimpl
