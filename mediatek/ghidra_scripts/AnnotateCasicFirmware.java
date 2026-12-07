@@ -123,6 +123,16 @@ public class AnnotateCasicFirmware extends GhidraScript {
         registers(timer, 0xc0, 8, "latched_snapshot", "First word used by timepulse alignment.");
         peripheral(0x50008000L, "CASIC_GNSS_TIMER", timer, 1);
 
+        var resetMailbox = layout("ResetMailbox", 0x54);
+        registers(resetMailbox, 0, 2, "upgrade_magic", "0x12345678, 0x9abcdef0.");
+        register(resetMailbox, 8, "uart_baud", "Current selected port baud.");
+        register(resetMailbox, 0xc, "port_tag", "0x314d4f43 + (port << 24).");
+        register(resetMailbox, 0x10, "clock_parameter", "Configuration +0x1838, hardware clock semantics unverified.");
+        register(resetMailbox, 0x14, "upgrade_mode", "PCAS20 entry writes 1.");
+        registers(resetMailbox, 0x48, 2, "reset_reason_magic", "Separate retained reset-reason record.");
+        register(resetMailbox, 0x50, "reset_reason", "Consumed when reset status matches 0x100.");
+        peripheral(0x40000000L, "CASIC_RESET_MAILBOX", resetMailbox, 1);
+
         var uart = layout("UartController", 0x100);
         register(uart, 0, "format_control", "Stock enables bits 0 and 1.");
         register(uart, 4, "configuration_4", "Stock 0x18a.");
@@ -217,6 +227,12 @@ public class AnnotateCasicFirmware extends GhidraScript {
         if (!HASH.equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image)))) {
             throw new IllegalStateException("Labels apply only to verified AT6668 V6.3.8.0 specimen");
         }
+        label(0x1001681cL, "casic_consume_uart_ports", "IRQ56 updates two DMA producer indices, runs binary and ASCII parsers, dispatches deferred actions.");
+        label(0x10015e20L, "casic_parse_nmea_byte", "Stateful dollar/star/checksum/CRLF scanner, bounded length.");
+        label(0x10022ac4L, "casic_drain_nmea_rx", "Consume until captured producer index, copy completed sentence, dispatch PCAS.");
+        label(0x1001b1c4L, "casic_dispatch_pcas_command", "Checksum-valid exact PCAS20 with no fields returns deferred action 3; PCAS20,UOR is rejected in this specimen.");
+        label(0x100143b4L, "casic_apply_deferred_command", "Action 3 requests online-upgrade reset via mailbox at 0x40000000; other actions apply config/reset reasons.");
+        label(0x10004450L, "casic_request_reset_reason", "Write two magic words and reset reason into separate retained mailbox, set SoC control bit3.");
         label(0x10020f2aL, "casic_init_uart", "Set format OR 3, 0x18a, 0xe0 and rounded baud divider.");
         label(0x1001b6d8L, "casic_init_uart_with_dma", "Initialize UART, RX DMA and TX DMA in that order.");
         label(0x10004170L, "casic_set_uart_baud", "Baud range 1200 through 1843200, nearest integer divider.");
