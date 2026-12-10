@@ -72,18 +72,18 @@ public class AnnotateMtkUsipFirmware extends GhidraScript {
         int start = symbols.getFirst().imageOffset();
         int end = symbols.getLast().imageOffset();
         int edges = 0;
-        for (var transfer : UsipControlFlow.scan(resident, start, end)) {
+        var correlation = UsipControlFlow.correlate(resident, symbols);
+        for (var candidate : correlation.candidates()) {
             monitor.checkCancelled();
-            if (transfer.targetOffset() < 0 || transfer.targetOffset() >= resident.length
-                    || !targets.contains((int) transfer.targetOffset())) {
-                continue;
-            }
+            var transfer = candidate.transfer();
             Address address = toAddr(transfer.imageOffset());
             Address target = toAddr(transfer.targetOffset());
-            // Raw-data references only: do not create instructions or a fake call graph.
+            // Raw-data references only: packet structure does not prove a
+            // complete opcode/slot assignment or a valid executable graph.
             currentProgram.getReferenceManager().addMemoryReference(address, target,
                 RefType.DATA, SourceType.ANALYSIS, 0);
-            note(address, "USIP candidate " + transfer.kind() + " -> " + target);
+            note(address, "USIP candidate " + transfer.kind() + " -> " + target
+                + " (packet boundary " + candidate.boundary().name().toLowerCase(Locale.ROOT) + ")");
             edges++;
         }
         int accessors = 0;
@@ -119,7 +119,10 @@ public class AnnotateMtkUsipFirmware extends GhidraScript {
                 copies++;
             }
         }
-        printf("USIP_EVIDENCE_OK core=%d names=%d edges=%d accessors=%d register_candidates=%d%n",
-            core, symbols.size(), edges, accessors, copies);
+        printf("USIP_EVIDENCE_OK core=%d names=%d edges=%d accessors=%d register_candidates=%d "
+                + "packets=%d complete_ranges=%d incomplete_ranges=%d rejected_interiors=%d%n",
+            core, symbols.size(), edges, accessors, copies, correlation.layout().packets(),
+            correlation.layout().completeRanges(), correlation.layout().incompleteRanges(),
+            correlation.rejectedInterior());
     }
 }

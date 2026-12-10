@@ -18,7 +18,8 @@ public class VerifyMtkUsipImport extends GhidraScript {
             throw new IllegalStateException("Missing symbol-correlated USIP candidate reference");
         }
         var listing = currentProgram.getListing();
-        if (!listing.getComment(CommentType.EOL, toAddr(0x444)).contains("START")
+        if (!listing.getComment(CommentType.EOL, toAddr(0x440)).contains("packet boundary start")
+                || !listing.getComment(CommentType.EOL, toAddr(0x444)).contains("START")
                 || !listing.getComment(CommentType.EOL, toAddr(0x448)).contains("0xc030")
                 || getSymbolAt(toAddr(0x470)) != null) {
             throw new IllegalStateException("Incorrect diagnostic or overlay filtering");

@@ -427,7 +427,7 @@ instructions. Packaged smoke verification exercises both formats.
 Open the original `md1dsp` using **MediaTek modem DSP (USIP resident
 evidence)** and select USIP core 0 or 1. This imports original resident
 bytes in a raw big-endian DATA program at image-relative byte offsets.
-USIP instruction boundaries, separate local/overlay address spaces and
+USIP instruction-slot allocation, separate local/overlay address spaces and
 register semantics are not yet sufficiently known for a general processor
 specification; the loader deliberately creates no fake instructions.
 
@@ -435,7 +435,11 @@ Run `AnnotateMtkUsipFirmware.java` with the sectioned DSP symbol dump
 from `mtk_bp`. It imports only absolute resident symbols for the chosen
 core, adds candidate direct-control-transfer references to named entries,
 and annotates recognized shared accessors, DDL queries and diagnostic
-patterns. References are DATA evidence, not recovered Ghidra call edges.
+patterns. Symbol-bounded packet recovery rejects transfer-like words
+inside complete packets and records whether each remaining candidate
+begins a packet or has an unknown boundary. This does not establish
+instruction-slot ownership or control flow. References are DATA evidence,
+not recovered Ghidra call edges.
 Other cores, local TCM symbols and mutually exclusive overlays are excluded.
 The original encoded operands remain available for independent checking.
 

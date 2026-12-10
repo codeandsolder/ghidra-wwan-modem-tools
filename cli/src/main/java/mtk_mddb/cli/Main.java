@@ -39,6 +39,7 @@ import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
 import mtk_mddb.core.UsipSharedAccessors;
 import mtk_mddb.core.UsipControlFlow;
+import mtk_mddb.core.UsipResidentSymbols;
 import mtk_mddb.core.UsipDiagnosticForms;
 import org.rocksdb.RocksDBException;
 
@@ -60,7 +61,7 @@ public final class Main {
           mtk-mddb modem-dsp-extract <md1dsp> <USIP|RAKE|SCQ16> <index> <new-output-file>
           mtk-mddb modem-dsp-vectors <md1dsp> <0|1>
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
-          mtk-mddb modem-dsp-flow <md1dsp> <0|1>
+          mtk-mddb modem-dsp-flow <md1dsp> <0|1> [dsp-symbols.txt]
           mtk-mddb modem-dsp-diagnostics <md1dsp> <0|1>
           mtk-mddb mips16-refs <image> <file-start> <file-end> <virtual-start> <le|be> <jal|jalx|lui> <value>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
@@ -228,7 +229,8 @@ public final class Main {
             case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> 3;
             default -> 2;
         };
-        if (args.length != count) {
+        boolean correlate = "modem-dsp-flow".equals(args[0]) && args.length == 4;
+        if (args.length != count && !correlate) {
             throw new IllegalArgumentException("Invalid modem DSP command arguments");
         }
         byte[] source = Files.readAllBytes(Path.of(args[1]));
@@ -251,7 +253,18 @@ public final class Main {
             result = switch (args[0]) {
                 case "modem-dsp-vectors" -> ModemDspFirmware.usipVectors(resident);
                 case "modem-dsp-accessors" -> UsipSharedAccessors.scan(resident);
-                case "modem-dsp-flow" -> UsipControlFlow.scan(resident);
+                case "modem-dsp-flow" -> {
+                    if (correlate) {
+                        try (var reader = Files.newBufferedReader(Path.of(args[3]))) {
+                            var symbols = UsipResidentSymbols.read(reader, core, resident.length);
+                            if (symbols.isEmpty()) {
+                                throw new IllegalArgumentException("No matching resident USIP symbols");
+                            }
+                            yield UsipControlFlow.correlate(resident, symbols);
+                        }
+                    }
+                    yield UsipControlFlow.scan(resident);
+                }
                 case "modem-dsp-diagnostics" -> UsipDiagnosticForms.scan(resident);
                 default -> throw new IllegalArgumentException("Invalid USIP command");
             };
