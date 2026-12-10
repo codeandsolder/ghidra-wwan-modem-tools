@@ -68,3 +68,15 @@ rg -q "MTK_USIP_IMPORT_OK" "$work/usip.log" || { cat "$work/usip.log"; exit 1; }
     -scriptPath "$script_dir" -postScript VerifyMtkScpImport.java \
     > "$work/scp.log" 2>&1 || { cat "$work/scp.log"; exit 1; }
 rg -q "MTK_SCP_IMPORT_OK" "$work/scp.log" || { cat "$work/scp.log"; exit 1; }
+
+# Retained .pdr records seed mixed ISA modes before ordinary analysis.
+"$java" "$script_dir/../../../core/src/test/java/mtk_mddb/core/MipsPdrFixture.java" "$work/mixed.elf"
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" MIPS_PDR \
+    -import "$work/mixed.elf" -noanalysis \
+    -scriptPath "$script_dir" -preScript RecoverMipsElfProcedures.java \
+    -postScript VerifyMipsElfProcedures.java \
+    > "$work/mips-pdr.log" 2>&1 || { cat "$work/mips-pdr.log"; exit 1; }
+rg -q "MIPS_PDR_FIXTURE_PASS" "$work/mips-pdr.log" || { cat "$work/mips-pdr.log"; exit 1; }
