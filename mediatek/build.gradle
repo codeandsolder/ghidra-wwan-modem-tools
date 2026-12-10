@@ -134,6 +134,7 @@ def verifyModemDsp = tasks.register('verifyModemDspImport', Exec) {
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/SspmFixture.java')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/ScpFixture.java')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/MipsPdrFixture.java')
+    inputs.file project(':core').file('src/test/java/mtk_mddb/core/WmtBluetoothFixture.java')
     def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     doFirst {
         commandLine 'bash', file('ci/verify-modem-dsp.sh').absolutePath,
