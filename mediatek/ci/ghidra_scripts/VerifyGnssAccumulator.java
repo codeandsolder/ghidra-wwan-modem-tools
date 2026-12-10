@@ -237,7 +237,7 @@ public class VerifyGnssAccumulator extends GhidraScript {
     }
 
     private static long signed(long value) {
-        return (value << 28) >> 28;
+        return value << 28 >> 28;
     }
 
     private static void set(EmulatorHelper emu, String name, long value) {
