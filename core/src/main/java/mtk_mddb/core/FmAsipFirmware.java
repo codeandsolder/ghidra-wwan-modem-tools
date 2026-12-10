@@ -81,7 +81,8 @@ public final class FmAsipFirmware {
         Set<Integer> boundaries = new HashSet<>();
         Integer truncated = null;
         var words = image.words();
-        for (int i = 0; i < words.size();) {
+        int i = 0;
+        while (i < words.size()) {
             int opcode = words.get(i);
             int length = candidateWords(opcode);
             int address = executionBase + i;
