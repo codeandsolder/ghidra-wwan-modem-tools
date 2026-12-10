@@ -7,6 +7,7 @@ import static ghidra.formats.gfilesystem.fileinfo.FileAttributeType.SIZE_ATTR;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.app.util.bin.ByteProviderWrapper;
@@ -42,7 +43,12 @@ public final class MtkGnssLibraryFileSystem implements GFileSystem {
         if (size > MtkGnssLibraryFileSystemFactory.MAX_LIBRARY_SIZE) {
             throw new IOException("ELF exceeds GNSS filesystem scan limit");
         }
-        var images = GnssDspFirmware.scan(provider.readBytes(0, size));
+        List<GnssDspFirmware.Image> images;
+        try {
+            images = GnssDspFirmware.scan((int) size, provider::readBytes, monitor::isCancelled);
+        } catch (CancellationException e) {
+            throw new CancelledException();
+        }
         long n = 0;
         for (var image : images) {
             monitor.checkCancelled();

@@ -4,9 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class GnssDspFirmwareTest {
@@ -67,6 +71,43 @@ class GnssDspFirmwareTest {
         data[4] = 0x40;
         assertThrows(IllegalArgumentException.class, () -> GnssDspFirmware.parse(data, 0));
         assertTrue(GnssDspFirmware.scan(data).isEmpty());
+    }
+
+    @Test
+    void probesOnlyCompleteStandaloneImagesFromTheirPrefix() {
+        byte[] data = image(0xffff, 0);
+        byte[] prefix = Arrays.copyOf(data, GnssDspFirmware.BOOT_PROBE_BYTES);
+        assertTrue(GnssDspFirmware.matchesStandalone(prefix, data.length));
+        assertFalse(GnssDspFirmware.matchesStandalone(prefix, data.length + 1));
+        assertFalse(GnssDspFirmware.matchesStandalone(prefix, data.length - 1));
+        assertFalse(GnssDspFirmware.matchesStandalone(Arrays.copyOf(prefix, prefix.length - 1), data.length));
+        prefix[8] ^= 1;
+        assertFalse(GnssDspFirmware.matchesStandalone(prefix, data.length));
+    }
+
+    @Test
+    void boundedScanPreservesUnalignedAndCrossChunkImagesAndStopsAtFirstMatch() throws Exception {
+        byte[] fixture = image(0x7b, 0);
+        byte[] source = new byte[3 * (1 << 20) + fixture.length];
+        int[] offsets = {7, (1 << 20) - 9, source.length - fixture.length};
+        for (int offset : offsets) {
+            System.arraycopy(fixture, 0, source, offset, fixture.length);
+        }
+        AtomicInteger reads = new AtomicInteger();
+        GnssDspFirmware.Reader reader = (offset, length) -> {
+            assertTrue(length <= (1 << 20) + GnssDspFirmware.BOOT_PROBE_BYTES - 1);
+            reads.incrementAndGet();
+            return Arrays.copyOfRange(source, offset, offset + length);
+        };
+        var images = GnssDspFirmware.scan(source.length, reader, () -> false);
+        assertEquals(Arrays.stream(offsets).boxed().toList(), images.stream().map(GnssDspFirmware.Image::offset).toList());
+        assertEquals(GnssDspFirmware.scan(source), images);
+        assertTrue(reads.get() > 1);
+        reads.set(0);
+        assertTrue(GnssDspFirmware.containsImage(source.length, reader, () -> false));
+        assertEquals(1, reads.get());
+        assertThrows(CancellationException.class,
+            () -> GnssDspFirmware.scan(source.length, reader, () -> true));
     }
 
     @Test
