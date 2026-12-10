@@ -108,6 +108,9 @@ final class SierraCweHeader {
             throw new IOException("Bad CWE prefix CRC at 0x" + Long.toHexString(offset));
         }
         String type = ascii(h, 0x10c, 4);
+        if (!validType(type)) {
+            throw new IOException("Invalid CWE component type at 0x" + Long.toHexString(offset));
+        }
         String product = ascii(h, 0x110, 4);
         long payloadSize = u32be(h, 0x114);
         long checksum = u32be(h, 0x118);
@@ -120,6 +123,10 @@ final class SierraCweHeader {
         }
         return new SierraCweHeader(offset, type, product, payloadSize, checksum, version, date,
             compressed, embeddedHeader(h, payloadSize, compressed));
+    }
+
+    static boolean validType(String type) {
+        return type.matches("[A-Za-z0-9_]{4}");
     }
 
     private static long u32be(byte[] b, int off) {

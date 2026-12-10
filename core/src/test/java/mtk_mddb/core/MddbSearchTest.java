@@ -2,6 +2,7 @@ package mtk_mddb.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -34,6 +35,18 @@ class MddbSearchTest {
 
         List<MddbSearchResult> matches;
         try (MddbDatabase db = MddbDatabase.open(path)) {
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> db.search("aa", List.of(), 500));
+                assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> db.compareRaw(db));
+                assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> db.compareSemanticEnums(db));
+            } finally {
+                // Clear the test thread's interrupt flag before reuse.
+                Thread.interrupted();
+            }
             matches = db.search("aa", List.of(), 500);
         }
         assertEquals(500, matches.size());

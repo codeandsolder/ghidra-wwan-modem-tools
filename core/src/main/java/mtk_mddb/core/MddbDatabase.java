@@ -67,6 +67,7 @@ public final class MddbDatabase implements AutoCloseable {
     }
 
     public static MddbDatabase open(Path source) throws IOException, RocksDBException {
+        OperationCancellation.check();
         EdbWorkspace workspace = EdbWorkspace.open(source);
         List<ColumnFamilyOptions> cfOptions = new ArrayList<>();
         List<ColumnFamilyHandle> openedHandles = new ArrayList<>();
@@ -95,6 +96,7 @@ public final class MddbDatabase implements AutoCloseable {
             for (int i = 0; i < names.size(); i++) {
                 byName.put(new String(names.get(i), StandardCharsets.UTF_8), openedHandles.get(i));
             }
+            OperationCancellation.check();
             MddbDatabase database = new MddbDatabase(workspace, dbOptions, db, cfOptions, byName);
             transferred = true;
             return database;
@@ -155,6 +157,7 @@ public final class MddbDatabase implements AutoCloseable {
     }
 
     public List<MddbSearchResult> search(String needleText, List<String> columnFamilies, int limit) throws RocksDBException {
+        OperationCancellation.check();
         byte[] needle = needleText.getBytes(StandardCharsets.UTF_8);
         if (needle.length == 0 || limit < 1) {
             throw new IllegalArgumentException("Search requires nonempty text and a positive limit");
@@ -162,14 +165,17 @@ public final class MddbDatabase implements AutoCloseable {
         List<MddbSearchResult> out = new ArrayList<>();
         List<String> selected = columnFamilies.isEmpty() ? columnFamilies() : List.copyOf(new LinkedHashSet<>(columnFamilies));
         for (String family : selected) {
+            OperationCancellation.check();
             if (!handles.containsKey(family)) {
                 throw new IllegalArgumentException("Unknown column family: " + family);
             }
         }
 
         for (String family : selected) {
+            OperationCancellation.check();
             try (RocksIterator it = db.newIterator(handles.get(family))) {
                 for (it.seekToFirst(); it.isValid(); it.next()) {
+                    OperationCancellation.check();
                     byte[] key = it.key();
                     byte[] value = it.value();
                     collectMatches(out, family, "key", key, key, needle, limit);
@@ -192,6 +198,7 @@ public final class MddbDatabase implements AutoCloseable {
     }
 
     public SemanticEnumDiff compareSemanticEnums(MddbDatabase other) throws RocksDBException {
+        OperationCancellation.check();
         Map<String, String> left = semanticEnumSignatures();
         Map<String, String> right = other.semanticEnumSignatures();
         Set<String> names = new LinkedHashSet<>(left.keySet());
@@ -202,6 +209,7 @@ public final class MddbDatabase implements AutoCloseable {
         List<String> onlyLeft = new ArrayList<>();
         List<String> onlyRight = new ArrayList<>();
         for (String name : names) {
+            OperationCancellation.check();
             String a = left.get(name);
             String b = right.get(name);
             if (a == null) {
@@ -266,6 +274,7 @@ public final class MddbDatabase implements AutoCloseable {
 
     /** Returns printable NUL-terminated strings from the MDDB string pool. */
     public Set<String> stringPoolStrings(int minLength, int maxLength) throws RocksDBException {
+        OperationCancellation.check();
         if (minLength < 1 || maxLength < minLength) {
             throw new IllegalArgumentException("Invalid string length bounds");
         }
@@ -276,9 +285,13 @@ public final class MddbDatabase implements AutoCloseable {
         Set<String> out = new LinkedHashSet<>();
         try (RocksIterator it = db.newIterator(handle)) {
             for (it.seekToFirst(); it.isValid(); it.next()) {
+                OperationCancellation.check();
                 byte[] value = it.value();
                 int start = 0;
                 for (int i = 0; i <= value.length; i++) {
+                    if ((i & 0x3fff) == 0) {
+                        OperationCancellation.check();
+                    }
                     if (i != value.length && value[i] != 0) {
                         continue;
                     }
@@ -299,10 +312,12 @@ public final class MddbDatabase implements AutoCloseable {
      * are stable. The result is useful as a structural baseline before semantic schema comparison.
      */
     public Map<String, ColumnFamilyDiff> compareRaw(MddbDatabase other) throws RocksDBException {
+        OperationCancellation.check();
         Set<String> names = new LinkedHashSet<>(handles.keySet());
         names.addAll(other.handles.keySet());
         Map<String, ColumnFamilyDiff> out = new LinkedHashMap<>();
         for (String name : names) {
+            OperationCancellation.check();
             ColumnFamilyHandle left = handles.get(name);
             ColumnFamilyHandle right = other.handles.get(name);
             if (left == null) {
@@ -331,6 +346,7 @@ public final class MddbDatabase implements AutoCloseable {
             a.seekToFirst();
             b.seekToFirst();
             while (a.isValid() || b.isValid()) {
+                OperationCancellation.check();
                 if (!a.isValid()) {
                     rightRecords++;
                     onlyRight++;
@@ -377,6 +393,7 @@ public final class MddbDatabase implements AutoCloseable {
         long count = 0;
         try (RocksIterator it = database.newIterator(handle)) {
             for (it.seekToFirst(); it.isValid(); it.next()) {
+                OperationCancellation.check();
                 count++;
             }
             it.status();
@@ -443,6 +460,9 @@ public final class MddbDatabase implements AutoCloseable {
 
     private static int indexOf(byte[] data, byte[] needle, int start) {
         outer: for (int i = start; i <= data.length - needle.length; i++) {
+            if ((i & 0x3fff) == 0) {
+                OperationCancellation.check();
+            }
             for (int j = 0; j < needle.length; j++) {
                 if (data[i + j] != needle[j]) {
                     continue outer;

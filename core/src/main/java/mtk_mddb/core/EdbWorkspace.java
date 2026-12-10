@@ -46,6 +46,7 @@ final class EdbWorkspace implements AutoCloseable {
         try {
             try (var entries = Files.list(rocks)) {
                 for (Path entry : entries.toList()) {
+                    OperationCancellation.check();
                     if (Files.isRegularFile(entry)) {
                         Files.copy(entry, temp.resolve(entry.getFileName()), StandardCopyOption.REPLACE_EXISTING);
                     }
@@ -55,6 +56,7 @@ final class EdbWorkspace implements AutoCloseable {
             if (Files.isDirectory(sp)) {
                 try (var entries = Files.list(sp)) {
                     for (Path entry : entries.toList()) {
+                        OperationCancellation.check();
                         if (Files.isRegularFile(entry) && entry.getFileName().toString().endsWith(".sst")) {
                             installSst(entry, temp.resolve(entry.getFileName()), false);
                         }
@@ -93,6 +95,7 @@ final class EdbWorkspace implements AutoCloseable {
         if (Files.isDirectory(sp)) {
             try (var entries = Files.list(sp)) {
                 for (Path entry : entries.toList()) {
+                    OperationCancellation.check();
                     if (!Files.isRegularFile(entry) || !entry.getFileName().toString().endsWith(".sst")) {
                         continue;
                     }

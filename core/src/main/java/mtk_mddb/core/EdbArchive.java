@@ -77,6 +77,7 @@ public final class EdbArchive {
 
     /** Extract just the database into a private workspace and return the DATAA bytes. */
     static byte[] unpack(Path input, Path root) throws IOException {
+        OperationCancellation.check();
         Decoded decoded = decode(Files.readAllBytes(input));
         writeFiles(decoded, root, false);
         return decoded.dataA();
@@ -87,6 +88,7 @@ public final class EdbArchive {
         byte[] dataA = null;
         List<SectionManifest> sections = new ArrayList<>();
         for (Section section : parseSections(blob)) {
+            OperationCancellation.check();
             byte[] decoded = decompress(blob, section);
             sections.add(new SectionManifest(section.name(), section.offset(), section.compressedSize(),
                 section.uncompressedSize(), sha256(decoded)));
@@ -164,8 +166,17 @@ public final class EdbArchive {
         try (ByteArrayInputStream raw = new ByteArrayInputStream(blob, at + 5, section.compressedSize() - 5);
                 LZMAInputStream lzma = new LZMAInputStream(raw, -1, (byte) prop, (int) dictionary)) {
             lzma.enableRelaxedEndCondition();
-            byte[] decoded = lzma.readNBytes(section.uncompressedSize());
-            if (decoded.length != section.uncompressedSize() || lzma.read() != -1) {
+            byte[] decoded = new byte[section.uncompressedSize()];
+            int cursor = 0;
+            while (cursor < decoded.length) {
+                OperationCancellation.check();
+                int count = lzma.read(decoded, cursor, Math.min(64 * 1024, decoded.length - cursor));
+                if (count < 0) {
+                    break;
+                }
+                cursor += count;
+            }
+            if (cursor != decoded.length || lzma.read() != -1) {
                 throw new IOException(section.name() + ": decoded length disagrees with descriptor");
             }
             return decoded;
@@ -177,6 +188,7 @@ public final class EdbArchive {
         Set<String> seen = new HashSet<>();
         int pos = 0;
         while (pos < data.length) {
+            OperationCancellation.check();
             if (data.length - pos < Long.BYTES) {
                 throw new IOException("Truncated DATAI record header");
             }
@@ -222,6 +234,7 @@ public final class EdbArchive {
     private static List<FileManifest> writeFiles(Decoded decoded, Path root, boolean hash) throws IOException {
         List<FileManifest> files = new ArrayList<>();
         for (PackedFile file : decoded.files()) {
+            OperationCancellation.check();
             Path out = root.resolve(file.name());
             Files.createDirectories(out.getParent());
             try (var stream = Files.newOutputStream(out, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {

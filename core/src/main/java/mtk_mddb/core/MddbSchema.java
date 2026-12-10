@@ -175,6 +175,7 @@ public final class MddbSchema {
         ensureTypeNameIndex();
         Map<String, String> out = new java.util.TreeMap<>();
         for (Map.Entry<String, Integer> entry : typeRefsByName.entrySet()) {
+            OperationCancellation.check();
             EnumDefinition definition = resolveEnumByRef(entry.getValue(), entry.getKey());
             if (definition == null) {
                 continue;
@@ -360,8 +361,10 @@ public final class MddbSchema {
         if (typeNameIndexBuilt) {
             return;
         }
+        typeRefsByName.clear();
         try (RocksIterator it = db.newIterator(types)) {
             for (it.seekToFirst(); it.isValid(); it.next()) {
+                OperationCancellation.check();
                 byte[] key = it.key();
                 if (key.length != 4) {
                     continue;
@@ -444,6 +447,7 @@ public final class MddbSchema {
     private int findEnumSize(byte[] enumRecordKey) throws RocksDBException {
         try (RocksIterator it = db.newIterator(types)) {
             for (it.seekToFirst(); it.isValid(); it.next()) {
+                OperationCancellation.check();
                 byte[] value = it.value();
                 if (value.length >= 13 && indexOf(value, enumRecordKey, 0) >= 0) {
                     long size = Integer.toUnsignedLong(u32(value, 5));
@@ -535,8 +539,10 @@ public final class MddbSchema {
         if (enumIndexBuilt) {
             return;
         }
+        enumMembersByStringRef.clear();
         try (RocksIterator it = db.newIterator(enums)) {
             for (it.seekToFirst(); it.isValid(); it.next()) {
+                OperationCancellation.check();
                 byte[] value = it.value();
                 EnumLayout layout = findEnumLayout(value);
                 if (layout == null) {
@@ -563,6 +569,7 @@ public final class MddbSchema {
         Set<String> names = new LinkedHashSet<>();
         try (RocksIterator typeIt = db.newIterator(types)) {
             for (typeIt.seekToFirst(); typeIt.isValid(); typeIt.next()) {
+                OperationCancellation.check();
                 byte[] typeKey = typeIt.key();
                 if (indexOf(typeIt.value(), enumRecordKey, 0) < 0) {
                     continue;
@@ -586,6 +593,7 @@ public final class MddbSchema {
             throws RocksDBException {
         try (RocksIterator structIt = db.newIterator(structs)) {
             for (structIt.seekToFirst(); structIt.isValid(); structIt.next()) {
+                OperationCancellation.check();
                 byte[] value = structIt.value();
                 int from = 0;
                 while (from <= value.length - typeKey.length - 4) {
@@ -625,6 +633,9 @@ public final class MddbSchema {
 
     private static int indexOf(byte[] data, byte[] needle, int start) {
         outer: for (int i = start; i <= data.length - needle.length; i++) {
+            if ((i & 0x3fff) == 0) {
+                OperationCancellation.check();
+            }
             for (int j = 0; j < needle.length; j++) {
                 if (data[i + j] != needle[j]) {
                     continue outer;
