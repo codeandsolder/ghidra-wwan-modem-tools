@@ -5,7 +5,7 @@ import ghidra.app.script.GhidraScript;
 
 public class VerifyGctScripts extends GhidraScript {
     @Override public void run() throws Exception {
-        var base = currentProgram.getImageBase();
+        var base = currentProgram.getMinAddress();
         for (int offset : new int[] {0, 0x20, 0x40}) {
             var entry = base.add(offset);
             if (!disassemble(entry) || createFunction(entry, "fixture_" + offset) == null) {
