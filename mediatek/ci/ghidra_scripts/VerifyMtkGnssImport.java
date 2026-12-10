@@ -23,7 +23,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 1448, "code extent");
+        require(memory.getBlock(start).getSize() == Files.size(Path.of(getScriptArgs()[1])) - 8, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -66,6 +66,8 @@ public class VerifyMtkGnssImport extends GhidraScript {
             .startsWith("gnss_phase_discriminator"), "discriminator label");
         require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x8260)),
             "discriminator is internal");
+        verifyRoutine(code.getAddress(2L * 0x82d4), "timing_output");
+        verifyTimingOutput();
         verifyCarrierTracking();
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
@@ -391,6 +393,65 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 }
             }
         }
+    }
+
+    private void verifyTimingOutput() throws Exception {
+        for (int period : new int[]{16368, 16548, 32736}) {
+            for (int width : new int[]{0, 1, 100, 999}) {
+                for (int phase : new int[]{0, 1, 0x7fff, 0xffff, 0x1ffff}) {
+                    for (int slot = 0; slot < 3; slot++) {
+                        checkTimingOutput(period, width, phase, slot);
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkTimingOutput(int period, int width, int phase, int slot) throws Exception {
+        var emu = emulator(0x82d4);
+        try {
+            emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+            emu.writeRegister("S", BigInteger.ZERO);
+            int epoch = 0x123456;
+            int mode = slot & 1;
+            putPair(emu, 2, epoch + slot);
+            put(emu, 0x5026, period - 1);
+            int epochAdjustment = width == 999 ? 1 : 0;
+            putLittlePair(emu, 0xc34, epoch + epochAdjustment);
+            putLittlePair(emu, 0xc36, epoch + epochAdjustment + 1);
+            put(emu, 0xc38, width);
+            put(emu, 0xc39, mode);
+            putLittlePair(emu, 0xc3a, phase);
+            putLittlePair(emu, 0xc3c, phase + 1);
+            for (int i = 0; i < 4; i++) {
+                put(emu, 0x5040 + i, 0x1234 + i);
+            }
+            execute(emu);
+            if (slot == 2) {
+                for (int i = 0; i < 4; i++) {
+                    require(get(emu, 0x5040 + i) == 0x1234 + i, "unmatched epoch leaves hardware unchanged");
+                }
+            } else {
+                int triple = 3 * period;
+                int effectiveWidth = width == 999 ? 1 : width;
+                int effectiveMode = width == 999 ? 1 : mode;
+                long offset = (long) (phase + slot) * ((triple + 2) / 4) / 32768;
+                long duration = effectiveWidth == 0 ? triple / 4 - 1
+                    : 2L * (triple & 0xffff) * effectiveWidth - 1;
+                require(get(emu, 0x5040) == (0x9234 | (effectiveMode << 14) | (int) (offset >>> 16)),
+                    "timing output control and high offset");
+                require(get(emu, 0x5041) == (offset & 0xffff), "timing output low offset");
+                require(get(emu, 0x5042) == duration >>> 16, "timing output high duration");
+                require(get(emu, 0x5043) == (duration & 0xffff), "timing output low duration");
+            }
+        } finally {
+            emu.dispose();
+        }
+    }
+
+    private void putLittlePair(EmulatorHelper emu, int address, int value) throws Exception {
+        put(emu, address, value);
+        put(emu, address + 1, value >>> 16);
     }
 
     private static void require(boolean condition, String detail) {
