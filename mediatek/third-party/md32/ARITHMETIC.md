@@ -107,6 +107,11 @@ snapshot both operands before writing either lane, so an aliased
 destination cannot corrupt the upper lane. Scalar results are modeled;
 condition-code effects remain open.
 
+The full-width OSL computes `a | (b << n)`. All 32 encoded shifts with
+four distinct operand pairs (128 compiler-folded cases) agree; ordinary C
+shifted-OR expressions also lower directly to OSL. The compact OSL16
+form remains unresolved because the tested compiler never selected it.
+
 ## Remaining hardware-specific uncertainties
 
 AC is modeled as a separate normalized logical condition: carry for addition

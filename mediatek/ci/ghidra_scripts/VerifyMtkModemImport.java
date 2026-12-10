@@ -58,6 +58,7 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyExtensionAndRotates(pmem.getAddress(0x270));
             verifyScalarFields(entry);
             verifyPackedLanes(entry);
+            verifyOrShift(entry);
         }
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
@@ -810,6 +811,30 @@ public class VerifyMtkModemImport extends GhidraScript {
             }
         }
         println("MD32_PACKED_LANES_PASS");
+    }
+
+    private void verifyOrShift(Address address) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var left = currentProgram.getRegister("r1");
+        var right = currentProgram.getRegister("r2");
+        int[][] inputs = {{0x81234567, 0x76543210}, {0, -1}, {-1, 0}, {0x55555555, 0xaaaaaaaa}};
+        for (int shift = 0; shift < 32; shift++) {
+            for (int destination : new int[] {1, 2, 3}) {
+                var operations = decodeScalar(address, 0x20020210 | shift << 12 | destination, 4);
+                for (int[] input : inputs) {
+                    thread.getState().setVar(left, machine.getArithmetic().fromConst(input[0], 4));
+                    thread.getState().setVar(right, machine.getArithmetic().fromConst(input[1], 4));
+                    thread.getExecutor().execute(java.util.Arrays.asList(operations), PcodeUseropLibrary.nil());
+                    int actual = thread.getState().inspectRegisterValue(currentProgram.getRegister("r" + destination))
+                        .getUnsignedValue().intValue();
+                    if (actual != (input[0] | (input[1] << shift))) {
+                        throw new IllegalStateException("Shifted OR mismatch");
+                    }
+                }
+            }
+        }
+        println("MD32_OR_SHIFT_PASS");
     }
 
     private void verifyFieldUpdate(Address start) throws Exception {

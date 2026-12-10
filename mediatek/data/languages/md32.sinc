@@ -1524,7 +1524,9 @@ with: scq16=0 {
 :maxd rd, rs1, rs2 is op_31_12=0x20005 & rs2 & rs1 & rd { packed_max(rd, rs1, rs2); }
 :mind rd, rs1, rs2 is op_31_12=0x20007 & rs2 & rs1 & rd { packed_min(rd, rs1, rs2); }
 
-:osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd unimpl
+:osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd {
+    rd = rs1 | (rs2 << imm_16_12);
+}
 
 :rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd {
     rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
