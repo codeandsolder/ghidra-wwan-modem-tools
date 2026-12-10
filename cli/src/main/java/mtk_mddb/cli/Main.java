@@ -3,6 +3,7 @@ package mtk_mddb.cli;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +23,7 @@ import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.ModemDspFirmware;
+import mtk_mddb.core.Mips16References;
 import mtk_mddb.core.LegacyLted;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
@@ -46,6 +48,7 @@ public final class Main {
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
           mtk-mddb modem-dsp-flow <md1dsp> <0|1>
           mtk-mddb modem-dsp-diagnostics <md1dsp> <0|1>
+          mtk-mddb mips16-refs <image> <file-start> <file-end> <virtual-start> <le|be> <jal|jalx|lui> <value>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
           mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
           mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
@@ -73,6 +76,7 @@ public final class Main {
                 case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "mips16-refs" -> mips16References(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
@@ -89,6 +93,24 @@ public final class Main {
             err.println(e.getMessage());
             return 1;
         }
+    }
+
+    private static int mips16References(String[] args, PrintStream out) throws IOException {
+        if (args.length != 8) {
+            throw new IllegalArgumentException("Expected image, file range, virtual start, byte order, kind and value");
+        }
+        ByteOrder order = switch (args[5]) {
+            case "le" -> ByteOrder.LITTLE_ENDIAN;
+            case "be" -> ByteOrder.BIG_ENDIAN;
+            default -> throw new IllegalArgumentException("Expected le or be");
+        };
+        var kind = Mips16References.Kind.valueOf(args[6].toUpperCase(Locale.ROOT));
+        var result = Mips16References.find(Files.readAllBytes(Path.of(args[1])),
+            Integer.decode(args[2]), Integer.decode(args[3]), Long.decode(args[4]),
+            order, kind, Long.decode(args[7]));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(result));
+        return 0;
     }
 
     private static int legacyLted(String[] args, PrintStream out) throws IOException {
