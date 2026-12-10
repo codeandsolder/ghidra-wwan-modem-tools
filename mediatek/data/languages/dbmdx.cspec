@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<compiler_spec>
+  <global>
+    <range space="PMEM"/>
+    <range space="DMEM"/>
+  </global>
+  <stackpointer register="sp" space="DMEM" growth="negative"/>
+  <default_proto>
+    <prototype name="unknown" extrapop="0" stackshift="0">
+      <input/>
+      <output/>
+    </prototype>
+  </default_proto>
+</compiler_spec>

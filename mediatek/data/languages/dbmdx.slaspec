@@ -1,0 +1,206 @@
+define endian=little;
+define alignment=2;
+define space PMEM type=ram_space size=4 wordsize=2 default;
+define space DMEM type=ram_space size=4 wordsize=2;
+define space register type=register_space size=4;
+# Placeholder registers only, not a claimed processor register model or ABI.
+define register offset=0 size=4 [ pc sp ];
+# Flow is known; link-register, stack and parallel packet effects are not.
+define pcodeop dbmdx_call_unknown;
+define pcodeop dbmdx_return_target_unknown;
+define token instr(16)
+  opcode=(0,15)
+  prefix=(8,15)
+  targetHigh=(6,7)
+  condBits=(0,5)
+  condTest=(0,5)
+  ioGroup=(3,15)
+  ioReg=(0,2)
+  extractPrefix=(3,15)
+  fieldHigh=(0,2)
+  shiftPrefix=(3,15)
+  shiftHigh=(0,2)
+  variablePrefix=(5,15)
+  variableHigh=(0,4)
+  shortSlot=(0,9)
+  shortSlotOp=(10,15)
+  shortClearPrefix=(4,15)
+  shortClearLow=(0,3)
+  shortClearReg=(0,2)
+  shortClearHigh=(3,3)
+  shortClearAcc=(2,3)
+  movePrefix=(10,15)
+  moveSrc=(0,4)
+  moveDst=(5,9)
+  stackPrefix=(5,15)
+;
+define token operand(16)
+  lowWord=(0,15)
+  signedWord=(0,15) signed
+  selLow=(0,12)
+  selTop=(15,15)
+  indirectGroup=(3,15)
+  indirectReg=(0,2)
+  directGroup=(4,15)
+  directReg=(0,3)
+  exactSelector=(0,15)
+  relPredLow=(3,6)
+  relPredMid=(9,10)
+  relPredHigh=(12,12)
+  absPredBase=(3,12)
+  aluSrc=(0,3)
+  aluDst=(4,6)
+  aluFixed=(7,15)
+  fieldFixed=(7,8)
+  fieldStart=(9,13)
+  fieldLow=(14,15)
+  shiftFixed=(7,12)
+  shiftLow=(13,15)
+  varFixed=(4,10)
+  variableLow=(11,15)
+  compareTop=(13,15)
+  compareMid=(7,11)
+;
+define token wideHigh(16)
+  highWord=(0,15)
+  signedHigh=(0,15) signed
+  absHigh=(0,1)
+  absHighRest=(2,15)
+;
+define token wideLow(16)
+  wideLowWord=(0,15)
+;
+
+AbsoluteWord: target is prefix=0x0e & condBits=0 & targetHigh ; lowWord
+  [ target = (targetHigh << 16) | lowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+RelativeWord: target is signedWord [ target = inst_next + signedWord; ]
+{
+  export *[PMEM]:4 target;
+}
+ConditionalWord: condBits,target is prefix=0x0e & condBits & condTest!=0 & targetHigh ; lowWord
+  [ target = (targetHigh << 16) | lowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+Selector: lowWord is lowWord { export *[const]:2 lowWord; }
+FlowSelector: lowWord is lowWord & selLow=0x180 & selTop=0 { export *[const]:2 lowWord; }
+RelativeBranchSelector: lowWord is lowWord & relPredLow=0 & relPredMid=0 & relPredHigh=0 & selTop=0
+{ export *[const]:2 lowWord; }
+AbsoluteBranchSelector: lowWord is lowWord & absPredBase=0x30 & selTop=0
+{ export *[const]:2 lowWord; }
+WideAbsolute: target is absHigh & absHighRest=0 ; wideLowWord
+  [ target = (absHigh << 16) | wideLowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+WideImmediate: value is highWord ; wideLowWord
+  [ value = (highWord << 16) | wideLowWord; ]
+{
+  export *[const]:4 value;
+}
+WideRelative: target is signedHigh ; wideLowWord
+  [ target = inst_next + (signedHigh << 16) + wideLowWord; ]
+{
+  export *[PMEM]:4 target;
+}
+
+# Absolute unconditional branch corroborated by the reset vectors and relocation.
+:br AbsoluteWord is AbsoluteWord
+{
+  goto AbsoluteWord;
+}
+# Conditional predicates and variable-length delay instruction sequences
+# remain unresolved. Keep these decodes non-executable rather than guess.
+:br_cond ConditionalWord is ConditionalWord unimpl
+:br_rel_cond RelativeBranchSelector,RelativeWord is opcode=0xfe19 ; RelativeBranchSelector ; RelativeWord unimpl
+:br_abs_delayed AbsoluteBranchSelector,WideAbsolute is opcode=0xfc58 ; AbsoluteBranchSelector ; WideAbsolute unimpl
+:call_d29b RelativeWord is opcode=0xd29b ; RelativeWord
+{
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xd29b:2, instructionEnd);
+  call RelativeWord;
+}
+:call_d69b RelativeWord is opcode=0xd69b ; RelativeWord
+{
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xd69b:2, instructionEnd);
+  call RelativeWord;
+}
+:call_da9b RelativeWord is opcode=0xda9b ; RelativeWord
+{
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xda9b:2, instructionEnd);
+  call RelativeWord;
+}
+:call_de9b RelativeWord is opcode=0xde9b ; RelativeWord
+{
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(0xde9b:2, instructionEnd);
+  call RelativeWord;
+}
+# Every FC59/0180 target in the corpus is a shared function epilogue.
+:br_rel WideRelative is opcode=0xfc59 ; exactSelector=0x0180 ; WideRelative
+{
+  goto WideRelative;
+}
+:call_rel FlowSelector,WideRelative is opcode=0xfc5b ; FlowSelector ; WideRelative
+{
+  local instructionEnd:4 = inst_next;
+  dbmdx_call_unknown(FlowSelector, instructionEnd);
+  call WideRelative;
+}
+:ret is opcode=0x4580
+{
+  local target:4 = dbmdx_return_target_unknown();
+  return [target];
+}
+:imm_fc48 Selector,WideImmediate is opcode=0xfc48 ; Selector ; WideImmediate unimpl
+# Numeric selectors, not a guessed architectural register model.
+:read_io ioReg,indirectReg is ioGroup=0x1f48 & ioReg ; indirectGroup=0x38 & indirectReg unimpl
+:write_io ioReg,indirectReg is ioGroup=0x1f48 & ioReg ; indirectGroup=0xb8 & indirectReg unimpl
+:read_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x1c & directReg ; WideImmediate unimpl
+:write_direct directReg,WideImmediate is opcode=0xfc50 ; directGroup=0x5c & directReg ; WideImmediate unimpl
+
+# Corroborated arithmetic operands. Register aliases, flags and saturation
+# remain unresolved, so these are operand decodes rather than executable p-code.
+ExtractWidth: width is fieldHigh ; fieldLow
+  [ width = (fieldHigh << 2) | fieldLow; ]
+{ export *[const]:2 width; }
+ShiftAmount: amount is shiftHigh ; shiftLow
+  [ amount = (((shiftHigh << 3) | shiftLow) ^ 32) - 32; ]
+{ export *[const]:2 amount; }
+VariableSlot: slot is variableHigh ; variableLow
+  [ slot = (variableHigh << 5) | variableLow; ]
+{ export *[const]:2 slot; }
+
+:extract_bits aluDst,aluSrc,fieldStart,ExtractWidth is (extractPrefix=0x1fe0 ; aluDst & aluSrc & fieldStart & fieldFixed=3) & ExtractWidth unimpl
+:shift_bits aluDst,aluSrc,ShiftAmount is (shiftPrefix=0x1ff1 ; aluDst & aluSrc & shiftFixed=0x1f) & ShiftAmount unimpl
+:and_imm aluDst,aluSrc,WideImmediate is opcode=0xfc00 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:or_imm aluDst,aluSrc,WideImmediate is opcode=0xfc08 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:clear_imm aluDst,aluSrc,WideImmediate is opcode=0xfc28 ; aluDst & aluSrc & aluFixed=3 ; WideImmediate unimpl
+:read_slot shortSlot is shortSlotOp=0x18 & shortSlot unimpl
+:write_slot shortSlot is shortSlotOp=0x0c & shortSlot unimpl
+:write_slot_ext VariableSlot,aluSrc is (variablePrefix=0x7f9 ; aluSrc & varFixed=0x5c) & VariableSlot unimpl
+
+ShortMaskSelector: shortClearReg is shortClearReg & shortClearHigh=0
+{ export *[const]:2 shortClearReg; }
+ShortMaskSelector: selector is shortClearLow & shortClearAcc=3
+  [ selector = shortClearLow - 4; ]
+{ export *[const]:2 selector; }
+:clear_imm16 ShortMaskSelector,Selector is shortClearPrefix=0x8fe & ShortMaskSelector ; Selector unimpl
+
+# Candidate operand classes, corroborated by relocated delayed logger packets.
+# In particular, a 5e00 immediate has a raw selector, not necessarily a full
+# accumulator write. Do not equate different register-encoding classes.
+:mov_sel moveDst,moveSrc is movePrefix=0x16 & moveDst & moveSrc unimpl
+:push_sel moveSrc is stackPrefix=0x2f2 & moveSrc unimpl
+:pop_sel moveSrc is stackPrefix=0x2f3 & moveSrc unimpl
+:imm16_sel moveSrc,Selector is stackPrefix=0x2f0 & moveSrc ; Selector unimpl
+:cmp_imm32 Selector,WideImmediate is opcode=0xfc38 ; Selector & compareTop=0 & compareMid=0xf ; WideImmediate unimpl
+
+# Disjoint masked inputs establish a merge candidate; overlapping input
+# behavior is not known. Preserve all three selectors.
+:merge_reg aluDst,ioReg,aluSrc is ioGroup=0x1f21 & ioReg ; aluDst & aluSrc & aluFixed=3 unimpl
