@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   java-quality:
-    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@fd79d003c7f5b7993beca61f0ce1532136c33040 # main
+    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@34fc0b62e0ce19a21b6fd92acc34535107967a26 # main
   release:
     needs: java-quality
     runs-on: ubuntu-latest
