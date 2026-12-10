@@ -12,6 +12,17 @@ runs:
         distribution: temurin
         java-version: '25'
         cache: gradle
+        # The extension/release job resolves all three RocksDB classifiers.
+        # A Linux-only CLI job must never populate this immutable cache key.
+        # Include the dependency locks and verification metadata in both keys,
+        # and distinguish this cross-platform workload by its packaging script.
+        cache-dependency-path: |
+          **/*.gradle*
+          **/gradle.properties
+          **/gradle-wrapper.properties
+          **/gradle.lockfile
+          gradle/verification-metadata.xml
+          ci/package-release.sh
     - id: cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

@@ -653,11 +653,29 @@ encodes an address-register selector in bits 2:0 and signed five-bit
 adjustment in bits 8:4. Inverse adjustment sequences independently
 corroborate the signed field. 5B00/5B40 families are AND_R/OR_R, supported
 by peripheral bit-mask read/modify/write sequences. MOV_R, AND_R and
-OR_R have result-only p-code; INDEX_A, ADD_ADDR, INC_R and CLR_WIDE
-are candidate disassembly mnemonics without p-code. Flags, increment
-overflow, address wrapping, and actual wide-register arithmetic remain
-unresolved. The packaged smoke test covers all register combinations
-and 736 arithmetic result cases.
+OR_R have result-only p-code. INC_R models its non-overflow result;
+CLR_WIDE clears the recovered payload lanes. LDA, SET_A, GET_A, INDEX_A and ADD_ADDR
+preserve logical address dataflow within the corroborated unsigned
+16-bit address range. Address wrapping, signed index extension, and
+out-of-range transfers are opaque rather than truncated. Low-half
+LDI8 immediates (0..127) have exact result p-code; high-half values
+retain their encoded immediate through an opaque sign-extension
+operation. LDI_STEP models the observed steps 0 and 1 and preserves
+other values through an opaque operation.
+
+Scalar direct primary/alternate reads and writes preserve their
+logical word address and source/result through distinct-domain
+userops, not a guessed physical memory space. Mode-6 indirect scalar
+transfers use the original address, then update the corresponding A
+register by the corresponding I register (observed steps 0/1);
+other addressing modes, wrapping, and increment representations remain
+unresolved. The userops do not establish physical bank mapping or
+peripheral ordering. The corresponding wide transfers use separate
+two-lane logical userops, preserving lane order without assuming
+physical word packing.
+The packaged smoke test exercises the inferred scalar operations,
+logical memory domains and address boundaries, including all register
+selectors, without claiming physical DSP execution.
 
 `ExportUnisocXdspStaticStores.java snapshot.raw report.tsv [--annotate]`
 
@@ -684,8 +702,9 @@ composite path obtains the second CQI from I/O word 0x5200. The two
 partial codewords load W0 and W1, then opcode 0x67e1 combines them and
 W0 is saved. The independent GF(2) reference supports XOR_WIDE W0,W1,
 with destination bits 3:2 and source bits 1:0; diagonal encodings remain
-CLR_WIDE aliases. Other selector pairs are extrapolations. No wide
-p-code width or flag semantics assumed. The local static-store pass
+CLR_WIDE aliases. Other selector pairs are extrapolations. The logical-payload p-code
+models the bitwise result for both observed 20-bit lanes, without
+claiming physical accumulator or flag semantics. The local static-store pass
 propagates zero only for self-XOR or two known-zero accumulators.
 The R5 CQI diagnostic reads host 0x60441518 and 0x60441520 corresponding
 to DSP locals 0x4546 and 0x4548, independently supporting the D1 mapping
@@ -876,6 +895,11 @@ in this path; exact flags and timing remain unspecified.
   the maximum. All selected indices are visited exactly once.
   LSB-first and MSB-first selection both reproduce the routine;
   priority, exact empty sentinel, and alias behavior remain opaque.
+  P-code removes the selected bit and returns its index for distinct
+  registers with a nonempty mask. A single set bit determines its
+  index exactly; a multi-bit mask uses an opaque selection userop.
+  Empty and aliased encodings preserve their unresolved result
+  through separate userops rather than selecting a convenient order.
 - XOR_R (5b80..5bbf) uses the same scalar selectors as AND/OR.
   Three rising-edge paths at 241e (Qin 241f) implement
   previous ^= current; current &= previous, with saved unmodified
@@ -908,8 +932,27 @@ and complex operations support a 40-bit payload interpretation,
 but physical guard width, saturation-mode behavior, sign extension
 of high lane and R5 aperture packing remain unresolved. In particular
 the older 0xff upper-lane negative clamp must not be interpreted as
-a universal signed28 representation. Wide constructors retain
-unimplemented p-code pending those constraints.
+a universal signed28 representation. Physical wide arithmetic and guard bits remain unresolved. The
+native language now represents the two logical 20-bit payload lanes
+in separate 32-bit host slots, not a physical 64-bit accumulator.
+Selectors W0..W3 have their own logical storage; R01/R23/R45/R67
+alias the actual scalar register storage in both directions. Wide
+copy, conditional nonself copy, lane transfer, clear, complement and
+bitwise operations model only the recovered payload. Conditional
+self-operation retains its input, predicate and opaque result.
+Direct primary/alternate and mode-6 indirect wide transfers retain
+logical word address, ordered lane payload and post-modification
+through separate userops. This is not a physical wide-memory
+serialization format. Arithmetic constructors whose signedness,
+guard bits, shifting, saturation and overflow remain unresolved
+are still unimplemented.
+
+The packaged smoke test executes all register pair selectors and
+lane selectors, distinct and aliased GPR pairs, both logical memory
+domains, observed and opaque increment updates, both predicate
+outcomes and both possible destructive-scan priorities. Tests
+verify actual dataflow and preserve the unresolved modes rather
+than claiming silicon behavior.
 
 Packaged-language fixture adds 358 operand/layout and 4480 scalar
 result tests, including all selector pairs for CLZ and XOR and

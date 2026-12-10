@@ -164,7 +164,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" -postScript VerifyXdspNormalization.java "$norm_start" \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" -postScript VerifyXdspNormalization.java "$norm_start" -postScript VerifyXdspAddressDataflow.java \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -220,6 +220,18 @@ if ! awk '/XDSP MAC layout verified 4104 operand checks, 4096 non-overflow scala
     exit 1
 fi
 if ! awk '/XDSP normalization verified 358 operand checks, 4480 result cases/{found=1} END{exit !found}' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! rg -q 'XDSP_ADDRESS_DATAFLOW_PASS' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! rg -q 'XDSP_WIDE_DATAFLOW_PASS' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! rg -q 'XDSP_BIT_SCAN_DATAFLOW_PASS' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi
