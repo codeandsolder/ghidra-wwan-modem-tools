@@ -1,6 +1,10 @@
 import java.math.BigInteger;
 
 import ghidra.app.emulator.EmulatorHelper;
+import ghidra.app.util.PseudoDisassemblerContext;
+import ghidra.app.util.PseudoInstruction;
+import ghidra.pcode.exec.PcodeUseropLibrary;
+import ghidra.program.model.mem.ByteMemBufferImpl;
 import ghidra.pcode.emu.PcodeEmulator;
 import ghidra.pcode.exec.AnnotatedPcodeUseropLibrary;
 import ghidra.app.script.GhidraScript;
@@ -52,6 +56,8 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyArithmetic(pmem.getAddress(0x100));
             verifyCompilerArithmetic(pmem.getAddress(0x144));
             verifyExtensionAndRotates(pmem.getAddress(0x270));
+            verifyScalarFields(entry);
+            verifyPackedLanes(entry);
         }
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
@@ -689,6 +695,121 @@ public class VerifyMtkModemImport extends GhidraScript {
                 || !sync.getFallThrough().equals(start.add(4)) || !wait.getFallThrough().equals(start.add(8))) {
             throw new IllegalStateException("SCQ16 wait operation lost resume control flow");
         }
+    }
+
+    private PcodeOp[] decodeScalar(Address address, int word, int bytes) throws Exception {
+        byte[] instruction = new byte[8];
+        for (int i = 0; i < bytes; i++) {
+            instruction[i] = (byte) (word >>> (8 * (bytes - 1 - i)));
+        }
+        var context = new PseudoDisassemblerContext(currentProgram.getProgramContext());
+        context.flowStart(address);
+        context.setValue(context.getBaseContextRegister(), BigInteger.ZERO);
+        var language = currentProgram.getLanguage();
+        var buffer = new ByteMemBufferImpl(address, instruction, language.isBigEndian());
+        return new PseudoInstruction(currentProgram, address, language.parse(buffer, context, false),
+            buffer, context).getPcode();
+    }
+
+    private void verifyScalarFields(Address address) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var dst = currentProgram.getRegister("r1");
+        var src = currentProgram.getRegister("r2");
+        // The vendor compiler's independently folded matrix confirmed all
+        // controls with these inputs, including zero and crossing widths.
+        int[][] inputs = {{0x81234567, 0x89abcdef}, {-1, 0x12345678}, {1, Integer.MIN_VALUE}};
+        for (int width = 0; width < 32; width++) {
+            for (int position = 0; position < 32; position++) {
+                monitor.checkCancelled();
+                var unsigned = decodeScalar(address, 0x20200021 | width << 14 | position << 9, 4);
+                var signed = decodeScalar(address, 0x20200121 | width << 14 | position << 9, 4);
+                var insert = decodeScalar(address, 0x20100021 | width << 13 | position << 8, 4);
+                var immediate = decodeScalar(address, 0x20400ff1 | width << 17 | position << 12, 4);
+                for (int[] input : inputs) {
+                    int old = input[0];
+                    int value = input[1];
+                    long bits = 0;
+                    long mask = 0;
+                    boolean valid = width + position <= 32;
+                    if (valid) {
+                        for (int bit = 0; bit < width; bit++) {
+                            bits |= (long) ((value >>> (position + bit)) & 1) << bit;
+                            mask |= 1L << (position + bit);
+                        }
+                    }
+                    int expectedSigned = (int) bits;
+                    if (valid && width > 0 && (bits & (1L << (width - 1))) != 0) {
+                        expectedSigned -= (int) (1L << width);
+                    } else if (width == 0 && position > 0) {
+                        expectedSigned = -((value >>> (position - 1)) & 1);
+                    }
+                    int expectedInsert = old;
+                    int expectedImmediate = old;
+                    if (valid) {
+                        for (int bit = 0; bit < width; bit++) {
+                            int target = 1 << (position + bit);
+                            expectedInsert = (value & (1 << bit)) != 0
+                                ? expectedInsert | target : expectedInsert & ~target;
+                        }
+                        expectedImmediate = (old & ~(int) mask)
+                            | (int) ((0xffL << position) & mask);
+                    }
+                    PcodeOp[][] operations = {unsigned, signed, insert, immediate};
+                    int[] expected = {(int) bits, expectedSigned, expectedInsert, expectedImmediate};
+                    for (int op = 0; op < operations.length; op++) {
+                        thread.getState().setVar(dst, machine.getArithmetic().fromConst(old, 4));
+                        thread.getState().setVar(src, machine.getArithmetic().fromConst(value, 4));
+                        thread.getExecutor().execute(java.util.Arrays.asList(operations[op]), PcodeUseropLibrary.nil());
+                        int actual = thread.getState().inspectRegisterValue(dst).getUnsignedValue().intValue();
+                        if (actual != expected[op]) {
+                            throw new IllegalStateException("Field result mismatch: operation " + op
+                                + " width " + width + " position " + position);
+                        }
+                    }
+                }
+            }
+        }
+        println("MD32_FIELD_MATRIX_PASS 12288");
+    }
+
+    private static int laneExtremum(int lhs, int rhs, boolean maximum) {
+        short lowA = (short) lhs;
+        short lowB = (short) rhs;
+        short highA = (short) (lhs >>> 16);
+        short highB = (short) (rhs >>> 16);
+        int low = maximum ? Math.max(lowA, lowB) : Math.min(lowA, lowB);
+        int high = maximum ? Math.max(highA, highB) : Math.min(highA, highB);
+        return (high << 16) | (low & 0xffff);
+    }
+
+    private void verifyPackedLanes(Address address) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        int[] values = {0, -1, 0x80007fff, 0x7fff8000, 0xffff0001, 0x0001ffff};
+        for (boolean maximum : new boolean[] {false, true}) {
+            for (int destination : new int[] {1, 2, 3, 0}) {
+                int reg = destination == 0 ? 1 : destination;
+                int word = destination == 0 ? (maximum ? 0xc621 : 0xc721)
+                    : (maximum ? 0x20005210 : 0x20007210) | destination;
+                var operations = decodeScalar(address, word, destination == 0 ? 2 : 4);
+                for (int lhs : values) {
+                    for (int rhs : values) {
+                        thread.getState().setVar(currentProgram.getRegister("r1"),
+                            machine.getArithmetic().fromConst(lhs, 4));
+                        thread.getState().setVar(currentProgram.getRegister("r2"),
+                            machine.getArithmetic().fromConst(rhs, 4));
+                        thread.getExecutor().execute(java.util.Arrays.asList(operations), PcodeUseropLibrary.nil());
+                        int actual = thread.getState().inspectRegisterValue(currentProgram.getRegister("r" + reg))
+                            .getUnsignedValue().intValue();
+                        if (actual != laneExtremum(lhs, rhs, maximum)) {
+                            throw new IllegalStateException("Packed signed lane min/max mismatch");
+                        }
+                    }
+                }
+            }
+        }
+        println("MD32_PACKED_LANES_PASS");
     }
 
     private void verifyFieldUpdate(Address start) throws Exception {

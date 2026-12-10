@@ -315,8 +315,6 @@ define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
 define pcodeop scalar_round_unknown;
 define pcodeop scalar_extend_unknown;
-define pcodeop field_extract_unknown;
-define pcodeop field_insert_unknown;
 define pcodeop division_exception_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
@@ -369,6 +367,70 @@ macro insert_field(out, source, width, position) {
     local low_mask:4 = (1 << width) - 1;
     local mask:4 = low_mask << position;
     out = (out & ~mask) | ((source & low_mask) << position);
+}
+
+# MS15E30 vendor compiler: out-of-range fields extract zero or leave
+# the insertion destination unchanged. Zero-width signed extraction
+# sign-extends the bit immediately below the requested position.
+macro rake_insert_field(out, source, width, position) {
+    if (width + position > 32) goto <done>;
+    insert_field(out, source, width, position);
+    <done>
+}
+
+macro rake_extract_unsigned(out, source, width, position) {
+    local value:4 = source;
+    out = 0;
+    if (width + position > 32) goto <done>;
+    out = (value >> position) & ((1:4 << width) - 1);
+    <done>
+}
+
+macro rake_extract_signed(out, source, width, position) {
+    local value:4 = source;
+    out = 0;
+    if (width + position > 32) goto <done>;
+    if (width == 0) goto <empty>;
+    local shift:4 = 32 - width;
+    out = ((value >> position) << shift) s>> shift;
+    goto <done>;
+    <empty>
+    if (position == 0) goto <done>;
+    out = 0 - ((value >> (position - 1)) & 1);
+    <done>
+}
+
+# Snapshot both lanes before writing any destination, including aliases.
+macro packed_max(out, lhs, rhs) {
+    local a:4 = lhs;
+    local b:4 = rhs;
+    local lo:2 = a:2;
+    local hi:2 = a[16,16];
+    local blo:2 = b:2;
+    local bhi:2 = b[16,16];
+    if (lo s>= blo) goto <upper>;
+    lo = blo;
+    <upper>
+    if (hi s>= bhi) goto <done>;
+    hi = bhi;
+    <done>
+    out = zext(lo) | (zext(hi) << 16);
+}
+
+macro packed_min(out, lhs, rhs) {
+    local a:4 = lhs;
+    local b:4 = rhs;
+    local lo:2 = a:2;
+    local hi:2 = a[16,16];
+    local blo:2 = b:2;
+    local bhi:2 = b[16,16];
+    if (lo s<= blo) goto <upper>;
+    lo = blo;
+    <upper>
+    if (hi s<= bhi) goto <done>;
+    hi = bhi;
+    <done>
+    out = zext(lo) | (zext(hi) << 16);
 }
 
 macro push_loop(start, end, count) {
@@ -1458,53 +1520,9 @@ with: scq16=0 {
 	rd = rs1 + rs2 + imm;
 }
 
-# Max of two 16-bit integers in two registers.
-:maxd rd, rs1, rs2 is op_31_12=0x20005 & rs2 & rs1 & rd {
-	local rs1_lo:2 = rs1:2;
-	local rs1_hi:2 = rs1(2);
-	local rs2_lo:2 = rs2:2;
-	local rs2_hi:2 = rs2(2);
-
-	# Find the signed maximum of the lower halves of rs1 and rs2.
-	if (rs1_lo s> rs2_lo) goto <rs1_low_greater>;
-	rd = rs2 & 0xffff;
-	goto <end_low>;
-	<rs1_low_greater>
-	rd = rs1 & 0xffff;
-	<end_low>
-
-	# Find the signed maximum of the upper halves of rs1 and rs2.
-	if (rs1_hi s> rs2_hi) goto <rs1_high_greater>;
-	rd = rd | (rs2 & 0xffff0000);
-	goto <end_high>;
-	<rs1_high_greater>
-	rd = rd | (rs1 & 0xffff0000);
-	<end_high>
-}
-
-# Min of two 16-bit integers in two registers.
-:mind rd, rs1, rs2 is op_31_12=0x20007 & rs2 & rs1 & rd {
-	local rs1_lo:2 = rs1:2;
-	local rs1_hi:2 = rs1(2);
-	local rs2_lo:2 = rs2:2;
-	local rs2_hi:2 = rs2(2);
-
-	# Find the signed minimum of the lower halves of rs1 and rs2.
-	if (rs1_lo s< rs2_lo) goto <rs1_low_lesser>;
-	rd = rs2 & 0xffff;
-	goto <end_low>;
-	<rs1_low_lesser>
-	rd = rs1 & 0xffff;
-	<end_low>
-
-	# Find the signed minimum of the upper halves of rs1 and rs2.
-	if (rs1_hi s< rs2_hi) goto <rs1_high_lesser>;
-	rd = rd | (rs2 & 0xffff0000);
-	goto <end_high>;
-	<rs1_high_lesser>
-	rd = rd | (rs1 & 0xffff0000);
-	<end_high>
-}
+# Signed lane-wise min/max of two packed halfwords.
+:maxd rd, rs1, rs2 is op_31_12=0x20005 & rs2 & rs1 & rd { packed_max(rd, rs1, rs2); }
+:mind rd, rs1, rs2 is op_31_12=0x20007 & rs2 & rs1 & rd { packed_min(rd, rs1, rs2); }
 
 :osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd unimpl
 
@@ -1515,29 +1533,20 @@ with: scq16=0 {
     rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
 }
 
-:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
-    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & imm_17_13 & imm_12_8 & rs1 & rd {
+    rake_insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
 }
 
-:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
-:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }
-
-# Width-zero encodings are valid in the vendor disassembler, but their
-# scalar results are not established. Preserve all inputs in the userop.
-:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width=0 & imm_17_13 & imm_12_8 & rs1 & rd {
-    rd = field_insert_unknown(rd, rs1, 0:4, imm_12_8:4);
+:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd {
+    rake_extract_unsigned(rd, rs1, imm_18_14:4, imm_13_9:4);
 }
 
-:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd {
-    rd = field_extract_unknown(rs1, 0:4, imm_13_9:4, 0:1);
-}
-
-:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
-    rd = field_extract_unknown(rs1, 0:4, imm_13_9:4, 1:1);
+:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
+    rake_extract_signed(rd, rs1, imm_18_14:4, imm_13_9:4);
 }
 
 :fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000001 & imm_21_17 & imm_16_12 & imm_11_4 & rd {
-    rd = field_insert_unknown(rd, imm_11_4:4, imm_21_17:4, imm_16_12:4);
+    rake_insert_field(rd, imm_11_4:4, imm_21_17:4, imm_16_12:4);
 }
 
 }

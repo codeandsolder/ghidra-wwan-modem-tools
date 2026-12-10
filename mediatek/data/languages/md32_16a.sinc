@@ -94,8 +94,8 @@ $(HALF_TABLE):"minv16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $
 $(HALF_TABLE):"max16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x4 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s>= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
 $(HALF_TABLE):"min16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x5 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { if ($(HALF_FIELDS)rn s<= $(HALF_FIELDS)rm) goto <done>; $(HALF_FIELDS)rn = $(HALF_FIELDS)rm; <done> }
 
-$(HALF_TABLE):"maxd16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x6 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
-$(HALF_TABLE):"mind16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x7 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn unimpl
+$(HALF_TABLE):"maxd16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x6 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { packed_max($(HALF_FIELDS)rn, $(HALF_FIELDS)rn, $(HALF_FIELDS)rm); }
+$(HALF_TABLE):"mind16" $(HALF_FIELDS)rn, $(HALF_FIELDS)rm is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_8=0x7 & $(HALF_FIELDS)rm & $(HALF_FIELDS)rn { packed_min($(HALF_FIELDS)rn, $(HALF_FIELDS)rn, $(HALF_FIELDS)rm); }
 
 $(HALF_TABLE):"mv16" $(HALF_FIELDS)csrn, $(HALF_FIELDS)rm_r1_r8_6_4 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x10 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)csrn { $(HALF_FIELDS)csrn = $(HALF_FIELDS)rm_r1_r8_6_4; }
 $(HALF_TABLE):"mv16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)csrm_6_3 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_7=0x11 & $(HALF_FIELDS)csrm_6_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)csrm_6_3; }

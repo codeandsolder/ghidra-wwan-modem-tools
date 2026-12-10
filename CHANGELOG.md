@@ -27,6 +27,11 @@
 - Model MD32 full-width multiword carry/borrow chains and ordinary signed
   and unsigned division using vendor compiler evidence, plus variable-width
   sign extension and rotations, with opaque exceptional arithmetic results.
+- Recover signed packed-halfword extrema and field extraction/insertion,
+  including zero-width and crossing-field controls for RAKE. Correct
+  reserved-bit decoding against the independent vendor disassembler.
+- Classify symbol-correlated USIP transfer candidates using structural
+  packet boundaries, retaining unknown regions without guessing alignment.
 - Add legacy LTED database query and trace definition recovery to the CLI.
 - Improve Ghidra microMIPS and RISC-V decoding via separately documented
   processor patches.
