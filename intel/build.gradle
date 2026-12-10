@@ -5,9 +5,25 @@ if (!providers.gradleProperty('ghidraInstallDir').isPresent()) {
         archiveBaseName.set("IntelWifiFirmware-${rootProject.version}-ghidra-${project.ext.ghidra_version}")
         exclude 'src/test/**'
     }
+    def verifyImport = tasks.register('verifyIntelWifiImport', Exec) {
+        group = 'verification'
+        description = 'Smoke-test packaged Intel container annotation and region mapping'
+        dependsOn extensionArchive
+        inputs.file extensionArchive.flatMap { it.archiveFile }
+        inputs.file file('ci/verify-intel-import.sh')
+        inputs.dir file('ci/ghidra_scripts')
+        inputs.file file('src/test/java/iwlwifi/IntelWifiFixture.java')
+        def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        doFirst {
+            commandLine 'bash', file('ci/verify-intel-import.sh').absolutePath,
+                extensionArchive.get().archiveFile.get().asFile.absolutePath,
+                providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+                layout.buildDirectory.dir('intel-wifi-smoke').get().asFile.absolutePath
+        }
+    }
     tasks.register('packageExtension') {
         group = 'build'
         description = 'Build the Intel Wi-Fi firmware extension archive'
-        dependsOn extensionArchive
+        dependsOn extensionArchive, verifyImport
     }
 }

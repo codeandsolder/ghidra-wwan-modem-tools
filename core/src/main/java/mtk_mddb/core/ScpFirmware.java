@@ -15,7 +15,7 @@ public final class ScpFirmware {
     public static final int MAIN_BASE = 0x800;
     private static final int MAGIC = 0x58881688;
     private static final int EXT_MAGIC = 0x58891689;
-    private static final int HEADER_SIZE = 512;
+    public static final int HEADER_SIZE = 512;
     private static final String BOOT_NAME = "tinysys-loader-CM4_A";
     private static final String MAIN_NAME = "tinysys-scp-CM4_A";
 
@@ -52,17 +52,20 @@ public final class ScpFirmware {
         return result;
     }
 
+    /** Cheap structural gate shared by the loader and full parser. */
+    public static boolean matchesHeader(byte[] prefix) {
+        return prefix.length >= HEADER_SIZE && little(prefix).getInt(0) == MAGIC
+            && (nameMatches(prefix, 8, MAIN_NAME) || nameMatches(prefix, 8, BOOT_NAME));
+    }
+
     /** Accept the named main wrapper alone or the complete signed multi-image partition. */
     public static Image parse(byte[] source) {
-        if (source.length < HEADER_SIZE || little(source).getInt(0) != MAGIC) {
+        if (!matchesHeader(source)) {
             throw new IllegalArgumentException("Not a named MediaTek SCP partition");
         }
         var words = little(source);
         if (nameMatches(source, 8, MAIN_NAME)) {
             return new Image(Optional.empty(), payload(source, words, 0, MAIN_BASE));
-        }
-        if (!nameMatches(source, 8, BOOT_NAME)) {
-            throw new IllegalArgumentException("Unknown SCP partition name");
         }
         var bootstrap = payload(source, words, 0, 0);
         Payload main = null;

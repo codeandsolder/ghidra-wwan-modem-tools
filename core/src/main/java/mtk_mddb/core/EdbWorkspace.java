@@ -19,7 +19,7 @@ final class EdbWorkspace implements AutoCloseable {
 
     static EdbWorkspace open(Path source) throws IOException {
         if (Files.isDirectory(source)) {
-            return fromExtractedDirectory(source);
+            return fromExtractedDirectory(source.toAbsolutePath().normalize());
         }
         Path temp = Files.createTempDirectory("mtk-mddb-ghidra-");
         boolean transferred = false;
@@ -46,6 +46,7 @@ final class EdbWorkspace implements AutoCloseable {
         try {
             try (var entries = Files.list(rocks)) {
                 for (Path entry : entries.toList()) {
+                    OperationCancellation.check();
                     if (Files.isRegularFile(entry)) {
                         Files.copy(entry, temp.resolve(entry.getFileName()), StandardCopyOption.REPLACE_EXISTING);
                     }
@@ -55,8 +56,9 @@ final class EdbWorkspace implements AutoCloseable {
             if (Files.isDirectory(sp)) {
                 try (var entries = Files.list(sp)) {
                     for (Path entry : entries.toList()) {
+                        OperationCancellation.check();
                         if (Files.isRegularFile(entry) && entry.getFileName().toString().endsWith(".sst")) {
-                            Files.copy(entry, temp.resolve(entry.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                            installSst(entry, temp.resolve(entry.getFileName()), false);
                         }
                     }
                 }
@@ -93,21 +95,37 @@ final class EdbWorkspace implements AutoCloseable {
         if (Files.isDirectory(sp)) {
             try (var entries = Files.list(sp)) {
                 for (Path entry : entries.toList()) {
+                    OperationCancellation.check();
                     if (!Files.isRegularFile(entry) || !entry.getFileName().toString().endsWith(".sst")) {
                         continue;
                     }
                     Path flat = root.resolve(entry.getFileName());
-                    if (!Files.exists(flat)) {
-                        try {
-                            Files.createLink(flat, entry);
-                        } catch (IOException e) {
-                            Files.copy(entry, flat, StandardCopyOption.REPLACE_EXISTING);
-                        }
-                    }
+                    installSst(entry, flat, true);
                 }
             }
         }
         Files.createDirectories(root.resolve("db"));
+    }
+
+    /** Flatten the archived sp/ directory without silently choosing between conflicting SSTs. */
+    private static void installSst(Path source, Path target, boolean allowLink) throws IOException {
+        if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(target) || Files.mismatch(source, target) != -1) {
+                throw new IOException("Conflicting RocksDB SST copies: " + source.getFileName());
+            }
+            return;
+        }
+        if (allowLink) {
+            try {
+                Files.createLink(target, source);
+                return;
+            } catch (IOException e) {
+                // Some filesystems do not support hard links, even within a private workspace.
+                Files.copy(source, target);
+                return;
+            }
+        }
+        Files.copy(source, target);
     }
 
     static void deleteTree(Path root) throws IOException {

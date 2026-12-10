@@ -1,6 +1,7 @@
 package vnaolte.ghidra.cwe;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.formats.gfilesystem.FSRL;
@@ -21,7 +22,9 @@ public final class SierraCweFileSystemFactory
 
     @Override
     public boolean probeStartBytes(FSRL containerFSRL, byte[] startBytes) {
-        return SierraCweHeader.hasValidPrefixCrc(startBytes);
+        return startBytes.length >= SierraCweHeader.HEADER_SIZE
+            && SierraCweHeader.hasValidPrefixCrc(startBytes)
+            && SierraCweHeader.validType(new String(startBytes, 0x10c, 4, StandardCharsets.US_ASCII));
     }
 
     @Override
@@ -29,7 +32,16 @@ public final class SierraCweFileSystemFactory
             FileSystemService fsService, TaskMonitor monitor)
             throws IOException, CancelledException {
         SierraCweFileSystem fs = new SierraCweFileSystem(targetFSRL, byteProvider, fsService);
-        fs.mount(monitor);
-        return fs;
+        try {
+            fs.mount(monitor);
+            return fs;
+        } catch (IOException | CancelledException e) {
+            try {
+                fs.close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            throw e;
+        }
     }
 }

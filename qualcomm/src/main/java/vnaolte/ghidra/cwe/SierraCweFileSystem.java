@@ -28,6 +28,10 @@ import ghidra.util.task.TaskMonitor;
 @FileSystemInfo(type = "sierracwe", description = "Sierra Wireless CWE firmware",
     priority = FileSystemInfo.PRIORITY_HIGH, factory = SierraCweFileSystemFactory.class)
 public final class SierraCweFileSystem implements GFileSystem {
+    static final int MAX_CONTAINER_DEPTH = 64;
+    static final int MAX_ENTRIES = 100_000;
+    static final long MAX_EXPANDED_PAYLOAD = 0xffffffffL;
+
     private final FSRLRoot fsFSRL;
     private final FileSystemService fsService;
     private final FileSystemIndexHelper<Entry> fsIndex;
@@ -51,15 +55,18 @@ public final class SierraCweFileSystem implements GFileSystem {
         monitor.setMessage("Parsing Sierra Wireless CWE firmware...");
         SierraCweHeader root = SierraCweHeader.read(provider, 0);
         if (!"SPKG".equals(root.type)) {
-            addNode(root, "", monitor);
+            addNode(root, "", 0, monitor);
             return;
         }
-        parseChildren(root, "", monitor);
+        parseChildren(root, "", 0, monitor);
     }
 
-    private void addNode(SierraCweHeader header, String parent, TaskMonitor monitor)
+    private void addNode(SierraCweHeader header, String parent, int depth, TaskMonitor monitor)
             throws IOException, CancelledException {
         monitor.checkCancelled();
+        if (nextIndex > MAX_ENTRIES) {
+            throw new IOException("CWE entry count exceeds " + MAX_ENTRIES);
+        }
         if (header.isContainer()) {
             String path = parent.isEmpty() ? header.type : parent + "/" + header.type;
             Entry entry = new Entry(header.type, header.type, header.product, header.version,
@@ -67,7 +74,7 @@ public final class SierraCweFileSystem implements GFileSystem {
                 header.compressed, true, header.embeddedHeader);
             fsIndex.storeFile(path, nextIndex, true, 0, entry);
             nextIndex++;
-            parseChildren(header, path, monitor);
+            parseChildren(header, path, depth, monitor);
             return;
         }
 
@@ -81,8 +88,11 @@ public final class SierraCweFileSystem implements GFileSystem {
         nextIndex++;
     }
 
-    private void parseChildren(SierraCweHeader container, String parent, TaskMonitor monitor)
+    private void parseChildren(SierraCweHeader container, String parent, int depth, TaskMonitor monitor)
             throws IOException, CancelledException {
+        if (depth >= MAX_CONTAINER_DEPTH) {
+            throw new IOException("CWE container nesting exceeds " + MAX_CONTAINER_DEPTH);
+        }
         if (container.compressed) {
             throw new IOException("Compressed CWE container is not supported: " + container.type);
         }
@@ -98,7 +108,7 @@ public final class SierraCweFileSystem implements GFileSystem {
             if (child.totalSize() > end - pos) {
                 throw new IOException("Child " + child.type + " exceeds " + container.type);
             }
-            addNode(child, parent, monitor);
+            addNode(child, parent, depth + 1, monitor);
             pos += child.totalSize();
         }
         if (pos != end) {
@@ -135,7 +145,7 @@ public final class SierraCweFileSystem implements GFileSystem {
             return new ByteProviderWrapper(provider, entry.payloadOffset - prefix,
                 entry.storedSize + prefix, file.getFSRL());
         }
-        String key = "cwe-zlib:" + file.getPath() + ":" + Long.toHexString(entry.checksum)
+        String key = "cwe-zlib-bounded-v1:" + file.getPath() + ":" + Long.toHexString(entry.checksum)
             + ":" + entry.embeddedHeader;
         return fsService.getDerivedByteProvider(provider.getFSRL(), file.getFSRL(), key, -1,
             () -> payloadStream(entry), monitor);
@@ -143,12 +153,15 @@ public final class SierraCweFileSystem implements GFileSystem {
 
     private InputStream payloadStream(Entry entry) throws IOException {
         ByteProvider bounded = new ByteProviderWrapper(provider, entry.payloadOffset, entry.storedSize);
-        InputStream decoded = new InflaterInputStream(bounded.getInputStream(0));
+        // Include the executable prefix within the derived file size budget.
+        boolean embedded = entry.embeddedHeader != SierraCweHeader.EmbeddedHeader.NONE;
+        byte[] prefix = embedded ? provider.readBytes(entry.payloadOffset - SierraCweHeader.HEADER_SIZE,
+            SierraCweHeader.HEADER_SIZE) : new byte[0];
+        InputStream decoded = new ExpandedPayloadStream(new InflaterInputStream(bounded.getInputStream(0)),
+            MAX_EXPANDED_PAYLOAD - prefix.length);
         if (entry.embeddedHeader == SierraCweHeader.EmbeddedHeader.NONE) {
             return decoded;
         }
-        byte[] prefix = provider.readBytes(entry.payloadOffset - SierraCweHeader.HEADER_SIZE,
-            SierraCweHeader.HEADER_SIZE);
         return new SequenceInputStream(new ByteArrayInputStream(prefix), decoded);
     }
 

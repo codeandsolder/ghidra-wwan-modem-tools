@@ -77,6 +77,7 @@ public final class EdbArchive {
 
     /** Extract just the database into a private workspace and return the DATAA bytes. */
     static byte[] unpack(Path input, Path root) throws IOException {
+        OperationCancellation.check();
         Decoded decoded = decode(Files.readAllBytes(input));
         writeFiles(decoded, root, false);
         return decoded.dataA();
@@ -87,6 +88,7 @@ public final class EdbArchive {
         byte[] dataA = null;
         List<SectionManifest> sections = new ArrayList<>();
         for (Section section : parseSections(blob)) {
+            OperationCancellation.check();
             byte[] decoded = decompress(blob, section);
             sections.add(new SectionManifest(section.name(), section.offset(), section.compressedSize(),
                 section.uncompressedSize(), sha256(decoded)));
@@ -164,11 +166,24 @@ public final class EdbArchive {
         try (ByteArrayInputStream raw = new ByteArrayInputStream(blob, at + 5, section.compressedSize() - 5);
                 LZMAInputStream lzma = new LZMAInputStream(raw, -1, (byte) prop, (int) dictionary)) {
             lzma.enableRelaxedEndCondition();
-            byte[] decoded = lzma.readNBytes(section.uncompressedSize());
-            if (decoded.length != section.uncompressedSize() || lzma.read() != -1) {
-                throw new IOException(section.name() + ": decoded length disagrees with descriptor");
+            // Keep incremental allocation: a bogus large declared size must not
+            // allocate the entire output before the decoder has produced it.
+            try (var cancellable = new java.io.FilterInputStream(lzma) {
+                @Override public int read() throws IOException {
+                    OperationCancellation.check();
+                    return super.read();
+                }
+                @Override public int read(byte[] b, int off, int len) throws IOException {
+                    OperationCancellation.check();
+                    return super.read(b, off, Math.min(len, 64 * 1024));
+                }
+            }) {
+                byte[] decoded = cancellable.readNBytes(section.uncompressedSize());
+                if (decoded.length != section.uncompressedSize() || cancellable.read() != -1) {
+                    throw new IOException(section.name() + ": decoded length disagrees with descriptor");
+                }
+                return decoded;
             }
-            return decoded;
         }
     }
 
@@ -177,6 +192,7 @@ public final class EdbArchive {
         Set<String> seen = new HashSet<>();
         int pos = 0;
         while (pos < data.length) {
+            OperationCancellation.check();
             if (data.length - pos < Long.BYTES) {
                 throw new IOException("Truncated DATAI record header");
             }
@@ -222,6 +238,7 @@ public final class EdbArchive {
     private static List<FileManifest> writeFiles(Decoded decoded, Path root, boolean hash) throws IOException {
         List<FileManifest> files = new ArrayList<>();
         for (PackedFile file : decoded.files()) {
+            OperationCancellation.check();
             Path out = root.resolve(file.name());
             Files.createDirectories(out.getParent());
             try (var stream = Files.newOutputStream(out, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {

@@ -3,27 +3,33 @@
 First-party Ghidra extensions for cellular modem firmware reverse engineering,
 developed for VNAOLTE. Independently installable modules:
 
-- [Qualcomm and modem firmware](qualcomm/README.md): Sierra CWE, wide YAFFS2,
-  legacy Android boot, QCDT, Unisoc DHTB/SCI1, Ericsson BABE delta, q6zip, debug overlays, CLADE mapping and RF analysis.
-- [MediaTek MDDB](mediatek/README.md): Catcher/META database inspection,
-  schema/type recovery, program annotation and cross-build comparison.
-- [Standalone MDDB CLI](cli/README.md): extraction and query without Ghidra.
+- [Qualcomm and modem firmware](qualcomm/README.md): archive and filesystem
+  recovery (Sierra CWE/YAFFS2, legacy Android boot, QCDT, Unisoc DHTB/SCI1,
+  Ericsson BABE and Huawei XMM), Hexagon WLAN/diagnostics and RF analysis,
+  ARM scatter recovery, and experimental XDSP, TL420 and Qualcomm GNSS tooling.
+- [MediaTek and connectivity firmware](mediatek/README.md): Catcher/META MDDB
+  database tools; GNSS Teak/Oak and modem MD32 DSP loaders; SCP, SSPM, USIP,
+  WMT Bluetooth/PICUS, CASIC GNSS, Realtek WLAN and TV firmware analysis.
+- [Intel Wi-Fi firmware](intel/README.md): TLV microcode, CPU/paging download
+  sections, debug-region descriptors and PNVM metadata.
+- [Standalone CLI](cli/README.md): shared database extraction/query and
+  firmware analysis without Ghidra.
 
 The PC firmware utilities remain in the separate upstream-tracking
 [ghidra-firmware-utils](https://github.com/codeandsolder/ghidra-firmware-utils) fork.
 
 ## Build and verify
 
-Ghidra 12.2, Java 25 and the shared Gradle 9.1.0 wrapper:
+Ghidra 12.2, Java 25 and the repository-pinned [Gradle wrapper](gradle/wrapper/gradle-wrapper.properties):
 
 ```sh
 ./gradlew --no-daemon -PghidraInstallDir=/path/to/ghidra packageExtensions
 ```
 
-Qualcomm ZIPs are in `qualcomm/dist/`, MediaTek ZIPs in `mediatek/dist/`.
+Extension ZIPs are in `qualcomm/dist/`, `mediatek/dist/` and `intel/dist/`.
 Use `-ProcksdbPlatform=linux64`, `win64` or `osx` to select the MDDB native
-runtime (default is the build host). Qualcomm does not bundle RocksDB.
-Install either or both through Ghidra's extension manager.
+runtime (default is the build host). Qualcomm and Intel do not bundle RocksDB.
+Install the modules independently through Ghidra's extension manager.
 
 The Ghidra-independent `core/` library and CLI build without the SDK:
 
@@ -57,20 +63,3 @@ Review the changed checksums against Maven Central and run the release dry run:
 ```sh
 ci/package-release.sh /path/to/ghidra /path/to/empty/output
 ```
-
-### Intel Wi-Fi
-
-See [Intel Wi-Fi firmware extension](intel/README.md) for TLV container inspection and mapping.
-
-### Legacy MediaTek FM ASIP evidence
-
-`mtk-mddb fm-asip <image.bin> <execution-word-address|coefficients>` parses
-the inclusive little-endian 16-bit word-address range and reports a provisional
-linear instruction-boundary/control-flow index or the legacy eight-slot
-coefficient hook table. Storage and execution addresses are separate.
-For MT6628 ROM use execution base `0`; for verified MT6627/28/30/31 legacy
-patches use `0x4000` (storage header begins at `0x2000`). Coefficient mode
-preserves the control/version words and all slots, including inactive or
-duplicate entries. The index is not a full ISA decoder or reachable-code
-analysis: unclassified words are not assigned invented semantics, and
-targets outside the supplied image are explicitly reported.

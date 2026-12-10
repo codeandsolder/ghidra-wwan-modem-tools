@@ -17,6 +17,7 @@ configure(extensions) {
         source = fileTree('ghidra_scripts') { include '**/*.java' }
         classpath = sourceSets.main.compileClasspath + sourceSets.main.output
         destinationDirectory = layout.buildDirectory.dir('ghidra-script-classes')
+        javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(25) }
         options.encoding = 'UTF-8'
     }
     tasks.named('check') { dependsOn 'compileGhidraScripts' }
