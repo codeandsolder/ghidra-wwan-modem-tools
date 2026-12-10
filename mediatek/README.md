@@ -29,7 +29,7 @@ Download the release zip matching the machine running Ghidra:
 In Ghidra 12.2:
 
 1. **File → Install Extensions...**
-2. Add/select the downloaded `mtk-mddb-tools-ghidra-12.2-*.zip`.
+2. Add/select the downloaded `mtk-mddb-tools-<release>-ghidra-12.2-<platform>.zip`.
 3. Restart Ghidra.
 4. If necessary, enable **MediaTek MDDB** in **File → Configure...**.
 5. Use **Tools → MediaTek MDDB → Open EDB...** from CodeBrowser.
