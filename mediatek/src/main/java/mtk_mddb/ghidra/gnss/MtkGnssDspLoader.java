@@ -170,6 +170,16 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 migration.blockCount(), migration.wordsPerBlock(), migration.sourceDataWord(),
                 migration.destinationPointerWord(), migration.savedControlWord(), migration.migrationControlWord()));
         }
+        for (var output : timing.timingOutputs()) {
+            Address address = code.getAddress(2L * output.codeWord());
+            labelEntry(program, address, "gnss_timing_output_" + Integer.toHexString(output.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Receiver timing output: epoch matches DATA:%04x/%04x (low word first), offsets DATA:%04x/%04x, "
+                + "width DATA:%04x, mode DATA:%04x. Programs DATA:5040/5041 (18-bit offset and control), "
+                + "DATA:5042/5043 (32-bit duration). Clock calculation %s; physical clock and pin routing unverified.",
+                output.firstEpochDataWord(), output.secondEpochDataWord(), output.firstPhaseDataWord(),
+                output.secondPhaseDataWord(), output.widthCodeDataWord(), output.modeDataWord(), output.clock()));
+        }
         for (var inference : timing.inferredRomServices()) {
             program.getListing().setComment(code.getAddress(2L * inference.callWord()), CommentType.EOL,
                 String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
