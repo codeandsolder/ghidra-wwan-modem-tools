@@ -91,3 +91,14 @@ rg -q "MIPS_PDR_FIXTURE_PASS" "$work/mips-pdr.log" || { cat "$work/mips-pdr.log"
     -scriptPath "$script_dir" -postScript VerifyDbmdxImport.java \
     > "$work/dbmdx.log" 2>&1 || { cat "$work/dbmdx.log"; exit 1; }
 rg -q "DBMDX_MAP_FIXTURE_PASS" "$work/dbmdx.log" || { cat "$work/dbmdx.log"; exit 1; }
+
+# WMT Bluetooth dual segment import, compressed PICUS dictionary, and call annotations.
+"$java" "$script_dir/../../../core/src/test/java/mtk_mddb/core/WmtBluetoothFixture.java" "$work/synthetic.wmtbt"
+"$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
+    "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
+    -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
+    ghidra.app.util.headless.AnalyzeHeadless "$work/project" WMTBT \
+    -import "$work/synthetic.wmtbt" -loader MtkWmtBtLoader -noanalysis \
+    -scriptPath "$script_dir" -postScript VerifyMtkWmtBtImport.java \
+    > "$work/wmtbt.log" 2>&1 || { cat "$work/wmtbt.log"; exit 1; }
+rg -q "MTK_WMT_BT_IMPORT_OK" "$work/wmtbt.log" || { cat "$work/wmtbt.log"; exit 1; }

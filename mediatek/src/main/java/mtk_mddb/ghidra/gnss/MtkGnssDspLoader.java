@@ -26,6 +26,10 @@ import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
+import mtk_mddb.core.GnssFrontendAnalysis;
+import mtk_mddb.core.GnssFrontendAccessAnalysis;
+import mtk_mddb.core.GnssCorrelationAnalysis;
+import mtk_mddb.core.GnssNavigationAnalysis;
 
 /** Load a structurally identified standalone GNSS DSP container. */
 public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
@@ -116,6 +120,10 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
             annotateCompensation(program, code, GnssCaptureAnalysis.analyze(decoded, image.loadAddress()));
             annotateTiming(program, code, GnssTimingAnalysis.analyze(decoded, image.loadAddress()));
             annotateCarrier(program, code, GnssCarrierAnalysis.analyze(decoded, image.loadAddress()));
+            annotateFrontend(program, code, GnssFrontendAnalysis.analyze(decoded, image.loadAddress()));
+            annotateFrontendAccess(program, code, GnssFrontendAccessAnalysis.analyze(decoded, image.loadAddress()));
+            annotateCorrelation(program, code, GnssCorrelationAnalysis.analyze(decoded, image.loadAddress()));
+            annotateNavigation(program, code, GnssNavigationAnalysis.analyze(decoded, image.loadAddress()));
         } catch (LockException | MemoryConflictException | AddressOverflowException
                 | InvalidInputException | IllegalArgumentException e) {
             throw new IOException("Cannot import GNSS DSP container", e);
@@ -170,6 +178,16 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 migration.blockCount(), migration.wordsPerBlock(), migration.sourceDataWord(),
                 migration.destinationPointerWord(), migration.savedControlWord(), migration.migrationControlWord()));
         }
+        for (var output : timing.timingOutputs()) {
+            Address address = code.getAddress(2L * output.codeWord());
+            labelEntry(program, address, "gnss_timing_output_" + Integer.toHexString(output.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Receiver timing output: epoch matches DATA:%04x/%04x (low word first), offsets DATA:%04x/%04x, "
+                + "width DATA:%04x, mode DATA:%04x. Programs DATA:5040/5041 (18-bit offset and control), "
+                + "DATA:5042/5043 (32-bit duration). Clock calculation %s; physical clock and pin routing unverified.",
+                output.firstEpochDataWord(), output.secondEpochDataWord(), output.firstPhaseDataWord(),
+                output.secondPhaseDataWord(), output.widthCodeDataWord(), output.modeDataWord(), output.clock()));
+        }
         for (var inference : timing.inferredRomServices()) {
             program.getListing().setComment(code.getAddress(2L * inference.callWord()), CommentType.EOL,
                 String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
@@ -203,6 +221,96 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
                 String.format(Locale.ROOT, "Homologous call-chain inference: ROM:%04x %s (body not loaded)",
                     inference.romWord(), inference.role()));
         }
+    }
+
+    private static void annotateFrontend(Program program, AddressSpace code,
+            List<GnssFrontendAnalysis.HistogramVote> votes) throws InvalidInputException {
+        for (var vote : votes) {
+            Address address = code.getAddress(2L * vote.codeWord());
+            program.getSymbolTable().createLabel(address, "gnss_frontend_histogram_vote_"
+                + Integer.toHexString(vote.codeWord()), SourceType.IMPORTED);
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Counter sum DATA:%s; gain feedback votes against PAGE:%02x +/- PAGE:%02x and PAGE:%02x. "
+                + "Complementary counters: %s, threshold offset: %s. Physical ADC width and signal routing unknown.",
+                hexWords(vote.counterWords()), vote.centerOffset(), vote.firstMarginOffset(),
+                vote.secondMarginOffset(), hexWords(vote.complementaryCounterWords()),
+                vote.complementaryLimitOffset() == null ? "none" : Integer.toHexString(vote.complementaryLimitOffset())));
+        }
+    }
+
+    private static void annotateFrontendAccess(Program program, AddressSpace code,
+            GnssFrontendAccessAnalysis.Result access) throws InvalidInputException {
+        for (var port : access.indirectPorts()) {
+            int bits = port.readDataWords().size() * 16;
+            Address read = code.getAddress(2L * port.readCodeWord());
+            Address write = code.getAddress(2L * port.writeCodeWord());
+            labelEntry(program, read, "gnss_indirect_read_" + bits + "_" + Integer.toHexString(port.readCodeWord()));
+            labelEntry(program, write, "gnss_indirect_write_" + bits + "_" + Integer.toHexString(port.writeCodeWord()));
+            String protocol = String.format(Locale.ROOT,
+                "Indirect control register port: command DATA:%04x, busy DATA:%04x mask %04x, "
+                + "timeout %d, fault DATA:%04x mask %04x. Physical RF address map unverified.",
+                port.commandDataWord(), port.poll().statusDataWord(), port.poll().busyMask(),
+                port.poll().timeoutIterations(), port.poll().faultDataWord(), port.poll().faultMask());
+            program.getListing().setComment(read, CommentType.PLATE, protocol + String.format(Locale.ROOT,
+                " Read prefix %04x, trigger DATA:%04x, result DATA:%s.",
+                port.readPrefix(), port.readTriggerDataWord(), hexWords(port.readDataWords())));
+            program.getListing().setComment(write, CommentType.PLATE, protocol + String.format(Locale.ROOT,
+                " Write prefix %04x, data DATA:%s.", port.writePrefix(), hexWords(port.writeDataWords())));
+        }
+        for (var selector : access.selectors()) {
+            Address address = code.getAddress(2L * selector.codeWord());
+            labelEntry(program, address, "gnss_result_selector_" + Integer.toHexString(selector.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Indexed receiver-result selector from group PAGE:%02x and index r2. Callers write DATA:%04x. "
+                + "Group-four remap: %s. Physical tap meanings unverified.",
+                selector.groupOffset(), selector.selectorDataWord(), selector.groupFourRemap()));
+        }
+    }
+
+    private static void annotateCorrelation(Program program, AddressSpace code,
+            GnssCorrelationAnalysis.Result correlation) throws InvalidInputException {
+        for (var blend : correlation.blends()) {
+            Address address = code.getAddress(2L * blend.codeWord());
+            labelEntry(program, address, "gnss_correlation_blend_" + Integer.toHexString(blend.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Code-phase-dependent signed correlation correction. PAGE:%02x controls 512/1024 denominator "
+                + "with mask %04x; phase PAGE:%02x; PAGE:%02x mask %04x selects input or difference.",
+                blend.signalFlagsOffset(), blend.signalMask(), blend.phaseOffset(), blend.modeOffset(), blend.modeMask()));
+        }
+        for (var peak : correlation.peakCorrections()) {
+            Address address = code.getAddress(2L * peak.codeWord());
+            program.getSymbolTable().createLabel(address, "gnss_correlation_peak_correction_"
+                + Integer.toHexString(peak.codeWord()), SourceType.IMPORTED);
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Seven-bin peak correction block: results DATA:%04x, center index 3+PAGE:%02x, "
+                + "background PAGE:%02x, noise threshold DATA:%04x, phase step PAGE:%02x, accumulator PAGE:%02x. "
+                + "Physical tap spacing unverified.",
+                peak.resultDataWord(), peak.centerIndexOffset(), peak.backgroundOffset(), peak.thresholdDataWord(),
+                peak.phaseStepOffset(), peak.phaseAccumulatorOffset()));
+        }
+    }
+
+    private static void annotateNavigation(Program program, AddressSpace code,
+            GnssNavigationAnalysis.Result navigation) throws InvalidInputException {
+        for (var transpose : navigation.deinterleavers()) {
+            Address address = code.getAddress(2L * transpose.codeWord());
+            labelEntry(program, address, "gnss_inav_deinterleave_" + Integer.toHexString(transpose.codeWord()));
+            program.getListing().setComment(address, CommentType.PLATE, String.format(Locale.ROOT,
+                "Galileo I/NAV-compatible soft-symbol transpose: 240 four-bit symbols, 30 columns, eight rows. "
+                + "Input DATA:%04x, output DATA:%04x, each indexed by PAGE:%02x times 60 words.",
+                transpose.inputDataWord(), transpose.outputDataWord(), transpose.channelOffset()));
+        }
+        for (var call : navigation.inferredDecoderCalls()) {
+            program.getListing().setComment(code.getAddress(2L * call.callWord()), CommentType.EOL,
+                String.format(Locale.ROOT, "Candidate resident Viterbi step ROM:%04x: input DATA:%04x, "
+                    + "64 metric words at %04x, 128 companion words at %04x, state at %04x. ROM body not loaded.",
+                    call.targetWord(),call.inputDataWord(),call.metricDataWord(),
+                    call.candidateSurvivorDataWord(),call.stateDataWord()));
+        }
+    }
+
+    private static String hexWords(List<Integer> words) {
+        return String.join("/", words.stream().map(Integer::toHexString).toList());
     }
 
     private static void labelEntry(Program program, Address address, String name) throws InvalidInputException {

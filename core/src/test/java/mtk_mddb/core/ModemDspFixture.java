@@ -158,6 +158,13 @@ public final class ModemDspFixture {
             words.putInt(0x2b0 + 4 * i,
                 0x40000001 | ((clears[i][1] - 1) << 14) | (clears[i][0] << 9));
         }
+        // Direct/indirect scalar-element moves, including bank 1, high bank 2
+        // selectors, aliasing of index and destination/source, and large slots.
+        byte[] elementOps = HexFormat.of().parseHex("413394c14053cdc141189ec1407003c141eff84141eff94141cffe4141fff341");
+        System.arraycopy(elementOps, 0, data, 0x2c8, elementOps.length);
+        // Original A0 <- A1 plus high-index address copy, then two-address transfers.
+        byte[] addressOps = HexFormat.of().parseHex("40008520407099205fece0925402dc93580860fc");
+        System.arraycopy(addressOps, 0, data, 0x2e8, addressOps.length);
         return data;
     }
 

@@ -58,6 +58,8 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyVectorPopcount(pmem.getAddress(0x270), pmem.getAddress(0x280));
             verifyVectorTransfers(pmem.getAddress(0x298));
             verifyVectorClear(pmem.getAddress(0x2b0));
+            verifyVectorElements(pmem.getAddress(0x2c8));
+            verifyVectorAddresses(pmem.getAddress(0x2e8));
         }
         println("MTK_MODEM_IMPORT_OK " + group);
     }
@@ -472,6 +474,8 @@ public class VerifyMtkModemImport extends GhidraScript {
         int fallback;
         int[] transfer;
         final int[] vrf = new int[4096];
+        record Element(int format, int slot, int index) {}
+        final java.util.Map<Element, Integer> elements = new java.util.HashMap<>();
 
         @PcodeUserop
         public int vu_read(int bank, int index) {
@@ -492,6 +496,34 @@ public class VerifyMtkModemImport extends GhidraScript {
         @PcodeUserop
         public void vu_vrf_write(int index, int value) {
             vrf[index] = value;
+        }
+
+        @PcodeUserop
+        public int vu_element_read(int format, int slot, int index) {
+            return elements.get(new Element(format, slot, index));
+        }
+
+        @PcodeUserop
+        public void vu_element_write(int format, int slot, int index, int value) {
+            elements.put(new Element(format, slot, index), value);
+        }
+
+        @PcodeUserop
+        public void vu_indexed_load_unknown(int stream, int count, int addressA, int addressB,
+                int control, int pointerA, int pointerB) {
+            transfer = new int[] {0x92, stream, count, addressA, addressB, control, pointerA, pointerB};
+        }
+
+        @PcodeUserop
+        public void vu_indexed_store_unknown(int stream, int count, int addressA, int addressB,
+                int control, int pointerA, int pointerB) {
+            transfer = new int[] {0x93, stream, count, addressA, addressB, control, pointerA, pointerB};
+        }
+
+        @PcodeUserop
+        public void vu_transfer_unknown(int count, int addressA, int addressB,
+                int control, int pointerA, int pointerB) {
+            transfer = new int[] {0xfc, count, addressA, addressB, control, pointerA, pointerB};
         }
 
         @PcodeUserop
@@ -613,6 +645,120 @@ public class VerifyMtkModemImport extends GhidraScript {
                     throw new IllegalStateException("Vector clear corrupted element " + index);
                 }
             }
+        }
+    }
+
+    private void verifyVectorElements(Address start) throws Exception {
+        disassemble(start);
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = new VectorState();
+
+        // Distinct formats remain separate until their physical relationship is known.
+        var c1Direct = new VectorState.Element(0xc1, 5, 7);
+        var wordDirect = new VectorState.Element(0x41, 30, 31);
+        for (int value : new int[] {0, 0x80000000, -1, 0x12345678, 0x87654321}) {
+            state.elements.put(c1Direct, value);
+            state.registers[0][3] = 0x10203040;
+            executeVector(thread, state, start, "vget_c1");
+            if (state.registers[1][3] != value || state.registers[0][3] != 0x10203040) {
+                throw new IllegalStateException("Bank 1 element read selected the wrong scalar register");
+            }
+
+            // Write a different value and verify only the selected logical element changes.
+            state.registers[1][3] = ~value;
+            state.elements.put(new VectorState.Element(0xc1, 5, 8), 0x11223344);
+            executeVector(thread, state, start.add(4), "vput_c1");
+            if (state.elements.get(c1Direct) != ~value
+                    || state.elements.get(new VectorState.Element(0xc1, 5, 8)) != 0x11223344) {
+                throw new IllegalStateException("Scalar to vector move changed the wrong element");
+            }
+
+            // Index and destination alias. Read the original index before overwriting it.
+            int index = 97;
+            state.registers[1][1] = index;
+            state.elements.put(new VectorState.Element(0xc1, 7, index), value);
+            executeVector(thread, state, start.add(8), "vgetx_c1");
+            if (state.registers[1][1] != value) {
+                throw new IllegalStateException("Indirect move lost the original aliased index");
+            }
+            // Index and scalar source alias too, with an index outside the five-bit immediate field.
+            state.registers[0][0] = 63;
+            executeVector(thread, state, start.add(12), "vputx_c1");
+            if (state.elements.get(new VectorState.Element(0xc1, 7, 63)) != 63) {
+                throw new IllegalStateException("Indirect move truncated the scalar index or source");
+            }
+
+            state.elements.put(wordDirect, value);
+            state.registers[0][15] = 0x11223344;
+            executeVector(thread, state, start.add(16), "vget_41");
+            if (state.registers[2][15] != value || state.registers[0][15] != 0x11223344) {
+                throw new IllegalStateException("Bank 2 element read selected the wrong scalar register");
+            }
+            state.registers[2][15] = ~value;
+            executeVector(thread, state, start.add(20), "vput_41");
+            if (state.elements.get(wordDirect) != ~value) {
+                throw new IllegalStateException("Bank 2 element write lost its scalar source");
+            }
+
+            // Different index and value banks; use full 32-bit index data, not a truncated selector.
+            state.registers[1][15] = 0x12345678;
+            var indirect = new VectorState.Element(0x41, 31, 0x12345678);
+            state.elements.put(indirect, value);
+            executeVector(thread, state, start.add(24), "vgetx_41");
+            if (state.registers[2][14] != value) {
+                throw new IllegalStateException("Bank 2 indirect read lost its index");
+            }
+            state.registers[2][14] = ~value;
+            executeVector(thread, state, start.add(28), "vputx_41");
+            if (state.elements.get(indirect) != ~value
+                    || state.registers[1][15] != 0x12345678) {
+                throw new IllegalStateException("Bank 2 indirect write changed index state or wrong element");
+            }
+        }
+    }
+
+    private void executeVector(ghidra.pcode.emu.PcodeThread<byte[]> thread, VectorState state,
+            Address address, String mnemonic) throws Exception {
+        var instruction = getInstructionAt(address);
+        if (instruction == null || !mnemonic.equals(instruction.getMnemonicString())) {
+            throw new IllegalStateException("Incorrect vector decode at " + address);
+        }
+        thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), state);
+    }
+
+    private void verifyVectorAddresses(Address start) throws Exception {
+        disassemble(start);
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = new VectorState();
+        for (int i = 0; i < 8; i++) {
+            state.registers[8][i] = 0xa0000000 + i * 0x1004;
+            state.registers[6][i] = 0x20000000 + i * 17;
+        }
+        var original = state.registers[8].clone();
+        executeVector(thread, state, start, "vmovaddr");
+        executeVector(thread, state, start.add(4), "vmovaddr");
+        original[0] = original[1];
+        original[7] = original[6];
+        if (!java.util.Arrays.equals(original, state.registers[8])) {
+            throw new IllegalStateException("Address copies lost descriptor bits or changed unrelated registers");
+        }
+
+        executeVector(thread, state, start.add(8), "vload92");
+        int[] load = {0x92, 31, 7, 7, 6, 0x20000077, original[7], original[6]};
+        if (!java.util.Arrays.equals(load, state.transfer)) {
+            throw new IllegalStateException("Two-address load lost operands or copied descriptor");
+        }
+        executeVector(thread, state, start.add(12), "vstore93");
+        int[] store = {0x93, 28, 5, 6, 1, 0x20000055, original[6], original[1]};
+        if (!java.util.Arrays.equals(store, state.transfer)) {
+            throw new IllegalStateException("Two-address store lost operands");
+        }
+        executeVector(thread, state, start.add(16), "vtransferfc");
+        int[] transfer = {0xfc, 6, 3, 4, 0x20000066, original[3], original[4]};
+        if (!java.util.Arrays.equals(transfer, state.transfer)) {
+            throw new IllegalStateException("Two-address transfer lost count or either address");
         }
     }
 

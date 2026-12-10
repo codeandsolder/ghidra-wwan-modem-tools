@@ -583,3 +583,29 @@ merge operands and record boundaries terminate inference. The Ghidra
 loader annotates both exact masks and partially resolved field updates.
 The unresolved bits are candidate writable fields, not observed changes
 or measured hardware behavior.
+
+### Legacy WMT SOC1_0 Bluetooth NDS32 firmware
+
+Open `soc1_0_ram_bt_*_hdr.bin` with **MediaTek WMT SOC1_0 Bluetooth NDS32**
+for the legacy segmented format. The loader validates the 48-byte WMT header,
+48-byte descriptor, segment extents, padding and NDS32 entry stubs. The
+descriptor starts at the header-derived EMI patch address; code starts after
+it. Local code and initialized data have distinct descriptor-provided
+addresses. When the NDS32 initializer's direct call, descending copy loop and
+zero-fill loop validate, the loader also maps the relocated EMI data and
+zero-initialized memory, leaving stored data and descriptors non-executable.
+The GP-relative local zero-fill range and global-pointer value are inferred
+from the descriptor's data/BSS adjacency and corroborating retained absolute
+address high halves. The loader imports that BSS and GP context only when the
+startup and address evidence agree. The build trailer is metadata, not code.
+An embedded PICUS XZ dictionary, if present, is decompressed with bounded
+memory and output size, and saved in program options. Duplicate IDs are
+preserved.
+
+After autoanalysis, run `AnnotateWmtBluetoothLogs.java`. It identifies log
+wrapper candidates from distinct embedded diagnostic IDs reaching the third
+argument of direct calls, requires a high matching proportion and multiple
+distinct non-system IDs, and annotates the call sites with diagnostic names.
+Only local straight-line immediate definitions are used; unresolved or
+ambiguous reaching definitions are not guessed. This supports the verified
+SOC1_0 Bluetooth container, not every later MediaTek Bluetooth firmware.

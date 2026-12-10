@@ -14,16 +14,17 @@ import mtk_mddb.ghidra.gnss.MtkGnssLibraryFileSystem;
 
 public class VerifyMtkGnssImport extends GhidraScript {
     private static final String SAT_REGISTER = "SAT";
+    private static final String CODE_SPACE = "CODE";
     private static final String DATA_SPACE = "DATA";
     @Override protected void run() throws Exception {
         require(MtkGnssDspLoader.LANGUAGE.equals(currentProgram.getLanguageID().getIdAsString()), "language");
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         var data = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var memory = currentProgram.getMemory();
         var start = code.getAddress(0x10000);
         require(start.getAddressableWordOffset() == 0x8000, "word address");
         require(memory.getShort(start) == (short) 0x4180, "decoded first instruction");
-        require(memory.getBlock(start).getSize() == 1448, "code extent");
+        require(memory.getBlock(start).getSize() == Files.size(Path.of(getScriptArgs()[1])) - 8, "code extent");
         require(memory.getBlock(data.getAddress(0)).getSize() == 0x20000, "data logical extent");
         require(!memory.getBlock(data.getAddress(0)).isInitialized(), "data is unknown");
         require(memory.getBlock(code.getAddress(0x246)) == null, "resident ROM must remain unmapped");
@@ -66,7 +67,11 @@ public class VerifyMtkGnssImport extends GhidraScript {
             .startsWith("gnss_phase_discriminator"), "discriminator label");
         require(!currentProgram.getSymbolTable().isExternalEntryPoint(code.getAddress(2L * 0x8260)),
             "discriminator is internal");
+        verifyRoutine(code.getAddress(2L * 0x82d4), "timing_output");
+        verifyTimingOutput();
         verifyCarrierTracking();
+        verifyFrontend(Integer.parseInt(getScriptArgs()[2]));
+        verifyCorrelation(Integer.parseInt(getScriptArgs()[3]));
         File library = new File(getScriptArgs()[0]);
         byte[] expected = Files.readAllBytes(Path.of(getScriptArgs()[1]));
         var service = FileSystemService.getInstance();
@@ -166,7 +171,7 @@ public class VerifyMtkGnssImport extends GhidraScript {
     }
 
     private void verifyPredicatedDelaySlots() throws Exception {
-        var code = currentProgram.getAddressFactory().getAddressSpace("CODE");
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
         for (int i = 0; i < 4; i++) {
             int entry = 0x81d6 + 3 * i;
             disassemble(code.getAddress(2L * entry));
@@ -183,6 +188,265 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 } finally {
                     emu.dispose();
                 }
+            }
+        }
+    }
+
+    private void verifyFrontend(int base) throws Exception {
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
+        verifyRoutine(code.getAddress(2L * base), "indirect_read_16");
+        verifyRoutine(code.getAddress(2L * (base + 13)), "indirect_write_16");
+        verifyRoutine(code.getAddress(2L * (base + 24)), "indirect_read_32");
+        verifyRoutine(code.getAddress(2L * (base + 40)), "indirect_write_32");
+        verifyIndirectPorts(base);
+        int selector = base + 78;
+        verifyRoutine(code.getAddress(2L * selector), "result_selector");
+        for (int group = 0; group < 7; group++) {
+            for (int tap = 0; tap < 7; tap++) {
+                var emu = emulator(selector);
+                try {
+                    put(emu, 0, group);
+                    emu.writeRegister("r2", BigInteger.valueOf(tap));
+                    execute(emu);
+                    int expected = (Math.max(group - 2, 0) * 6 + group + tap) << 8;
+                    if (group == 4) {
+                        expected = switch (tap) {
+                            case 2 -> 0xc00;
+                            case 3 -> 0xb00;
+                            case 5 -> 0xf00;
+                            case 6 -> 0xe00;
+                            default -> expected;
+                        };
+                    }
+                    require(emu.readRegister("a0").intValue() == expected, "result selector");
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+        int vote = selector + 39;
+        Address voteAddress = code.getAddress(2L * vote);
+        require(currentProgram.getSymbolTable().getPrimarySymbol(voteAddress).getName()
+            .startsWith("gnss_frontend_histogram_vote_"), "histogram label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(voteAddress), "histogram internal block");
+        disassemble(voteAddress);
+        verifyHistogramVote(vote);
+    }
+
+    private void verifyIndirectPorts(int base) throws Exception {
+        for (int entry : new int[]{base, base + 13, base + 24, base + 40}) {
+            boolean wide = entry >= base + 24;
+            boolean reading = entry == base || entry == base + 24;
+            int busy = wide ? 1 : 16;
+            for (int status : new int[]{0, busy, wide ? 16 : 1}) {
+                var emu = emulator(entry);
+                try {
+                    emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                    emu.writeRegister("a0", BigInteger.valueOf(0x35));
+                    emu.writeRegister("r0", BigInteger.valueOf(0x1234));
+                    emu.writeRegister("r1", BigInteger.valueOf(0x5678));
+                    put(emu, 0x4900, status);
+                    put(emu, 0x4903, 0xabcd);
+                    put(emu, 0x4993, 0x789a);
+                    put(emu, 0x4994, 0xbcde);
+                    put(emu, 0x64, 0x20);
+                    execute(emu);
+                    require(get(emu, 0x64) == (status == busy ? 0x24 : 0x20), "busy timeout fault");
+                    if (wide) {
+                        require(get(emu, 0x4990) == ((reading ? 0xb000 : 0xa000) | 0x35), "wide command");
+                        if (reading) {
+                            require(emu.readRegister("r0").intValue() == 0x789a
+                                && emu.readRegister("r1").intValue() == 0xbcde, "wide read result");
+                            require(get(emu, 0x4992) == 0, "wide read trigger");
+                        } else {
+                            require(get(emu, 0x4991) == 0x1234 && get(emu, 0x4992) == 0x5678, "wide write data");
+                        }
+                    } else {
+                        require(get(emu, 0x4901) == ((reading ? 0x9500 : 0x8500) | 0x35), "narrow command");
+                        if (reading) {
+                            require(get(emu, 0x4902) == 0
+                                && emu.readRegister("r0").intValue() == 0xabcd, "narrow read result");
+                        } else {
+                            require(get(emu, 0x4902) == 0x1234, "narrow write data");
+                        }
+                    }
+                } finally {
+                    emu.dispose();
+                }
+            }
+        }
+    }
+
+    private void verifyHistogramVote(int entry) throws Exception {
+        for (int sum : new int[]{0, 5800, 5900, 6000, 6100, 6200, 10000}) {
+            for (int other : new int[]{0, 409, 410}) {
+                for (int gate : new int[]{0, 1}) {
+                    var emu = emulator(entry);
+                    try {
+                        emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                        emu.writeRegister("r2", BigInteger.valueOf(gate));
+                        emu.writeRegister("b0", BigInteger.valueOf(0x12345678));
+                        put(emu, 0xa6, 6000);
+                        put(emu, 0xa7, 100);
+                        put(emu, 0xa8, 200);
+                        put(emu, 0xae, 409);
+                        putPair(emu, 0xac, 0x98765432);
+                        int[] selected = {0x50e1, 0x50e2, 0x50e5, 0x50e6};
+                        int[] complement = {0x50e0, 0x50e3, 0x50e4, 0x50e7};
+                        for (int i = 0; i < 4; i++) {
+                            put(emu, selected[i], (sum+i)/4);
+                            put(emu, complement[i], (other+i)/4);
+                        }
+                        execute(emu);
+                        int expected = (sum <= 5900 ? 1 : 0) + (sum <= 5800 ? 1 : 0)
+                            - (sum >= 6100 ? 1 : 0) - (sum >= 6200 ? 1 : 0);
+                        int epoch = expected >= 0 ? 0x12345678 : 0x98765432;
+                        if (expected < 0 && gate != 0 && other > 409) {
+                            expected = 0;
+                        }
+                        require(emu.readRegister("a0").shortValue() == expected, "histogram feedback vote");
+                        require(pair(emu,0xac) == epoch, "histogram epoch update");
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyCorrelation(int base) throws Exception {
+        var code = currentProgram.getAddressFactory().getAddressSpace(CODE_SPACE);
+        verifyRoutine(code.getAddress(2L * base), "correlation_blend");
+        verifyCorrelationBlend(base);
+        int peak = base + 21;
+        Address peakAddress = code.getAddress(2L * peak);
+        require(currentProgram.getSymbolTable().getPrimarySymbol(peakAddress).getName()
+            .startsWith("gnss_correlation_peak_correction_"), "peak correction label");
+        require(!currentProgram.getSymbolTable().isExternalEntryPoint(peakAddress), "peak is internal");
+        disassemble(peakAddress);
+        verifyPeakCorrection(peak);
+        int deinterleave = peak + 67;
+        verifyRoutine(code.getAddress(2L * deinterleave), "inav_deinterleave");
+        verifyDeinterleave(deinterleave);
+    }
+
+    private void verifyCorrelationBlend(int entry) throws Exception {
+        for (int flags : new int[]{0, 32}) {
+            int denominator = flags == 0 ? 512 : 1024;
+            for (int mode : new int[]{0, 128}) {
+                for (int phase : new int[]{-1, 0, 1, 255, 511, 513, 1024, 2048}) {
+                    for (int value : new int[]{-12001, 12001}) {
+                        var emu = emulator(entry);
+                        try {
+                            emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                            emu.writeRegister("a0", BigInteger.valueOf(value));
+                            emu.writeRegister("y0", BigInteger.valueOf(4001));
+                            put(emu, 4, flags);
+                            put(emu, 0x25, mode);
+                            put(emu, 0xc, phase);
+                            execute(emu);
+                            int y = mode == 0 ? 4001 : value - 4001;
+                            int weight = Math.abs(denominator - phase) - denominator;
+                            int expected = value + Math.floorDiv(weight*y,denominator);
+                            require(emu.readRegister("a0").intValue() == expected, "correlation blend");
+                        } finally {
+                            emu.dispose();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyPeakCorrection(int entry) throws Exception {
+        for (int center : new int[]{0, 900, 1500, 2200}) {
+            for (int peak = 0; peak < 7; peak++) {
+                for (int background : new int[]{0, 995}) {
+                    var emu = emulator(entry);
+                    try {
+                        emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+                        put(emu, 0x85, 0);
+                        put(emu, 0x8a, background);
+                        put(emu, 0x12, 200);
+                        put(emu, 0x87, 1000);
+                        put(emu, 0x56, 1);
+                        for (int i = 0; i < 7; i++) {
+                            put(emu, 0x9f6+i,i==3?center:i==peak?1000:10);
+                        }
+                        int repeat = 0;
+                        for (int i=0;i<120 && emu.readRegister("pc").intValue()!=0x8000;i++) {
+                            int pc=emu.readRegister("pc").intValue();
+                            require(emu.step(monitor), "peak emulator: " + emu.getLastError());
+                            if (pc == entry+12) {
+                                repeat++;
+                                if (repeat < 7) {
+                                    emu.writeRegister("pc",BigInteger.valueOf(entry+11));
+                                }
+                            }
+                        }
+                        require(emu.readRegister("pc").intValue()==0x8000, "peak returned");
+                        boolean accepted = Math.abs(peak-3)<=2 && peak!=3 && background<=994 && center<=2000;
+                        if (Math.abs(peak-3)==1) {
+                            accepted &= 990 > (center>>2);
+                        }
+                        require(get(emu,0x87)==1000+(accepted?(peak-3)*100:0), "peak phase correction");
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyDeinterleave(int entry) throws Exception {
+        for (int channel : new int[]{0, 1, 7}) {
+            var emu = emulator(entry);
+            try {
+                emu.writeRegister(SAT_REGISTER,BigInteger.ONE);
+                for (String reg : new String[]{"mod2","cfgi","cfgj","EPI","EPJ"}) {
+                    emu.writeRegister(reg,BigInteger.ZERO);
+                }
+                put(emu,0x1a,channel);
+                int[] input = new int[240];
+                var random = new java.util.Random(17L+channel);
+                for (int i=0;i<input.length;i++) {
+                    input[i]=random.nextInt(16);
+                }
+                for (int i=0;i<60;i++) {
+                    int word=0;
+                    for (int j=0;j<4;j++) {
+                        word=(word<<4)|input[4*i+j];
+                    }
+                    put(emu,0x3193+60*channel+i,word);
+                    put(emu,0x3427+60*channel+i,0);
+                }
+                int inner=0;
+                int outer=0;
+                for (int i=0;i<20000 && emu.readRegister("pc").intValue()!=0x8000;i++) {
+                    int pc=emu.readRegister("pc").intValue();
+                    require(emu.step(monitor),"deinterleave emulator: "+emu.getLastError());
+                    if (pc==entry+45) {
+                        inner++;
+                        if (inner<8) {
+                            emu.writeRegister("pc",BigInteger.valueOf(entry+25));
+                        }
+                    }
+                    if (pc==entry+52) {
+                        outer++;
+                        if (outer<30) {
+                            emu.writeRegister("pc",BigInteger.valueOf(entry+21));
+                            inner=0;
+                        }
+                    }
+                }
+                require(emu.readRegister("pc").intValue()==0x8000,"deinterleaver returned");
+                for (int i=0;i<240;i++) {
+                    int word=get(emu,0x3427+60*channel+i/4);
+                    int actual=(word>>>(12-4*(i%4)))&15;
+                    require(actual==input[i%8*30+i/8],"deinterleaved symbol order");
+                }
+            } finally {
+                emu.dispose();
             }
         }
     }
@@ -391,6 +655,65 @@ public class VerifyMtkGnssImport extends GhidraScript {
                 }
             }
         }
+    }
+
+    private void verifyTimingOutput() throws Exception {
+        for (int period : new int[]{16368, 16548, 32736}) {
+            for (int width : new int[]{0, 1, 100, 999}) {
+                for (int phase : new int[]{0, 1, 0x7fff, 0xffff, 0x1ffff}) {
+                    for (int slot = 0; slot < 3; slot++) {
+                        checkTimingOutput(period, width, phase, slot);
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkTimingOutput(int period, int width, int phase, int slot) throws Exception {
+        var emu = emulator(0x82d4);
+        try {
+            emu.writeRegister(SAT_REGISTER, BigInteger.ONE);
+            emu.writeRegister("S", BigInteger.ZERO);
+            int epoch = 0x123456;
+            int mode = slot & 1;
+            putPair(emu, 2, epoch + slot);
+            put(emu, 0x5026, period - 1);
+            int epochAdjustment = width == 999 ? 1 : 0;
+            putLittlePair(emu, 0xc34, epoch + epochAdjustment);
+            putLittlePair(emu, 0xc36, epoch + epochAdjustment + 1);
+            put(emu, 0xc38, width);
+            put(emu, 0xc39, mode);
+            putLittlePair(emu, 0xc3a, phase);
+            putLittlePair(emu, 0xc3c, phase + 1);
+            for (int i = 0; i < 4; i++) {
+                put(emu, 0x5040 + i, 0x1234 + i);
+            }
+            execute(emu);
+            if (slot == 2) {
+                for (int i = 0; i < 4; i++) {
+                    require(get(emu, 0x5040 + i) == 0x1234 + i, "unmatched epoch leaves hardware unchanged");
+                }
+            } else {
+                int triple = 3 * period;
+                int effectiveWidth = width == 999 ? 1 : width;
+                int effectiveMode = width == 999 ? 1 : mode;
+                long offset = (long) (phase + slot) * ((triple + 2) / 4) / 32768;
+                long duration = effectiveWidth == 0 ? triple / 4 - 1
+                    : 2L * (triple & 0xffff) * effectiveWidth - 1;
+                require(get(emu, 0x5040) == (0x9234 | (effectiveMode << 14) | (int) (offset >>> 16)),
+                    "timing output control and high offset");
+                require(get(emu, 0x5041) == (offset & 0xffff), "timing output low offset");
+                require(get(emu, 0x5042) == duration >>> 16, "timing output high duration");
+                require(get(emu, 0x5043) == (duration & 0xffff), "timing output low duration");
+            }
+        } finally {
+            emu.dispose();
+        }
+    }
+
+    private void putLittlePair(EmulatorHelper emu, int address, int value) throws Exception {
+        put(emu, address, value);
+        put(emu, address + 1, value >>> 16);
     }
 
     private static void require(boolean condition, String detail) {

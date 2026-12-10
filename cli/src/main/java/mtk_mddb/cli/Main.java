@@ -3,6 +3,7 @@ package mtk_mddb.cli;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,13 +21,19 @@ import mtk_mddb.core.DbmdxFilters;
 import mtk_mddb.core.DbmdxArithmetic;
 import mtk_mddb.core.DbmdxOperands;
 import mtk_mddb.core.DbmdxRegisterAccess;
+import mtk_mddb.core.FmAsipFirmware;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
 import mtk_mddb.core.GnssDspRoutines;
 import mtk_mddb.core.GnssTimingAnalysis;
 import mtk_mddb.core.GnssCarrierAnalysis;
+import mtk_mddb.core.GnssFrontendAnalysis;
+import mtk_mddb.core.GnssFrontendAccessAnalysis;
+import mtk_mddb.core.GnssCorrelationAnalysis;
+import mtk_mddb.core.GnssNavigationAnalysis;
 import mtk_mddb.core.MddbDatabase;
 import mtk_mddb.core.ModemDspFirmware;
+import mtk_mddb.core.Mips16References;
 import mtk_mddb.core.LegacyLted;
 import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
@@ -46,6 +53,7 @@ public final class Main {
           mtk-mddb dbmdx-info <image.bin>
           mtk-mddb dbmdx-rechecksum <image.bin> <new-image.bin>
           mtk-mddb dbmdx-sinc5 <even-averaging-factor>
+          mtk-mddb fm-asip <image.bin> <execution-word-address|coefficients>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
           mtk-mddb modem-dsp <md1dsp>
@@ -54,6 +62,7 @@ public final class Main {
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
           mtk-mddb modem-dsp-flow <md1dsp> <0|1>
           mtk-mddb modem-dsp-diagnostics <md1dsp> <0|1>
+          mtk-mddb mips16-refs <image> <file-start> <file-end> <virtual-start> <le|be> <jal|jalx|lui> <value>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
           mtk-mddb lted-query <input.EDB|DATAA.bin> <text> [limit]
           mtk-mddb lted-traces <input.EDB|DATAA.bin> <text> [limit]
@@ -83,12 +92,14 @@ public final class Main {
                 case "connac" -> connac(args, out);
                 case "dbmdx-info", "dbmdx-rechecksum" -> dbmdx(args, out);
                 case "dbmdx-sinc5" -> dbmdxSinc5(args, out);
+                case "mips16-refs" -> mips16References(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
+                case "fm-asip" -> fmAsip(args, out);
                 default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
             };
         } catch (IllegalArgumentException e) {
@@ -99,6 +110,24 @@ public final class Main {
             err.println(e.getMessage());
             return 1;
         }
+    }
+
+    private static int mips16References(String[] args, PrintStream out) throws IOException {
+        if (args.length != 8) {
+            throw new IllegalArgumentException("Expected image, file range, virtual start, byte order, kind and value");
+        }
+        ByteOrder order = switch (args[5]) {
+            case "le" -> ByteOrder.LITTLE_ENDIAN;
+            case "be" -> ByteOrder.BIG_ENDIAN;
+            default -> throw new IllegalArgumentException("Expected le or be");
+        };
+        var kind = Mips16References.Kind.valueOf(args[6].toUpperCase(Locale.ROOT));
+        var result = Mips16References.find(Files.readAllBytes(Path.of(args[1])),
+            Integer.decode(args[2]), Integer.decode(args[3]), Long.decode(args[4]),
+            order, kind, Long.decode(args[7]));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(result));
+        return 0;
     }
 
     private static int legacyLted(String[] args, PrintStream out) throws IOException {
@@ -235,7 +264,9 @@ public final class Main {
     private record GnssImageSummary(int offset, int wordCount, int loadAddress, int entryAddress, int key,
             List<GnssDspRoutines.Match> routines, List<GnssDspRoutines.BitPhaseLayout> bitPhaseLayouts,
             GnssCaptureAnalysis.Result oscillatorCompensation, GnssTimingAnalysis.Result timing,
-            GnssCarrierAnalysis.Result carrierTracking) {}
+            GnssCarrierAnalysis.Result carrierTracking, List<GnssFrontendAnalysis.HistogramVote> frontendVotes,
+            GnssFrontendAccessAnalysis.Result frontendAccess, GnssCorrelationAnalysis.Result correlation,
+            GnssNavigationAnalysis.Result navigation) {}
 
     private static int gnssDsp(String[] args, PrintStream out) throws IOException {
         if (args.length != 2) {
@@ -250,7 +281,11 @@ public final class Main {
                 image.entryAddress(), image.key(), analysis.routines(), analysis.bitPhaseLayouts(),
                 GnssCaptureAnalysis.analyze(decoded, image.loadAddress()),
                 GnssTimingAnalysis.analyze(decoded, image.loadAddress()),
-                GnssCarrierAnalysis.analyze(decoded, image.loadAddress())));
+                GnssCarrierAnalysis.analyze(decoded, image.loadAddress()),
+                GnssFrontendAnalysis.analyze(decoded, image.loadAddress()),
+                GnssFrontendAccessAnalysis.analyze(decoded, image.loadAddress()),
+                GnssCorrelationAnalysis.analyze(decoded, image.loadAddress()),
+                GnssNavigationAnalysis.analyze(decoded, image.loadAddress())));
         }
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(images));
@@ -304,6 +339,19 @@ public final class Main {
             "sar_filters", DbmdxFilters.inspect(source, image),
             "register_accesses", DbmdxRegisterAccess.inspect(source, image),
             "arithmetic", arithmetic, "operands", DbmdxOperands.inspect(source, image, arithmetic));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(report));
+        return 0;
+    }
+
+    private static int fmAsip(String[] args, PrintStream out) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("Expected FM image and execution address or coefficients");
+        }
+        var image = FmAsipFirmware.parse(Files.readAllBytes(Path.of(args[1])));
+        var report = "coefficients".equals(args[2])
+            ? FmAsipFirmware.coefficients(image)
+            : FmAsipFirmware.analyze(image, Integer.decode(args[2]));
         out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting().create().toJson(report));
         return 0;

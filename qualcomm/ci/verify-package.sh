@@ -53,6 +53,7 @@ for required in \
   vnaolte/ghidra/qcom/HexagonDiagnosticPackets.class \
   vnaolte/ghidra/unisoc/UnisocImageLayout.class \
   vnaolte/ghidra/unisoc/Tl420Image.class \
+  vnaolte/ghidra/unisoc/Tl420MaskEffects.class \
   vnaolte/ghidra/unisoc/UnisocImageFileSystem.class \
   vnaolte/ghidra/xmm/HuaweiXmmImage.class \
   vnaolte/ghidra/xmm/HuaweiXmmFileSystem.class \

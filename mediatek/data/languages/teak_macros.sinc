@@ -1,14 +1,14 @@
 # ---------------------------------------------------------------------------------------------------
-# Accumulator arithmetic.  Accumulator values travel as 8 byte quantities that hold the 40 bit value
+# Accumulator arithmetic.  Accumulator values travel as 8 byte quantities that hold the 36-bit value
 # sign extended, like the reference model.
 # ---------------------------------------------------------------------------------------------------
 
-macro SignExt40(v)
+macro SignExtAcc(v)
 {
-    v = (v << 24) s>> 24;
+    v = (v << 28) s>> 28;
 }
 
-# zero, negative, extension and normalization flags of a 40 bit value
+# zero, negative, extension and normalization flags of a 36-bit value
 macro AccFlags(v)
 {
     Z = (v == 0);
@@ -55,12 +55,14 @@ macro GetSatAccNoFlag(out, acc)
 
 macro SetAccAndFlag(acc, v)
 {
+    SignExtAcc(v);
     AccFlags(v);
     acc = v:5;
 }
 
 macro SatAndSetAccAndFlag(acc, v)
 {
+    SignExtAcc(v);
     AccFlags(v);
     if (SATA != 0) goto <ns>;
     SatAcc(v);
@@ -71,33 +73,33 @@ macro SatAndSetAccAndFlag(acc, v)
 # r = a + b, r = a - b with carry (C), overflow (V) and the latched overflow (VL)
 macro AddAcc(r, a, b)
 {
-    local am:8 = a & 0xffffffffff;
-    local bm:8 = b & 0xffffffffff;
+    local am:8 = a & 0xfffffffff;
+    local bm:8 = b & 0xfffffffff;
     local t:8 = am + bm;
-    C = t[40,1];
+    C = t[36,1];
     local ov:8 = (~(am ^ bm)) & (am ^ t);
-    V = ov[39,1];
+    V = ov[35,1];
     VL = VL | V;
-    r = (t << 24) s>> 24;
+    r = (t << 28) s>> 28;
 }
 
 macro SubAcc(r, a, b)
 {
-    local am:8 = a & 0xffffffffff;
-    local bm:8 = b & 0xffffffffff;
+    local am:8 = a & 0xfffffffff;
+    local bm:8 = b & 0xfffffffff;
     local t:8 = am - bm;
-    C = t[40,1];
+    C = t[36,1];
     local ov:8 = (am ^ bm) & (am ^ t);
-    V = ov[39,1];
+    V = ov[35,1];
     VL = VL | V;
-    r = (t << 24) s>> 24;
+    r = (t << 28) s>> 28;
 }
 
 # ---------------------------------------------------------------------------------------------------
 # Products
 # ---------------------------------------------------------------------------------------------------
 
-# the product register as a 40 bit value after the product shifter
+# the product register as a 36-bit value after the product shifter
 macro P40(r, p, pe, ps)
 {
     local v:8 = zext(p) | (zext(pe) << 32);
@@ -413,57 +415,72 @@ macro ArpFields(ui, uj, stepi, stepj, offi, offj, rn, si, sj)
 }
 
 # ---------------------------------------------------------------------------------------------------
-# Shifter: value (40 bit sign extended in 8 bytes) shifted by the signed amount sv (positive: left) into dest
+# 36-bit Oak-compatible arithmetic and logical shifter. Accumulator containers
+# remain five bytes: bits 39:36 are copies of bit 35, not independent state.
 # ---------------------------------------------------------------------------------------------------
-macro ShiftBus40(dest, value, sv)
+macro ShiftBusAcc(dest, value, sv)
 {
-    local vm:8 = value & 0xffffffffff;
-    local osign:1 = vm[39,1];
+    local source:8 = value;
+    SignExtAcc(source);
+    local vm:8 = source & 0xfffffffff;
+    local osign:1 = vm[35,1];
     local sh:8 = 0;
     local ext:8 = 0;
     if (sv s< 0) goto <right>;
-    if (sv >= 40) goto <bigl>;
+    if (sv == 0) goto <zero>;
+    if (sv >= 36) goto <bigl>;
     if (S != 0) goto <lsh>;
-    sh = zext(sv) + 24;
-    ext = (vm << sh) s>> sh;
-    V = (value != ext);
+    sh = zext(sv) + 28;
+    ext = (source << sh) s>> sh;
+    V = (source != ext);
     VL = VL | V;
   <lsh>
     vm = vm << zext(sv);
-    C = vm[40,1];
+    C = vm[36,1];
+    goto <tail>;
+  <zero>
+    C = 0;
+    if (S != 0) goto <tail>;
+    V = 0;
     goto <tail>;
   <bigl>
-    if (S != 0) goto <bigl2>;
+    C = 0;
+    if (sv != 36) goto <biglflags>;
+    C = vm[0,1];
+  <biglflags>
+    if (S != 0) goto <biglresult>;
     V = (vm != 0);
     VL = VL | V;
-  <bigl2>
+  <biglresult>
     vm = 0;
-    C = 0;
     goto <tail>;
   <right>
     local nsv:8 = zext(0 - sv);
-    if (nsv >= 40) goto <bigr>;
+    if (nsv >= 36) goto <bigr>;
     local tb:8 = vm >> (nsv - 1);
     C = tb[0,1];
-    vm = vm >> nsv;
-    if (S != 0) goto <tail>;
-    sh = nsv + 24;
-    vm = (vm << sh) s>> sh;
+    if (S != 0) goto <logicalright>;
+    vm = source s>> nsv;
     V = 0;
+    goto <tail>;
+  <logicalright>
+    vm = vm >> nsv;
     goto <tail>;
   <bigr>
-    if (S != 0) goto <bigr2>;
+    if (S != 0) goto <bigrlogical>;
     V = 0;
-    C = vm[39,1];
-    vm = 0;
-    if (C == 0) goto <tail>;
-    vm = 0xffffffffff;
+    C = osign;
+    vm = source s>> 35;
     goto <tail>;
-  <bigr2>
-    vm = 0;
+  <bigrlogical>
     C = 0;
+    if (nsv != 36) goto <bigrzero>;
+    C = osign;
+  <bigrzero>
+    vm = 0;
   <tail>
-    local res:8 = (vm << 24) s>> 24;
+    local res:8 = vm;
+    SignExtAcc(res);
     AccFlags(res);
     if (S != 0) goto <done>;
     if (SATA != 0) goto <done>;
@@ -477,12 +494,12 @@ macro ShiftBus40(dest, value, sv)
     dest = res:5;
 }
 
-# number of leading sign bits below the sign of a 40 bit value, minus 8
-macro Exp40(out, v)
+# number of leading sign bits below the sign of a 36-bit value, minus 4
+macro ExpAcc(out, v)
 {
-    local sg:8 = (v >> 39) & 1;
+    local sg:8 = (v >> 35) & 1;
     local cnt:2 = 0;
-    local bt:8 = 38;
+    local bt:8 = 34;
   <loop>
     local cb:8 = (v >> bt) & 1;
     if (cb != sg) goto <done>;
@@ -491,5 +508,5 @@ macro Exp40(out, v)
     bt = bt - 1;
     goto <loop>;
   <done>
-    out = cnt - 8;
+    out = cnt - 4;
 }
