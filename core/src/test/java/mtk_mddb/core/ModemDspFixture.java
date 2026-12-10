@@ -85,6 +85,10 @@ public final class ModemDspFixture {
         byte[] pairs = HexFormat.of().parseHex("4c00ac51a03f80004c10a1838000a03f"
             + "4000202f0f1234010d56781180008000");
         System.arraycopy(pairs, 0, data, 0xe0, pairs.length);
+        // Distinct extended arithmetic and division opcodes; ordinary arithmetic
+        // and udiv remain implemented while unverified forms must not lie.
+        byte[] arithmetic = HexFormat.of().parseHex("0402e3210403e3210affff210b000121040dd201040dc2010400e321a03f");
+        System.arraycopy(arithmetic, 0, data, 0x100, arithmetic.length);
         // Three nested loops: count one register per level. Middle count is r6.
         byte[] nested = HexFormat.of().parseHex("1cc010021ce00a061cc00404861186128613a03f");
         System.arraycopy(nested, 0, data, 0x180, nested.length);
