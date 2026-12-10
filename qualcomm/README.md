@@ -653,11 +653,27 @@ encodes an address-register selector in bits 2:0 and signed five-bit
 adjustment in bits 8:4. Inverse adjustment sequences independently
 corroborate the signed field. 5B00/5B40 families are AND_R/OR_R, supported
 by peripheral bit-mask read/modify/write sequences. MOV_R, AND_R and
-OR_R have result-only p-code; INDEX_A, ADD_ADDR, INC_R and CLR_WIDE
-are candidate disassembly mnemonics without p-code. Flags, increment
-overflow, address wrapping, and actual wide-register arithmetic remain
-unresolved. The packaged smoke test covers all register combinations
-and 736 arithmetic result cases.
+OR_R have result-only p-code. INC_R models its non-overflow result;
+CLR_WIDE still has no p-code. LDA, SET_A, GET_A, INDEX_A and ADD_ADDR
+preserve logical address dataflow within the corroborated unsigned
+16-bit address range. Address wrapping, signed index extension, and
+out-of-range transfers are opaque rather than truncated. Low-half
+LDI8 immediates (0..127) have exact result p-code; high-half values
+retain their encoded immediate through an opaque sign-extension
+operation. LDI_STEP models the observed steps 0 and 1 and preserves
+other values through an opaque operation.
+
+Scalar direct primary/alternate reads and writes preserve their
+logical word address and source/result through distinct-domain
+userops, not a guessed physical memory space. Mode-6 indirect scalar
+transfers use the original address, then update the corresponding A
+register by the corresponding I register (observed steps 0/1);
+other addressing modes, wrapping, and increment representations remain
+unresolved. The userops do not establish physical bank mapping or
+peripheral ordering. Wide memory transfers are still unimplemented.
+The packaged smoke test exercises the inferred scalar operations,
+logical memory domains and address boundaries, including all register
+selectors, without claiming physical DSP execution.
 
 `ExportUnisocXdspStaticStores.java snapshot.raw report.tsv [--annotate]`
 

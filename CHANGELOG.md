@@ -39,6 +39,9 @@
 - Improve Ghidra microMIPS and RISC-V decoding via separately documented
   processor patches.
 
+- Recover XDSP logical scalar memory and address-register dataflow,
+  retaining opaque results for unresolved immediate, bank and wrap semantics.
+
 ### Build and reliability
 
 - Update the Gradle wrapper, dependencies and shared CI policy.

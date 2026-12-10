@@ -16,6 +16,40 @@ define pcodeop xdsp_condition;
 define pcodeop xdsp_alu_overflow;
 define pcodeop xdsp_return_target;
 define pcodeop xdsp_interrupt_return_target;
+# Logical word-addressed memory domains, not mapped byte addresses.
+define pcodeop xdsp_read_word;
+define pcodeop xdsp_write_word;
+define pcodeop xdsp_imm8_unknown;
+define pcodeop xdsp_address_unknown;
+define pcodeop xdsp_step_unknown;
+define pcodeop xdsp_address_read_unknown;
+define pcodeop xdsp_address_set_unknown;
+
+# The recovered address arithmetic is exact within the unsigned 16-bit
+# logical address range. Wrapping, bank selection and signed index
+# extension outside that range have not been independently established.
+macro adjust_address(destination, delta) {
+    local old:4 = destination;
+    local change:4 = delta;
+    local next:8 = zext(old) + sext(change);
+    if old > 0xffff || next > 0xffff goto <unknown>;
+    destination = next:4;
+    goto <done>;
+    <unknown>
+    destination = xdsp_address_unknown(old, change);
+    <done>
+}
+
+# Mode 6 post-modifies using the paired increment register. Only the
+# observed steps 0 and 1 have established interpretation.
+macro postmodify_address(destination, increment) {
+    if increment > 1 goto <unknown>;
+    adjust_address(destination, increment);
+    goto <done>;
+    <unknown>
+    destination = xdsp_address_unknown(destination, increment);
+    <done>
+}
 
 define token opword (16)
     raw=(0,15) hex
@@ -34,6 +68,7 @@ define token opword (16)
     special=(0,4)
     special_bank=(3,4)
     low3=(0,2)
+    mode=(0,2)
     reg0=(0,2)
     reg3=(3,5)
     reg6=(6,8)
@@ -91,6 +126,7 @@ define token opword (16)
     xaddr6=(6,8)
     channel3=(3,5)
     imm8=(3,10) hex
+    step6=(6,8)
     count8=(0,7) hex
     cond_abs=(3,5)
     cc_abs=(3,5)
@@ -116,7 +152,7 @@ define token extra (16)
 
 attach variables [ reg0 reg3 reg5 reg6 reg_long lane_dst shift_scalar_dst shift_scalar_src alu_dst ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
-attach variables [ incr0 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
+attach variables [ incr0 step6 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach names [ wide0 wide3 wide_move_dst wide_move_src ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
@@ -173,16 +209,48 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :REP_I count8,repeat_end,repeat_flag is high8=0xd0 & count8 ; repeat_end & repeat_flag unimpl
 # Data operations: deliberately unimplemented until operand widths, flags and
 # bank semantics are characterized. LDI20 exposes the raw combined field.
-:LDI8 reg0,imm8 is high5=0xf & reg0 & imm8 unimpl
+# Low-half immediates have an independently established value. The
+# high bit may select sign extension; do not assume zero extension.
+:LDI8 reg0,imm8 is high5=0xf & reg0 & imm8 {
+    if imm8:4 >= 0x80 goto <unknown>;
+    reg0 = imm8;
+    goto <done>;
+    <unknown>
+    reg0 = xdsp_imm8_unknown(imm8:4);
+    <done>
+}
 :LDI20 reg_long,imm20 is ldi20_prefix=0xe0 & reg_long & imm20 { reg_long=imm20; }
-:LD reg0,extension is high13=0x1400 & reg0 ; extension unimpl
-:ST extension,reg0 is high13=0x1420 & reg0 ; extension unimpl
-:LDA addr0,extension is high13=0x1440 & addr0 ; extension unimpl
-:LDI_STEP incr0,extension is high13=0x1441 & incr0 ; extension unimpl
+:LD reg0,extension is high13=0x1400 & reg0 ; extension { reg0 = xdsp_read_word(0:1, extension:4); }
+:ST extension,reg0 is high13=0x1420 & reg0 ; extension { xdsp_write_word(0:1, extension:4, reg0); }
+:LDA addr0,extension is high13=0x1440 & addr0 ; extension { addr0 = extension; }
+:LDI_STEP incr0,extension is high13=0x1441 & incr0 ; extension {
+    if extension:4 > 1 goto <unknown>;
+    incr0 = extension;
+    goto <done>;
+    <unknown>
+    incr0 = xdsp_step_unknown(extension:4);
+    <done>
+}
 # Mode 7 adds the index register to the address rather than loading it.
-:INDEX_A addr6,reg3 is high7=0x64 & addr6 & reg3 & low3=7 unimpl
-:ADD_ADDR addr0,delta5 is high7=0x60 & delta_bit3=0 & addr0 & delta5 unimpl
+:INDEX_A addr6,reg3 is high7=0x64 & addr6 & reg3 & low3=7 {
+    if reg3 > 0xffff goto <unknown>;
+    adjust_address(addr6, reg3);
+    goto <done>;
+    <unknown>
+    addr6 = xdsp_address_unknown(addr6, reg3);
+    <done>
+}
+:ADD_ADDR addr0,delta5 is high7=0x60 & delta_bit3=0 & addr0 & delta5 { adjust_address(addr0, delta5:4); }
+# Only mode 6 is corroborated by the recovered constant-store analysis.
+:LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & mode=6 & low3 & step6 {
+    reg3 = xdsp_read_word(0:1, addr6);
+    postmodify_address(addr6, step6);
+}
 :LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 unimpl
+:ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & mode=6 & low3 & step6 {
+    xdsp_write_word(0:1, addr6, reg3);
+    postmodify_address(addr6, step6);
+}
 :ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 unimpl
 # Wide indirect and direct families, including independently regenerated Q19
 # complex tables. Width/ordering of the physical wide memory is not assumed.
@@ -190,8 +258,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :ST_WIDE_IND addr6,wide3,low3 is high7=0x67 & wide3 & addr6 & low3 unimpl
 :LD_WIDE wide0,extension is high13=0x1410 & wide0 ; extension unimpl
 :ST_WIDE extension,wide0 is high13=0x1430 & wide0 ; extension unimpl
-:LD_ALT reg0,extension is high13=0x140f & reg0 ; extension unimpl
-:ST_ALT extension,reg0 is high13=0x142f & reg0 ; extension unimpl
+:LD_ALT reg0,extension is high13=0x140f & reg0 ; extension { reg0 = xdsp_read_word(1:1, extension:4); }
+:ST_ALT extension,reg0 is high13=0x142f & reg0 ; extension { xdsp_write_word(1:1, extension:4, reg0); }
 :LD_WIDE_ALT wide0,extension is high13=0x141f & wide0 ; extension unimpl
 :ST_WIDE_ALT extension,wide0 is high13=0x143f & wide0 ; extension unimpl
 # Separate peripheral transaction address selector and channel. Data latch
@@ -280,8 +348,22 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     <done>
     alu_dst=result & 0xfffff;
 }
-:SET_A addr0,reg5 is high8=0xc2 & special_bank=0 & addr0 & reg5 unimpl
-:GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 unimpl
+:SET_A addr0,reg5 is high8=0xc2 & special_bank=0 & addr0 & reg5 {
+    if reg5 > 0xffff goto <unknown>;
+    addr0 = reg5;
+    goto <done>;
+    <unknown>
+    addr0 = xdsp_address_set_unknown(reg5);
+    <done>
+}
+:GET_A reg5,addr0 is high8=0xc3 & special_bank=0 & reg5 & addr0 {
+    if addr0 > 0xffff goto <unknown>;
+    reg5 = addr0;
+    goto <done>;
+    <unknown>
+    reg5 = xdsp_address_read_unknown(addr0);
+    <done>
+}
 :SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
 :GET_SR reg5,special is high8=0xc3 & reg5 & special unimpl
 # Copies corroborated by the register dump; identical selectors increment.
