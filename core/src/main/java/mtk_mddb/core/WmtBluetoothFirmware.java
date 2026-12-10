@@ -17,6 +17,7 @@ import org.tukaani.xz.SingleXZInputStream;
 /** Legacy SOC1_0 WMT Bluetooth RAM image, not the later mt76 patch container. */
 public final class WmtBluetoothFirmware {
     private static final int HEADER_BYTES = 48;
+    public static final int BUILD_DATE_BYTES = 16;
     private static final int DESCRIPTOR_BYTES = 48;
     private static final int DATA_OFFSET = HEADER_BYTES + DESCRIPTOR_BYTES;
     private static final int MAX_DIAGNOSTICS = 16 * 1024 * 1024;
@@ -67,12 +68,20 @@ public final class WmtBluetoothFirmware {
         return target;
     }
 
+    private static String buildDate(byte[] source) {
+        return new String(source, 0, BUILD_DATE_BYTES, StandardCharsets.US_ASCII).replace("\u0000", "");
+    }
+
+    /** Cheap header gate; full descriptor and entry validation still happens in parse. */
+    public static boolean matchesHeader(byte[] prefix) {
+        return prefix.length >= BUILD_DATE_BYTES && buildDate(prefix).matches("[0-9]{14,16}");
+    }
+
     public static Image parse(byte[] source) {
         if (source.length < DATA_OFFSET + 24) {
             throw new IllegalArgumentException("Truncated WMT Bluetooth image");
         }
-        String build = new String(source, 0, 16, StandardCharsets.US_ASCII).replace("\u0000", "");
-        if (!build.matches("[0-9]{14,16}")) {
+        if (!matchesHeader(source)) {
             throw new IllegalArgumentException("Invalid WMT build date");
         }
         var b = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
@@ -118,7 +127,7 @@ public final class WmtBluetoothFirmware {
         var emi = new Region(DATA_OFFSET, (int) emiSize, base, emiEntry);
         var local = new Region(start, (int) localCodeSize, localBase, localEntry);
         var localData = new DataRegion(start + (int) localCodeSize, (int) localDataSize, localDataBase);
-        return new Image(build, address, emi, local, localData, trailer, dictionary,
+        return new Image(buildDate(source), address, emi, local, localData, trailer, dictionary,
             initialization(source, emi), localInitialization(source, local, localData));
     }
 
