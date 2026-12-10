@@ -35,18 +35,7 @@ class MddbSearchTest {
 
         List<MddbSearchResult> matches;
         try (MddbDatabase db = MddbDatabase.open(path)) {
-            Thread.currentThread().interrupt();
-            try {
-                assertThrows(java.util.concurrent.CancellationException.class,
-                    () -> db.search("aa", List.of(), 500));
-                assertThrows(java.util.concurrent.CancellationException.class,
-                    () -> db.compareRaw(db));
-                assertThrows(java.util.concurrent.CancellationException.class,
-                    () -> db.compareSemanticEnums(db));
-            } finally {
-                // Clear the test thread's interrupt flag before reuse.
-                Thread.interrupted();
-            }
+            assertInterruptedOperationsCancel(db);
             matches = db.search("aa", List.of(), 500);
         }
         assertEquals(500, matches.size());
@@ -68,5 +57,20 @@ class MddbSearchTest {
         assertArrayEquals(value, matches.getLast().value());
         assertArrayEquals(key, matches.getLast().key());
         assertEquals("aaaa", MddbDatabase.renderContext(matches.getFirst(), 2, 2));
+    }
+
+    private static void assertInterruptedOperationsCancel(MddbDatabase db) {
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(java.util.concurrent.CancellationException.class,
+                () -> db.search("aa", List.of(), 500));
+            assertThrows(java.util.concurrent.CancellationException.class,
+                () -> db.compareRaw(db));
+            assertThrows(java.util.concurrent.CancellationException.class,
+                () -> db.compareSemanticEnums(db));
+        } finally {
+            // Clear the test thread's interrupt flag before reuse.
+            Thread.interrupted();
+        }
     }
 }

@@ -980,3 +980,10 @@ The latter recognize corroborated ordered and shifted operand layouts: the
 16-bit complement mask may appear after the store-shaped words. They are
 sequence annotations, not unconditional stores or resolved branch semantics.
 No vendor firmware is redistributed.
+
+CWE extraction accepts at most 64 nested container levels and 100,000 indexed
+entries. Compressed leaf output (including any preserved executable header)
+must fit in an unsigned 32-bit byte extent; an oversized expansion fails
+instead of returning a truncated file. Component names must be safe four-byte
+ASCII identifiers. These are parser resource limits, not claims about the
+format's hardware limits.

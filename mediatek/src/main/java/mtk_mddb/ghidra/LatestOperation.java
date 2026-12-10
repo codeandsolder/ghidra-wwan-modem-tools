@@ -2,6 +2,7 @@ package mtk_mddb.ghidra;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
@@ -13,6 +14,16 @@ import javax.swing.SwingWorker;
 final class LatestOperation {
     private SwingWorker<Void, Void> current;
     private boolean closed;
+    private final Executor completionExecutor;
+
+    LatestOperation() {
+        this(SwingUtilities::invokeLater);
+    }
+
+    /** Completion executor must dispatch onto the EDT. */
+    LatestOperation(Executor completionExecutor) {
+        this.completionExecutor = completionExecutor;
+    }
 
     boolean isClosed() {
         return closed;
@@ -44,8 +55,8 @@ final class LatestOperation {
                 // successfully opened resource that still needs to be disposed.
                 var result = new FutureTask<>(work);
                 result.run();
-                SwingUtilities.invokeLater(() -> {
-                    boolean active = current == this && !closed;
+                completionExecutor.execute(() -> {
+                    boolean active = equals(current) && !closed;
                     if (active) {
                         current = null;
                     }

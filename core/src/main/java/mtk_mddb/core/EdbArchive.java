@@ -166,17 +166,20 @@ public final class EdbArchive {
         try (ByteArrayInputStream raw = new ByteArrayInputStream(blob, at + 5, section.compressedSize() - 5);
                 LZMAInputStream lzma = new LZMAInputStream(raw, -1, (byte) prop, (int) dictionary)) {
             lzma.enableRelaxedEndCondition();
-            byte[] decoded = new byte[section.uncompressedSize()];
-            int cursor = 0;
-            while (cursor < decoded.length) {
-                OperationCancellation.check();
-                int count = lzma.read(decoded, cursor, Math.min(64 * 1024, decoded.length - cursor));
-                if (count < 0) {
-                    break;
+            // Keep incremental allocation: a bogus large declared size must not
+            // allocate the entire output before the decoder has produced it.
+            var cancellable = new java.io.FilterInputStream(lzma) {
+                @Override public int read() throws IOException {
+                    OperationCancellation.check();
+                    return super.read();
                 }
-                cursor += count;
-            }
-            if (cursor != decoded.length || lzma.read() != -1) {
+                @Override public int read(byte[] b, int off, int len) throws IOException {
+                    OperationCancellation.check();
+                    return super.read(b, off, Math.min(len, 64 * 1024));
+                }
+            };
+            byte[] decoded = cancellable.readNBytes(section.uncompressedSize());
+            if (decoded.length != section.uncompressedSize() || cancellable.read() != -1) {
                 throw new IOException(section.name() + ": decoded length disagrees with descriptor");
             }
             return decoded;
