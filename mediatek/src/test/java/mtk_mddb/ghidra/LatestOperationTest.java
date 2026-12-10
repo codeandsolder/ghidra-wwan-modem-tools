@@ -76,9 +76,7 @@ class LatestOperationTest {
         var failures = new AtomicInteger();
         var discarded = new AtomicInteger();
         var success = new AtomicInteger();
-        SwingUtilities.invokeAndWait(() -> scope.start(() -> {
-            throw new java.io.IOException("bad database");
-        }, value -> success.incrementAndGet(), e -> failures.incrementAndGet(), value -> discarded.incrementAndGet()));
+        SwingUtilities.invokeAndWait(() -> scope.start(LatestOperationTest::failOpen, value -> success.incrementAndGet(), e -> failures.incrementAndGet(), value -> discarded.incrementAndGet()));
         Runnable failed = completions.poll(10, TimeUnit.SECONDS);
         assertNotNull(failed);
         SwingUtilities.invokeAndWait(failed);
@@ -95,5 +93,9 @@ class LatestOperationTest {
         assertEquals(1, discarded.get());
         assertEquals(0, success.get());
         assertEquals(1, failures.get());
+    }
+
+    private static String failOpen() throws java.io.IOException {
+        throw new java.io.IOException("bad database");
     }
 }

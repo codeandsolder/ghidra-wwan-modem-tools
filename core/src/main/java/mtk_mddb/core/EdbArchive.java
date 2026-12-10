@@ -168,7 +168,7 @@ public final class EdbArchive {
             lzma.enableRelaxedEndCondition();
             // Keep incremental allocation: a bogus large declared size must not
             // allocate the entire output before the decoder has produced it.
-            var cancellable = new java.io.FilterInputStream(lzma) {
+            try (var cancellable = new java.io.FilterInputStream(lzma) {
                 @Override public int read() throws IOException {
                     OperationCancellation.check();
                     return super.read();
@@ -177,12 +177,13 @@ public final class EdbArchive {
                     OperationCancellation.check();
                     return super.read(b, off, Math.min(len, 64 * 1024));
                 }
-            };
-            byte[] decoded = cancellable.readNBytes(section.uncompressedSize());
-            if (decoded.length != section.uncompressedSize() || cancellable.read() != -1) {
-                throw new IOException(section.name() + ": decoded length disagrees with descriptor");
+            }) {
+                byte[] decoded = cancellable.readNBytes(section.uncompressedSize());
+                if (decoded.length != section.uncompressedSize() || cancellable.read() != -1) {
+                    throw new IOException(section.name() + ": decoded length disagrees with descriptor");
+                }
+                return decoded;
             }
-            return decoded;
         }
     }
 
