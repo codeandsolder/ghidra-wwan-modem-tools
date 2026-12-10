@@ -1,0 +1,190 @@
+--- mipsmicro.sinc
++++ mipsmicro.sinc
+@@ -38,6 +38,7 @@
+   mic_rd32_11=(11,15)
+   mic_rd32_0=(0,4)
+ 
++  mic_cp0_num=(0,4)
+   mic_rs32_0=(0,4)
+   mic_rs32_0a=(0,4)
+   mic_rs32_0b=(0,4)
+@@ -400,8 +401,8 @@
+ 
+ EXT_SA9: val					is micb_sa9 [ val = micb_sa9+1; ] { export *[const]:1 val; }
+ 
+-DIDISP:							is mic_rs32_0=0 {}
+-DIDISP: mic_rs32_0				is mic_rs32_0 {}
++DIDISP:							is mic_rs32_0=0 { local ignored:$(REGSIZE) = 0; export ignored; }
++DIDISP: mic_rs32_0				is mic_rs32_0 { export mic_rs32_0; }
+ 
+ RTIMP:							is mic_rt32_5=31 {}
+ RTIMP: mic_rt32_5", "			is mic_rt32_5 {}
+@@ -412,19 +413,25 @@
+ SIZEQLG: val					is micb_size & micb_pos [ val = micb_size + 1 - micb_pos + 32; ] { export *[const]:1 val; }
+ POSHI: val						is micb_pos [ val = micb_pos+32; ] { export *[const]:1 val; }
+ 
+-CPSEL:							is micb_sel=0 {}
+-CPSEL: ", "micb_sel				is micb_sel {}
++# System-register transfer destinations discard writes to GPR zero.
++MIC_CP_DST: mic_rt32_5 is mic_rt32_5 { export mic_rt32_5; }
++MIC_CP_DST: mic_rt32_5 is mic_rt32_5 & mic_rt32_5=0 { local ignored:$(REGSIZE) = 0; export ignored; }
++MIC_CP_SRC: mic_rt32_5 is mic_rt32_5 { export mic_rt32_5; }
++MIC_CP_SRC: mic_rt32_5 is mic_rt32_5 & mic_rt32_5=0 { export 0:$(REGSIZE); }
+ 
+-STYPE:							is mic_stype=0 {}
+-STYPE: val						is mic_stype [ val = mic_stype << 0; ] {}
++CPSEL:							is micb_sel=0 { export 0:1; }
++CPSEL: ", "micb_sel				is micb_sel { export *[const]:1 micb_sel; }
++
++STYPE:							is mic_stype=0 { export 0:1; }
++STYPE: val						is mic_stype [ val = mic_stype << 0; ] { export *[const]:1 val; }
+ 
+ SDB16: mic_code4				is mic_code4 & REL6=0	{ export *[const]:1 mic_code4; }
+ SDB16: mic_code4r6				is mic_code4r6 & REL6=1 { export *[const]:1 mic_code4r6; }
+ 
+ SA32: val						is micb_sa [ val = micb_sa+32; ] { export *[const]:1 val; }
+ 
+-COP2CC:							is mic_cc=0 {}
+-COP2CC: val", "					is mic_cc [ val = mic_cc << 0; ] {}
++COP2CC:							is mic_cc=0 { export 0:1; }
++COP2CC: val", "					is mic_cc [ val = mic_cc << 0; ] { export *[const]:1 val; }
+ 
+ LOAD_S8:						is ext_t4=8 {}
+ LOAD_S8:						is ext_t4 { MemSrcCast(s8,tsp); tsp = tsp+$(REGSIZE); }
+@@ -799,10 +806,34 @@
+     mic_ft_5 = zext(fd_tmp); # In 64-bit FPUs, fd might be 64-bits, so need to set top half to something
+ }
+ 
+-:deret 										is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=0 ; micb_poolax=0b111100 & micb_axf=0b1110001101 {}
++# Exception returns restore the ISA mode from the saved PC. CP0 accesses
++# remain hardware userops, consistent with microMIPS system transfers.
++macro microExceptionReturn(target) {
++    local status:4 = getCopReg(0:1,12:1,0:1);
++    if ((status & 4) == 0) goto <normal>;
++    target = getCopReg(0:1,30:1,0:1);
++    status = status & 0xfffffffb;
++    goto <restore>;
++<normal>
++    target = getCopReg(0:1,14:1,0:1);
++    status = status & 0xfffffffd;
++<restore>
++    setCopReg(0:1,12:1,status,0:1);
++}
++define pcodeop clearMicroMipsLoadLinkedReservation;
++
++:deret 										is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=0 ; micb_poolax=0b111100 & micb_axf=0b1110001101 {
++    local debug:4 = getCopReg(0:1,23:1,0:1);
++    local target:$(REGSIZE) = getCopReg(0:1,24:1,0:1);
++    setCopReg(0:1,23:1,debug & 0xbfffffff,0:1);
++    JXWritePC(target);
++    return [pc];
++}
+ 
+ :di DIDISP 									is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rt32_5=0 & DIDISP ; micb_poolax=0b111100 & micb_axf=0b0100011101 {
+-	disableInterrupts(DIDISP);
++	local status:4 = getCopReg(0:1,12:1,0:1);
++    DIDISP = sext(status);
++    setCopReg(0:1,12:1,status & 0xfffffffe,0:1);
+ }
+ 
+ :div.S micb_fd, mic_fs, mic_ft_5			is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & mic_ft_5 & mic_fs ; micb_fd & micb_bit10=0 & micb_fmt8=0 & micb_fxf3=0b11110000 {
+@@ -821,13 +852,26 @@
+ }
+ 
+ :ei DIDISP 									is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rt32_5=0 & DIDISP ; micb_poolax=0b111100 & micb_axf=0b0101011101 {
+-	enableInterrupts(DIDISP);
++	local status:4 = getCopReg(0:1,12:1,0:1);
++    DIDISP = sext(status);
++    setCopReg(0:1,12:1,status | 1,0:1);
++}
++
++:eret 										is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=0 ; micb_poolax=0b111100 & micb_axf=0b1111001101 {
++    local target:$(REGSIZE) = 0;
++    microExceptionReturn(target);
++    clearMicroMipsLoadLinkedReservation();
++    JXWritePC(target);
++    return [pc];
++}
++
++:eretnc 									is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=1 ; micb_poolax=0b111100 & micb_axf=0b1111001101 {
++    local target:$(REGSIZE) = 0;
++    microExceptionReturn(target);
++    JXWritePC(target);
++    return [pc];
+ }
+ 
+-:eret 										is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=0 ; micb_poolax=0b111100 & micb_axf=0b1111001101 {}
+-
+-:eretnc 									is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_code=1 ; micb_poolax=0b111100 & micb_axf=0b1111001101 {}
+-
+ :ext mic_rt32_5, RS0L, micb_pos, SIZEP		is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rt32_5 & RS0L ; micb_poolax=0b101100 & micb_pos & SIZEP {
+ 	tmpa:4 = 0xFFFFFFFF;
+ 	tmpa = tmpa >> (32 - SIZEP);
+@@ -1076,8 +1120,9 @@
+     micb_rd32 = sext( *[ram]:4 tmpa);
+ }
+ 
+-:mfc0 mic_rt32_5, mic_rs32_0, CPSEL			is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b111100 & CPSEL {
+-	mic_rt32_5 = getCopReg(0:1,mic_rs32_0,CPSEL);
++:mfc0 MIC_CP_DST, mic_cp0_num^CPSEL			is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_cp0_num & MIC_CP_DST ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b111100 & CPSEL {
++	local value:4 = getCopReg(0:1,mic_cp0_num:1,CPSEL);
++	MIC_CP_DST = sext(value);
+ }
+ 
+ :mfc1 mic_rt32_5, mic_fs					is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & mic_rt32_5 & mic_fs ; micb_poolfx=0b111011 & micb_fxf=0b0010000000 {
+@@ -1088,8 +1133,9 @@
+ 	mic_rt32_5 = getCopReg(2:1,mic_impl:1);
+ }
+ 
+-:mfhc0 mic_rt32_5, mic_rs32_0, CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b110100 & CPSEL {
+-	mic_rt32_5 = getCopRegH(0:1,mic_rs32_0,CPSEL);
++:mfhc0 MIC_CP_DST, mic_cp0_num^CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_cp0_num & MIC_CP_DST ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b110100 & CPSEL {
++	local value:4 = getCopRegH(0:1,mic_cp0_num:1,CPSEL);
++	MIC_CP_DST = sext(value);
+ }
+ 
+ :mfhc1 mic_rt32_5, mic_fs					is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & mic_rt32_5 & mic_fs & mic_fsD ; micb_poolfx=0b111011 & micb_fxf=0b0011000000 {
+@@ -1119,8 +1165,8 @@
+ 	mic_encre = mic_encrt;
+ }
+ 
+-:mtc0 mic_rt32_5, mic_rs32_0, CPSEL			is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b111100 & CPSEL {
+-	setCopReg(0:1,mic_rs32_0,mic_rt32_5,CPSEL);
++:mtc0 MIC_CP_SRC, mic_cp0_num^CPSEL			is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_cp0_num & MIC_CP_SRC ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b111100 & CPSEL {
++	setCopReg(0:1,mic_cp0_num:1,MIC_CP_SRC:$(SIZETO4),CPSEL);
+ }
+ 
+ :mtc1 RT5L, mic_fs						is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & RT5L & mic_fs ; micb_poolfx=0b111011 & micb_fxf=0b0010100000 {
+@@ -1131,8 +1177,8 @@
+ 	setCopReg(2:1,mic_rt32_5,mic_impl:1);
+ }
+ 
+-:mthc0 mic_rt32_5, mic_rs32_0, CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b110100 & CPSEL {
+-	setCopRegH(0:1,mic_rs32_0,mic_rt32_5,CPSEL);
++:mthc0 MIC_CP_SRC, mic_cp0_num^CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b000000 & mic_cp0_num & MIC_CP_SRC ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b110100 & CPSEL {
++	setCopRegH(0:1,mic_cp0_num:1,MIC_CP_SRC:$(SIZETO4),CPSEL);
+ }
+ 
+ :mthc1 RT5L, mic_fs							is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & RT5L & mic_fs & mic_fsD ; micb_poolfx=0b111011 & micb_fxf=0b0011100000 {
+@@ -1737,8 +1783,8 @@
+ 	mic_rt32_5 = (mic_rt32_5 & tmpa) | tmpb;
+ }
+ 
+-:dmfc0 mic_rt32_5, mic_rs32_0, CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b010110 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b111100 & CPSEL {
+-	mic_rt32_5 = getCopReg(0:1,mic_rs32_0,CPSEL);
++:dmfc0 MIC_CP_DST, mic_cp0_num^CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b010110 & mic_cp0_num & MIC_CP_DST ; micb_z14=0 & micb_cpf=0b00011 & micb_poolax=0b111100 & CPSEL {
++	MIC_CP_DST = getCopReg(0:1,mic_cp0_num:1,CPSEL);
+ }
+ 
+ :dmfc1 mic_rt32_5, mic_fs					is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & mic_rt32_5 & mic_fs & mic_fsD ; micb_poolfx=0b111011 & micb_fxf=0b0010010000 {
+@@ -1749,8 +1795,8 @@
+ 	mic_rt32_5 = getCopReg(2:1,mic_impl:1);
+ }
+ 
+-:dmtc0 mic_rt32_5, mic_rs32_0, CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b010110 & mic_rs32_0 & mic_rt32_5 ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b111100 & CPSEL {
+-	setCopReg(0:1,mic_rs32_0,mic_rt32_5,CPSEL);
++:dmtc0 MIC_CP_SRC, mic_cp0_num^CPSEL		is ISA_MODE=1 & RELP=0 & mic_op=0b010110 & mic_cp0_num & MIC_CP_SRC ; micb_z14=0 & micb_cpf=0b01011 & micb_poolax=0b111100 & CPSEL {
++	setCopReg(0:1,mic_cp0_num:1,MIC_CP_SRC,CPSEL);
+ }
+ 
+ :dmtc1 mic_rt32_5, mic_fs					is ISA_MODE=1 & RELP=0 & mic_op=0b010101 & mic_rt32_5 & mic_fs & mic_fsD ; micb_poolfx=0b111011 & micb_fxf=0b0010110000 {

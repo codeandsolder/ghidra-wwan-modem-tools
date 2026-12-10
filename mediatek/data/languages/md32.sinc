@@ -71,6 +71,24 @@ define token instr32(32) endian=big
 	op_31_4 = (4, 31)
 	op_31_0 = (0, 31)
 	vector_word = (0, 31)
+    v_prefix = (29, 31)
+    v_count = (26, 28)
+    v_result = (20, 23)
+    v_mask = (10, 11)
+    v_zero_25_24 = (24, 25)
+    v_zero_19_12 = (12, 19)
+    v_opcode10 = (0, 9)
+    v_load_dst = (21, 25)
+    v_zero_20_16 = (16, 20)
+    v_addr = (13, 15)
+    v_zero_12_8 = (8, 12)
+    v_zero_25_16 = (16, 25)
+    v_store_src = (8, 12)
+    v_opcode = (0, 7)
+    v_clear_tag = (25, 31)
+    v_clear_count = (14, 24)
+    v_clear_slot = (9, 13)
+    v_clear_low = (0, 8)
 	op_15_13 = (13, 15)
 	op_8_8 = (8, 8)
 	imm_23_8 = (8, 23)
@@ -81,6 +99,7 @@ define token instr32(32) endian=big
     field_width = (14, 18)
 	imm_18_9 = (9, 18)
 	imm_17_13 = (13, 17)
+	insert_width = (13, 17)
 	imm_16_12 = (12, 16)
 	imm_15_0 = (0, 15)
 	imm_12_12 = (12, 12)
@@ -259,8 +278,13 @@ define pcodeop swi;
 define pcodeop vu_read;
 define pcodeop vu_write;
 define pcodeop vu_execute_unknown;
+define pcodeop vu_mask_count_unknown;
+define pcodeop vu_load_unknown;
+define pcodeop vu_vrf_write;
+define pcodeop vu_store_unknown;
 define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
+define pcodeop scalar_round_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -268,6 +292,30 @@ define pcodeop idle_wait_unknown;
 
 # Loop register triples are present in exception-state saves. Model them as
 # a three-entry logical stack, without assigning undocumented LF bits.
+# Use a temporary so destination/source aliasing is safe. The final
+# assignment also provides a valid target for local p-code branches.
+macro signed_max(out, lhs, rhs) {
+    local chosen:4 = lhs;
+    if (lhs s>= rhs) goto <done>;
+    chosen = rhs;
+    <done>
+    out = chosen;
+}
+
+macro signed_min(out, lhs, rhs) {
+    local chosen:4 = lhs;
+    if (lhs s<= rhs) goto <done>;
+    chosen = rhs;
+    <done>
+    out = chosen;
+}
+
+macro insert_field(out, source, width, position) {
+    local low_mask:4 = (1 << width) - 1;
+    local mask:4 = low_mask << position;
+    out = (out & ~mask) | ((source & low_mask) << position);
+}
+
 macro push_loop(start, end, count) {
     ls2 = ls1; le2 = le1; lc2 = lc1;
     ls1 = ls0; le1 = le0; lc1 = lc0;
@@ -1087,6 +1135,31 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 # that initialize vector-unit state. The logical register functions
 # are deliberately not assigned unverified architectural names.
 with: scq16=1 {
+# The LTE reference-phase and RTP exponent-normalization routines
+# select a maximum before subtracting individual exponents; separate
+# clamp sequences establish the minimum form.
+:max rd, rs1, rs2 is op_31_12=0x07800 & rs2 & rs1 & rd {
+    signed_max(rd, rs1, rs2);
+}
+:min rd, rs1, rs2 is op_31_12=0x07801 & rs2 & rs1 & rd {
+    signed_min(rd, rs1, rs2);
+}
+
+# Field update preserves the other bits of a loaded control word.
+# The same width/position layout is used by RAKE's register FUP.
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0x1e4 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
+    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+}
+
+# Signed/unsigned rounding family shares the RAKE operand layout.
+# Saturation limits, tie handling and special values are not verified.
+:rnds rd, rs1, #imm_18_9 is op_31_19=0xf1 & imm_18_9 & op_8_8=0 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
+}
+:rndu rd, rs1, #imm_18_9 is op_31_19=0xf1 & imm_18_9 & op_8_8=1 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
+}
+
 # Address arithmetic: MPU region tables and the UDF per-context cache
 # establish a four-byte stride for opcode 0x07803. The 0x07802
 # form addresses arrays of halfwords. The other opcode classes remain unknown.
@@ -1113,6 +1186,77 @@ with: scq16=1 {
     rd = rs1 | (rs2 << imm_16_12);
 }
 
+# Population count across the selected bitmap. The firmware's cnt_bmp_one
+# sets bank 10/index 0 and bank 6/index 0 to a bitmap and length 32.
+# Independent TDD callers select control 3, destination 1, and the other
+# half of bank 10; LTE uses bank 11. The four 8-word bitmap groups are a
+# provisional model, not a measured physical register-file specification.
+# Only plain lengths 1..256 are modeled numerically: packed control modes,
+# zero-length encoding and lengths beyond the directly addressed bitmap
+# state must remain opaque rather than silently discarding data.
+:vpopcnt #v_result, #v_mask, #v_count is v_prefix=2 & v_count & v_zero_25_24=0 & v_result & v_zero_19_12=0 & v_mask & v_opcode10=0xd0 {
+    local length:4 = vu_read(6:4, v_count:4);
+    local total:4 = 0;
+    if (length == 0 || length > 256) goto <extended>;
+    local bank:4 = 10 + (v_mask:4 >> 1);
+    local index:4 = (v_mask:4 & 1) << 3;
+    <next_word>
+    local bits:4 = vu_read(bank, index);
+    if (length >= 32) goto <full_word>;
+    bits = bits & ((1:4 << length) - 1);
+    total = total + popcount(bits);
+    goto <finish>;
+    <full_word>
+    total = total + popcount(bits);
+    length = length - 32;
+    index = index + 1;
+    if (length != 0) goto <next_word>;
+    goto <finish>;
+    <extended>
+    total = vu_mask_count_unknown(v_mask:4, v_count:4, length);
+    <finish>
+    vu_write(0:4, v_result:4, total);
+}
+
+# Range clear: 484 observed encodings, including every power-of-two
+# range aligned to its length. Slot granularity is inferred as 128 logical
+# elements; the abstract VRF element does not assert a physical bit width.
+# The backing VU implementation must validate the addressed range.
+:vzero #v_clear_slot, #length is v_clear_tag=0x20 & v_clear_count & v_clear_slot & v_clear_low=1 [ length = v_clear_count + 1; ] {
+    local index:4 = v_clear_slot:4 << 7;
+    local end:4 = index + length:4;
+    <clear>
+    vu_vrf_write(index, 0:4);
+    index = index + 1;
+    if (index < end) goto <clear>;
+}
+
+# All observed 0x82/0x8a loads and 0x83/0x8b stores use these
+# non-overlapping fields. The address and count operands are *register*
+# selectors, not addresses or lengths encoded directly in the word.
+# Transfer format, physical address units, packing, address-generator
+# modes and vector stream layout remain open.
+:vload82 #v_load_dst, #v_addr, #v_count is v_prefix=2 & v_count & v_load_dst & v_zero_20_16=0 & v_addr & v_zero_12_8=0 & v_opcode=0x82 {
+    local control:4 = vu_read(6:4, v_count:4);
+    local address:4 = vu_read(8:4, v_addr:4);
+    vu_load_unknown(0x82:4, v_load_dst:4, v_count:4, v_addr:4, control, address);
+}
+:vload8a #v_load_dst, #v_addr, #v_count is v_prefix=2 & v_count & v_load_dst & v_zero_20_16=0 & v_addr & v_zero_12_8=0 & v_opcode=0x8a {
+    local control:4 = vu_read(6:4, v_count:4);
+    local address:4 = vu_read(8:4, v_addr:4);
+    vu_load_unknown(0x8a:4, v_load_dst:4, v_count:4, v_addr:4, control, address);
+}
+:vstore83 #v_store_src, #v_addr, #v_count is v_prefix=2 & v_count & v_zero_25_16=0 & v_addr & v_store_src & v_opcode=0x83 {
+    local control:4 = vu_read(6:4, v_count:4);
+    local address:4 = vu_read(8:4, v_addr:4);
+    vu_store_unknown(0x83:4, v_store_src:4, v_count:4, v_addr:4, control, address);
+}
+:vstore8b #v_store_src, #v_addr, #v_count is v_prefix=2 & v_count & v_zero_25_16=0 & v_addr & v_store_src & v_opcode=0x8b {
+    local control:4 = vu_read(6:4, v_count:4);
+    local address:4 = vu_read(8:4, v_addr:4);
+    vu_store_unknown(0x8b:4, v_store_src:4, v_count:4, v_addr:4, control, address);
+}
+
 # Preserve the full opaque vector operation and scalar fallthrough.
 # Do not invent vector arithmetic, register or memory effects. This
 # userop is an analysis marker, not a numerically executable operation.
@@ -1132,10 +1276,10 @@ with: scq16=1 {
 with: scq16=0 {
 
 # Copy the (signed) max of the values of two registers into a register.
-:max rd, rs1, rs2 is op_31_12=0x20000 & rs2 & rs1 & rd { rd = rs1; if (rs1 s>= rs2) goto inst_next; rd = rs2; }
+:max rd, rs1, rs2 is op_31_12=0x20000 & rs2 & rs1 & rd { signed_max(rd, rs1, rs2); }
 
 # Copy the (signed) min of the values of two registers into a register.
-:min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { rd = rs1; if (rs1 s<= rs2) goto inst_next; rd = rs2; }
+:min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { signed_min(rd, rs1, rs2); }
 
 # ADD a register with a register and an immediate.
 :add rd, rs1, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
@@ -1194,10 +1338,16 @@ with: scq16=0 {
 
 :osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd unimpl
 
-:rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd unimpl
-:rndu rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=1 & rs1 & rd unimpl
+:rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
+}
+:rndu rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=1 & rs1 & rd {
+    rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
+}
 
-:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & imm_17_13 & imm_12_8 & rs1 & rd unimpl
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
+    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+}
 
 :fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
 :fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }

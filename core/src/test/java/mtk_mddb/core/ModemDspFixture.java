@@ -52,7 +52,7 @@ public final class ModemDspFixture {
     }
 
     static byte[] code() {
-        byte[] data = new byte[0x220];
+        byte[] data = new byte[0x280];
         // Fill gaps with aligned compact NOPs, not half of a wide instruction.
         for (int i = 0x80; i < data.length; i += 2) {
             data[i] = (byte) 0x80;
@@ -107,11 +107,12 @@ public final class ModemDspFixture {
         // body starts. Each path jumps over the other setup.
         byte[] alternate = HexFormat.of().parseHex("1cc010028611a1841cc00803862186128613a03f");
         System.arraycopy(alternate, 0, data, 0x200, alternate.length);
+        fieldOps(data, false);
         return data;
     }
 
     static byte[] scqCode() {
-        byte[] data = Arrays.copyOf(code(), 0x220);
+        byte[] data = Arrays.copyOf(code(), 0x300);
         // Same scalar pairs using native SCQ16 encodings, including ALU class 110.
         byte[] firstDelay = HexFormat.of().parseHex("a02f200020008000");
         System.arraycopy(firstDelay, 0, data, 0xb8, firstDelay.length);
@@ -127,14 +128,58 @@ public final class ModemDspFixture {
         System.arraycopy(scalar, 0, data, 0x10c, scalar.length);
         byte[] pack = HexFormat.of().parseHex("07c0a711c040a03f");
         System.arraycopy(pack, 0, data, 0x120, pack.length);
-        byte[] vector = HexFormat.of().parseHex("02000a03400000d002001001a02f440002838000");
+        byte[] vector = HexFormat.of().parseHex("02000a034000004402001001a02f440000448000");
         System.arraycopy(vector, 0, data, 0x130, vector.length);
         byte[] bits = HexFormat.of().parseHex("04880711048827110488471104886711"
             + "04899f110489bf110489df110489ff11a03f");
         System.arraycopy(bits, 0, data, 0x150, bits.length);
         byte[] wait = HexFormat.of().parseHex("0590000005980000a03f");
         System.arraycopy(wait, 0, data, 0x194, wait.length);
+        fieldOps(data, true);
+        // All bitmap selectors, representative distinct count/result registers.
+        // Transfer forms exercise the highest stream/address/count selectors.
+        var words = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN);
+        for (int mask = 0; mask < 4; mask++) {
+            words.putInt(0x270 + 4 * mask, 0x400000d0 | ((mask + 1) << 26)
+                | ((mask + 8) << 20) | (mask << 10));
+        }
+        // Canonical stock sequence: bitmap in scalar r3 and count 32.
+        byte[] count = HexFormat.of().parseHex("9a0102000a0302000601400000d002001001a03f");
+        System.arraycopy(count, 0, data, 0x280, count.length);
+        for (int i = 0; i < 4; i++) {
+            int opcode = new int[] {0x82, 0x83, 0x8a, 0x8b}[i];
+            int stream = 31 - i;
+            int word = 0x40000000 | ((7 - i) << 26) | ((6 - i) << 13) | opcode;
+            word |= stream << ((opcode & 1) == 0 ? 21 : 8);
+            words.putInt(0x298 + i * 4, word);
+        }
+        int[][] clears = {{0, 1}, {3, 128}, {2, 256}, {24, 1024}, {0, 2048}, {31, 128}};
+        for (int i = 0; i < clears.length; i++) {
+            words.putInt(0x2b0 + 4 * i,
+                0x40000001 | ((clears[i][1] - 1) << 14) | (clears[i][0] << 9));
+        }
         return data;
+    }
+
+    private static void fieldOps(byte[] data, boolean scq16) {
+        var words = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN);
+        int[] widths = {1, 4, 6, 7, 8, 10, 16, 16, 24, 31, 31, 16};
+        int[] starts = {6, 16, 0, 8, 24, 22, 0, 16, 8, 0, 1, 8};
+        for (int i = 0; i < widths.length; i++) {
+            // The final case uses an aliased source and destination.
+            int src = i == widths.length - 1 ? 1 : 6;
+            words.putInt(0x220 + 4 * i, (scq16 ? 0x07900000 : 0x20100000)
+                | (widths[i] << 13) | (starts[i] << 8) | (src << 4) | 1);
+        }
+        // Three-register min/max: separate destination and both alias cases.
+        for (int i = 0; i < 6; i++) {
+            int dst = new int[] {1, 6, 7}[i % 3];
+            words.putInt(0x250 + 4 * i, (scq16 ? 0x07800000 : 0x20000000)
+                | ((i / 3) << 12) | 0x760 | dst);
+        }
+        int base = scq16 ? 0x07880000 : 0x20080000;
+        words.putInt(0x268, base | (0x20f << 9) | 0x88);
+        words.putInt(0x26c, base | (0x20d << 9) | 0x111);
     }
 
     static byte[] encodedCode() {
@@ -184,15 +229,15 @@ public final class ModemDspFixture {
         }
         descriptor(data, USIP + 0xb0, 0x1800, overlay, 0x10, 0x20, 0xadc4);
         descriptor(data, USIP + 0xf0, 0x1900, overlay, 0x0c, 0x40, 0x7440);
-        descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x220, 0x220, 0);
-        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x220, 0x220, 0);
+        descriptor(data, RAKE + 0x20, 0x2000, encodedCode(), 0x280, 0x280, 0);
+        descriptor(data, SCQ + 0x20, 0x2600, encodeCode(scqCode(), true), 0x300, 0x300, 0);
         byte[] encodedOverlay = encodeCode(code(), false);
-        descriptor(data, RAKE + 0x40, 0x2a00, encodedOverlay, 0x220, 0x220, 0x5180);
+        descriptor(data, RAKE + 0x40, 0x2a00, encodedOverlay, 0x280, 0x280, 0x5180);
         descriptor(data, RAKE + 0x30, 0x2300, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, RAKE + 0x50, 0x2340, new byte[0x20], 0x20, 0x20, 0x2798);
         descriptor(data, SCQ + 0x30, 0x2380, new byte[0x20], 0x20, 0x20, 0);
         descriptor(data, SCQ + 0x40, 0x23c0, new byte[0x20], 0x20, 0x20, 0);
-        descriptor(data, SCQ + 0x50, 0x2d00, encodeCode(scqCode(), false), 0x220, 0x220, 0x20100);
+        descriptor(data, SCQ + 0x50, 0x2d00, encodeCode(scqCode(), false), 0x300, 0x300, 0x20100);
         return data;
     }
 
