@@ -37,7 +37,8 @@ public class DumpMd32Decodes extends GhidraScript {
                     throw new IllegalArgumentException("Truncated MD32 decode probe");
                 }
                 String result = decode(address, bytes);
-                out.write(index++ + "\t" + result);
+                out.write(index + "\t" + result);
+                index++;
                 out.newLine();
             }
             println("MD32_DECODE_CORPUS_PASS " + index);

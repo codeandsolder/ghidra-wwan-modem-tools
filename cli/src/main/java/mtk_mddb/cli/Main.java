@@ -45,6 +45,7 @@ import org.rocksdb.RocksDBException;
 
 /** Standalone entry point for the same decoder and database used by Ghidra. */
 public final class Main {
+    private static final String MODEM_DSP_FLOW = "modem-dsp-flow";
     private static final String USAGE = """
         Usage:
           mtk-mddb extract <input.EDB> -o <new-output-directory> [--keep-datai]
@@ -96,7 +97,7 @@ public final class Main {
                 case "mips16-refs" -> mips16References(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
-                    "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
+                    "modem-dsp-accessors", MODEM_DSP_FLOW, "modem-dsp-diagnostics" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
@@ -226,10 +227,10 @@ public final class Main {
     private static int modemDsp(String[] args, PrintStream out) throws IOException {
         int count = switch (args[0]) {
             case "modem-dsp-extract" -> 5;
-            case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> 3;
+            case "modem-dsp-vectors", "modem-dsp-accessors", MODEM_DSP_FLOW, "modem-dsp-diagnostics" -> 3;
             default -> 2;
         };
-        boolean correlate = "modem-dsp-flow".equals(args[0]) && args.length == 4;
+        boolean correlate = MODEM_DSP_FLOW.equals(args[0]) && args.length == 4;
         if (args.length != count && !correlate) {
             throw new IllegalArgumentException("Invalid modem DSP command arguments");
         }
@@ -253,7 +254,7 @@ public final class Main {
             result = switch (args[0]) {
                 case "modem-dsp-vectors" -> ModemDspFirmware.usipVectors(resident);
                 case "modem-dsp-accessors" -> UsipSharedAccessors.scan(resident);
-                case "modem-dsp-flow" -> {
+                case MODEM_DSP_FLOW -> {
                     if (correlate) {
                         try (var reader = Files.newBufferedReader(Path.of(args[3]))) {
                             var symbols = UsipResidentSymbols.read(reader, core, resident.length);
