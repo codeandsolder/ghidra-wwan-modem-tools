@@ -33,6 +33,10 @@ define register offset=0x300 size=4 [
     old_r8 old_r9 old_r10 old_r11 old_r12 old_r13 old_r14 old_r15
 ];
 
+# Logical arithmetic carry/borrow state. The compiler identifies AC as a
+# one-bit operand/result; its physical SR encoding is not yet established.
+define register offset=0x340 size=1 ac;
+
 define register offset=0x1000 size=4 pc;
 
 define register offset=0x2000 size=4 contextreg;
@@ -307,6 +311,7 @@ define pcodeop vu_store_unknown;
 define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
 define pcodeop scalar_round_unknown;
+define pcodeop division_exception_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -316,6 +321,28 @@ define pcodeop scalar_round_unknown;
 # a three-entry logical stack, without assigning undocumented LF bits.
 # Use a temporary so destination/source aliasing is safe. The final
 # assignment also provides a valid target for local p-code branches.
+# Widen before operating so the incoming bit and the outgoing carry/borrow
+# are handled even when a destination aliases either input.
+macro add_with_carry(out, lhs, rhs, incoming) {
+    local left:4 = lhs;
+    local right:4 = rhs;
+    local carry_in:1 = incoming & 1;
+    local wide:8 = zext(left) + zext(right) + zext(carry_in);
+    ac = (wide >> 32) != 0;
+    out = wide:4;
+}
+
+macro subtract_with_borrow(out, lhs, rhs, incoming) {
+    local left:4 = lhs;
+    local right:4 = rhs;
+    local borrow_in:1 = incoming & 1;
+    local subtrahend:8 = zext(right) + zext(borrow_in);
+    local wide_left:8 = zext(left);
+    local difference:8 = wide_left - subtrahend;
+    ac = wide_left < subtrahend;
+    out = difference:4;
+}
+
 macro signed_max(out, lhs, rhs) {
     local chosen:4 = lhs;
     if (lhs s>= rhs) goto <done>;
@@ -390,20 +417,24 @@ with: phase=1 {
 }
 
 :add rd, rs1, rs2 is op_31_12=0x0400e & rs2 & rs1 & rd {
-	rd = rs1 + rs2;
+    add_with_carry(rd, rs1, rs2, 0:1);
 }
 
 :sub rd, rs1, rs2 is op_31_12=0x0401e & rs2 & rs1 & rd {
-	rd = rs1 - rs2;
+    subtract_with_borrow(rd, rs1, rs2, 0:1);
 }
 
 # Add with carry.
-# Carry source, polarity and update rules are unverified; do not emit ordinary addition.
-:addx rd, rs1, rs2 is op_31_12=0x0402e & rs2 & rs1 & rd unimpl
+# AC is the logical incoming and outgoing carry.
+:addx rd, rs1, rs2 is op_31_12=0x0402e & rs2 & rs1 & rd {
+    add_with_carry(rd, rs1, rs2, ac);
+}
 
 # Subtract with borrow.
-# Borrow source, polarity and update rules are unverified; do not emit ordinary subtraction.
-:subx rd, rs1, rs2 is op_31_12=0x0403e & rs2 & rs1 & rd unimpl
+# AC is modeled as logical borrow for subtraction chains.
+:subx rd, rs1, rs2 is op_31_12=0x0403e & rs2 & rs1 & rd {
+    subtract_with_borrow(rd, rs1, rs2, ac);
+}
 
 :and rd, rs1, rs2 is op_31_12=0x0404e & rs2 & rs1 & rd {
 	rd = rs1 & rs2;
@@ -447,15 +478,32 @@ with: phase=1 {
 	rd = rs1 * rs2;
 }
 
-# Unsigned division.
+# Quotient/remainder are returned in a0l/a0h. The compiler's divmod
+# operand tables and libc use establish both result halves.
 :udiv rd, rs2 is op_31_12=0x040dc & rs2 & rd {
-	a0l = rd / rs2;
-	a0h = rd % rs2;
+    local dividend:4 = rd;
+    local divisor:4 = rs2;
+    if divisor == 0 goto <exception>;
+    a0l = dividend / divisor;
+    a0h = dividend % divisor;
+    goto <done>;
+    <exception>
+    a0 = division_exception_unknown(dividend, divisor, 0:1);
+    <done>
 }
 
-# The distinction from udiv (signedness, saturation and exceptional cases)
-# has not been independently established. Preserve the decode without a false result.
-:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd unimpl
+:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd {
+    local dividend:4 = rd;
+    local divisor:4 = rs2;
+    if divisor == 0 goto <exception>;
+    if dividend == 0x80000000 && divisor == 0xffffffff goto <exception>;
+    a0l = dividend s/ divisor;
+    a0h = dividend s% divisor;
+    goto <done>;
+    <exception>
+    a0 = division_exception_unknown(dividend, divisor, 1:1);
+    <done>
+}
 
 # Move from registers to accumulator(?).
 :mv a0, rs1, rs2 is op_31_12=0x0412c & rs2 & rs1 & a0 {
@@ -748,21 +796,25 @@ with: phase=1 {
 
 # ADD a register with an immediate.
 :add rd, rs1, #simm_23_8 is op_31_24=0x08 & simm_23_8 & rs1 & rd {
-	rd = rs1 + simm_23_8;
+    add_with_carry(rd, rs1, simm_23_8, 0:1);
 }
 
 # SUB a register with an immediate.
 :sub rd, rs1, #simm_23_8 is op_31_24=0x09 & simm_23_8 & rs1 & rd {
-	rd = rs1 - simm_23_8;
+    subtract_with_borrow(rd, rs1, simm_23_8, 0:1);
 }
 
 # Add with carry.
-# Carry source, polarity and update rules are unverified; do not emit ordinary addition.
-:addx rd, rs1, #simm_23_8 is op_31_24=0x0a & simm_23_8 & rs1 & rd unimpl
+# AC is the logical incoming and outgoing carry.
+:addx rd, rs1, #simm_23_8 is op_31_24=0x0a & simm_23_8 & rs1 & rd {
+    add_with_carry(rd, rs1, simm_23_8, ac);
+}
 
 # Subtract with borrow.
-# Borrow source, polarity and update rules are unverified; do not emit ordinary subtraction.
-:subx rd, rs1, #simm_23_8 is op_31_24=0x0b & simm_23_8 & rs1 & rd unimpl
+# AC is modeled as logical borrow for subtraction chains.
+:subx rd, rs1, #simm_23_8 is op_31_24=0x0b & simm_23_8 & rs1 & rd {
+    subtract_with_borrow(rd, rs1, simm_23_8, ac);
+}
 
 # AND a register with an immediate.
 :and rd, rs1, #imm_23_8 is op_31_24=0x0c & imm_23_8 & rs1 & rd {

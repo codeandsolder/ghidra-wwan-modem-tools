@@ -377,7 +377,10 @@ model undocumented LF flags, interrupts within active loops, or silicon behavior
 for dynamically modified loop registers or zero trip counts. SCQ16 vector
 synchronization and idle wait are represented by distinct opaque userops.
 RAKE and SCQ16 register bitfield updates and signed min/max have explicit
-semantics, including aliased operands. Scalar rounding operations retain their
+semantics, including aliased operands. Full-width add/sub/addx/subx carry
+chains and signed/unsigned division are modeled using vendor compiler
+evidence; see [arithmetic semantics](third-party/md32/ARITHMETIC.md) for
+the logical condition register and exceptional division limitations. Scalar rounding operations retain their
 source, control and destination as opaque userops; their numerical rounding
 and saturation rules are not yet modeled.
 USIP has a separate ISA and is

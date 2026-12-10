@@ -49,7 +49,8 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyMinMax(pmem.getAddress(0x250));
         verifyRoundOperands(pmem.getAddress(0x268));
         if ("RAKE".equals(group)) {
-            verifyUnresolvedArithmetic(pmem.getAddress(0x100));
+            verifyArithmetic(pmem.getAddress(0x100));
+            verifyCompilerArithmetic(pmem.getAddress(0x144));
         }
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
@@ -67,24 +68,220 @@ public class VerifyMtkModemImport extends GhidraScript {
         println("MTK_MODEM_IMPORT_OK " + group);
     }
 
-    private void verifyUnresolvedArithmetic(Address start) throws Exception {
-        var decoder = new ghidra.app.util.PseudoDisassembler(currentProgram);
-        String[] mnemonics = {"addx", "subx", "addx", "subx", "sdiv"};
+    private static BigInteger unsignedWord(int value) {
+        return BigInteger.valueOf(Integer.toUnsignedLong(value));
+    }
+
+    private void verifyArithmetic(Address start) throws Exception {
+        disassemble(start);
+        int[] values = {0, 1, -1, 0x7fffffff, 0x80000000, 0x80000001, 0x12345678};
+        // Normal and extended forms, including immediate sign extension and
+        // destination aliasing. Expected values are computed as exact integers.
+        String[] mnemonics = {"addx", "subx", "addx", "subx", "sdiv", "udiv",
+            "add", "sub", "add", "sub", "addx", "subx"};
         for (int i = 0; i < mnemonics.length; i++) {
-            var instruction = decoder.disassemble(start.add(4L * i));
-            var ops = instruction.getPcode();
-            if (!mnemonics[i].equals(instruction.getMnemonicString())
-                    || instruction.getLength() != 4
-                    || ops.length != 1 || ops[0].getOpcode() != PcodeOp.UNIMPLEMENTED) {
-                throw new IllegalStateException("Unverified arithmetic must decode without invented p-code: " + instruction);
+            var instruction = getInstructionAt(start.add(4L * i));
+            if (instruction == null || !mnemonics[i].equals(instruction.getMnemonicString())
+                    || instruction.getLength() != 4) {
+                throw new IllegalStateException("Incorrect arithmetic decode: " + instruction);
             }
         }
-        var udiv = decoder.disassemble(start.add(20));
-        var add = decoder.disassemble(start.add(24));
-        if (!"udiv".equals(udiv.getMnemonicString()) || !"add".equals(add.getMnemonicString())
-                || java.util.Arrays.stream(udiv.getPcode()).noneMatch(op -> op.getOpcode() == PcodeOp.INT_DIV)
-                || java.util.Arrays.stream(add.getPcode()).noneMatch(op -> op.getOpcode() == PcodeOp.INT_ADD)) {
-            throw new IllegalStateException("Ordinary division/addition lost implemented semantics");
+        verifyArithmeticForms(start, values, mnemonics);
+        verifyArithmeticChains(start);
+        verifyDivision(start, values);
+        verifyExceptionalDivision(start);
+    }
+
+    private void verifyArithmeticForms(Address start, int[] values, String... mnemonics) throws Exception {
+        BigInteger modulus = BigInteger.ONE.shiftLeft(32);
+        for (int i : new int[] {0, 1, 2, 3, 6, 7, 8, 9, 10, 11}) {
+            boolean subtract = mnemonics[i].startsWith("sub");
+            boolean extended = mnemonics[i].endsWith("x");
+            for (int lhs : values) {
+                for (int rhs : values) {
+                    for (int incoming = 0; incoming < 2; incoming++) {
+                        int actualRhs = switch (i) {
+                            case 2 -> -1;
+                            case 3, 8, 9 -> 1;
+                            default -> rhs;
+                        };
+                        BigInteger left = unsignedWord(lhs);
+                        BigInteger right = unsignedWord(actualRhs)
+                            .add(BigInteger.valueOf(extended ? incoming : 0));
+                        BigInteger exact = subtract ? left.subtract(right) : left.add(right);
+                        int expectedFlag = subtract ? (exact.signum() < 0 ? 1 : 0)
+                            : (exact.compareTo(modulus) >= 0 ? 1 : 0);
+                        var emu = new EmulatorHelper(currentProgram);
+                        try {
+                            emu.writeRegister("r2", left);
+                            emu.writeRegister("r3", unsignedWord(rhs));
+                            emu.writeRegister("ac", BigInteger.valueOf(incoming));
+                            emu.writeRegister(emu.getPCRegister(),
+                                BigInteger.valueOf(start.add(4L * i).getOffset()));
+                            String destination = switch (i) {
+                                case 10 -> "r2";
+                                case 11 -> "r3";
+                                default -> "r1";
+                            };
+                            if (!emu.step(monitor)
+                                    || emu.readRegister(destination).intValue() != exact.intValue()
+                                    || emu.readRegister("ac").intValue() != expectedFlag) {
+                                throw new IllegalStateException("Arithmetic result mismatch at form " + i
+                                    + " lhs=" + lhs + " rhs=" + actualRhs + " incoming=" + incoming);
+                            }
+                        } finally {
+                            emu.dispose();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyArithmeticChains(Address start) throws Exception {
+        // Verify actual 64-bit chains rather than just isolated flag operations.
+        for (boolean subtract : new boolean[] {false, true}) {
+            for (long lhs : new long[] {0, 1, -1, 0xffffffffL, Long.MIN_VALUE, Long.MAX_VALUE}) {
+                for (long rhs : new long[] {0, 1, -1, 0xffffffffL, Long.MIN_VALUE, Long.MAX_VALUE}) {
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r2", unsignedWord((int) lhs));
+                        emu.writeRegister("r3", unsignedWord((int) rhs));
+                        emu.writeRegister("r4", unsignedWord((int) (lhs >>> 32)));
+                        emu.writeRegister("r5", unsignedWord((int) (rhs >>> 32)));
+                        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(
+                            start.add(subtract ? 56 : 48).getOffset()));
+                        long expected = subtract ? lhs - rhs : lhs + rhs;
+                        if (!emu.step(monitor) || !emu.step(monitor)) {
+                            throw new IllegalStateException("Arithmetic chain failed: " + emu.getLastError());
+                        }
+                        long actual = (emu.readRegister("r4").longValue() << 32)
+                            | Integer.toUnsignedLong(emu.readRegister("r1").intValue());
+                        if (actual != expected) {
+                            throw new IllegalStateException("64-bit arithmetic chain mismatch");
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyDivision(Address start, int... values) throws Exception {
+        for (boolean signed : new boolean[] {false, true}) {
+            for (int numerator : values) {
+                for (int divisor : values) {
+                    if (divisor == 0 || (signed && numerator == Integer.MIN_VALUE && divisor == -1)) {
+                        continue; // Exceptional hardware behavior is still opaque.
+                    }
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r1", unsignedWord(numerator));
+                        emu.writeRegister("r2", unsignedWord(divisor));
+                        emu.writeRegister("ac", BigInteger.ONE);
+                        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(
+                            start.add(signed ? 16 : 20).getOffset()));
+                        int quotient = signed ? numerator / divisor : Integer.divideUnsigned(numerator, divisor);
+                        int remainder = signed ? numerator % divisor : Integer.remainderUnsigned(numerator, divisor);
+                        if (!emu.step(monitor) || emu.readRegister("a0l").intValue() != quotient
+                                || emu.readRegister("a0h").intValue() != remainder
+                                || emu.readRegister("r1").intValue() != numerator
+                                || emu.readRegister("r2").intValue() != divisor
+                                || emu.readRegister("ac").intValue() != 1) {
+                            throw new IllegalStateException("Division result mismatch");
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+    }
+
+    public static final class DivisionExceptionProbe extends AnnotatedPcodeUseropLibrary<byte[]> {
+        int calls;
+        int dividend;
+        int divisor;
+        int signed;
+
+        @PcodeUserop
+        public long division_exception_unknown(int a, int b, byte mode) {
+            calls++;
+            dividend = a;
+            divisor = b;
+            signed = mode;
+            // Deliberately arbitrary oracle output; this tests dispatch, not
+            // the unknown hardware quotient or remainder.
+            return 0x1234567887654321L;
+        }
+    }
+
+    private void verifyExceptionalDivision(Address start) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var probe = new DivisionExceptionProbe();
+        for (int[] test : new int[][] {{1, -7, 0}, {0, 7, 0}, {1, Integer.MIN_VALUE, -1}}) {
+            thread.getState().setVar(currentProgram.getRegister("r1"), machine.getArithmetic().fromConst(test[1], 4));
+            thread.getState().setVar(currentProgram.getRegister("r2"), machine.getArithmetic().fromConst(test[2], 4));
+            int previous = probe.calls;
+            var instruction = getInstructionAt(start.add(test[0] == 1 ? 16 : 20));
+            thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), probe);
+            var result = thread.getState().inspectRegisterValue(currentProgram.getRegister("a0"));
+            if (probe.calls != previous + 1 || probe.dividend != test[1] || probe.divisor != test[2]
+                    || probe.signed != test[0] || result.getUnsignedValue().longValue() != 0x1234567887654321L) {
+                throw new IllegalStateException("Exceptional division lost its operands or opaque result");
+            }
+        }
+    }
+
+    private void verifyCompilerArithmetic(Address start) throws Exception {
+        long[] values = {0, 1, -1, 0xffffffffL, Long.MIN_VALUE, Long.MAX_VALUE};
+        for (int form = 0; form < 4; form++) {
+            Address entry = start.add(form * 12L);
+            disassemble(entry);
+            for (long lhs : values) {
+                for (long rhs : values) {
+                    var emu = new EmulatorHelper(currentProgram);
+                    try {
+                        emu.writeRegister("r3", unsignedWord((int) lhs));
+                        emu.writeRegister("r4", unsignedWord((int) (lhs >>> 32)));
+                        emu.writeRegister("r5", unsignedWord((int) rhs));
+                        emu.writeRegister("r6", unsignedWord((int) (rhs >>> 32)));
+                        emu.writeRegister("r15", BigInteger.valueOf(0x40000000L));
+                        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(entry.getOffset()));
+                        long expected = switch (form) {
+                            case 0 -> lhs + rhs;
+                            case 1 -> lhs - rhs;
+                            case 2 -> lhs + 1;
+                            default -> lhs - 1;
+                        };
+                        if (!emu.step(monitor)
+                                || emu.readRegister("pc").longValue() != 0x40000000L
+                                || ((emu.readRegister("r2").longValue() << 32)
+                                    | Integer.toUnsignedLong(emu.readRegister("r1").intValue())) != expected) {
+                            throw new IllegalStateException("Vendor-compiled arithmetic return mismatch, form " + form);
+                        }
+                    } finally {
+                        emu.dispose();
+                    }
+                }
+            }
+        }
+        Address entry = start.add(48);
+        disassemble(entry);
+        var emu = new EmulatorHelper(currentProgram);
+        try {
+            emu.writeRegister("r3", unsignedWord(-17));
+            emu.writeRegister("r4", unsignedWord(5));
+            emu.writeRegister("r15", BigInteger.valueOf(0x40000000L));
+            emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(entry.getOffset()));
+            if (!emu.step(monitor) || emu.readRegister("r1").intValue() != -3
+                    || emu.readRegister("pc").longValue() != 0x40000000L) {
+                throw new IllegalStateException("Vendor-compiled signed quotient return mismatch");
+            }
+        } finally {
+            emu.dispose();
         }
     }
 
