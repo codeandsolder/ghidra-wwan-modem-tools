@@ -10,7 +10,7 @@ import java.util.Set;
 /** Word-addressed MediaTek FM ASIP images and provisional static control-flow evidence. */
 public final class FmAsipFirmware {
     public enum Flow { JUMP, CONDITIONAL_JUMP, CALL, RELATIVE_8C, RELATIVE_8D }
-    public enum Target { BOUNDARY, INTERIOR, OUTSIDE }
+    public enum Target { BOUNDARY, INTERIOR, TRUNCATED, OUTSIDE }
     public record Image(int firstWord, int lastWord, List<Integer> words) {
         public Image {
             words = List.copyOf(words);
@@ -111,6 +111,7 @@ public final class FmAsipFirmware {
                 int target = instruction.operand() != null ? instruction.operand()
                     : (instruction.address() + 1 + (byte) instruction.opcode()) & 0xffff;
                 Target status = boundaries.contains(target) ? Target.BOUNDARY
+                    : truncated != null && target == truncated ? Target.TRUNCATED
                     : target >= executionBase && target < executionBase + words.size()
                         ? Target.INTERIOR : Target.OUTSIDE;
                 edges.add(new Edge(instruction.address(), flow, target, status));

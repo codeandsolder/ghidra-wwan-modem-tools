@@ -70,6 +70,15 @@ class FmAsipFirmwareTest {
     }
 
     @Test
+    void distinguishesBranchToIncompleteInstructionFromInteriorOperand() {
+        var p = FmAsipFirmware.analyze(FmAsipFirmware.parse(image(0,
+            0xbc00, 0x4002, 0xbc02)), 0x4000);
+        assertEquals(List.of(new FmAsipFirmware.Edge(0x4000, FmAsipFirmware.Flow.JUMP,
+            0x4002, FmAsipFirmware.Target.TRUNCATED)), p.edges());
+        assertEquals(0x4002, p.truncatedWord());
+    }
+
+    @Test
     void reportsTruncationAndRejectsWrappingMappedRanges() {
         var i = FmAsipFirmware.parse(image(0, 0x8e00, 0xbc02));
         var p = FmAsipFirmware.analyze(i, 0x4000);
