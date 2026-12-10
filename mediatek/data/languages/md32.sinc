@@ -140,6 +140,9 @@ define token instr32(32) endian=big
 	simm_19_8 = (8, 19) signed
 	simm_17_9 = (9, 17) signed
 	r_8_5 = (5, 8)
+    reserved_11_8 = (8, 11)
+    reserved_7_4 = (4, 7)
+    reserved_3_0 = (0, 3)
 	rs2 = (8, 11)
 	csrs1 = (4, 7)
 	rs1 = (4, 7)
@@ -312,6 +315,8 @@ define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
 define pcodeop scalar_round_unknown;
 define pcodeop scalar_extend_unknown;
+define pcodeop field_extract_unknown;
+define pcodeop field_insert_unknown;
 define pcodeop division_exception_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
@@ -493,7 +498,7 @@ with: phase=1 {
 
 # Quotient/remainder are returned in a0l/a0h. The compiler's divmod
 # operand tables and libc use establish both result halves.
-:udiv rd, rs2 is op_31_12=0x040dc & rs2 & rd {
+:udiv rd, rs2 is op_31_12=0x040dc & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -505,7 +510,7 @@ with: phase=1 {
     <done>
 }
 
-:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd {
+:sdiv rd, rs2 is op_31_12=0x040dd & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -519,45 +524,45 @@ with: phase=1 {
 }
 
 # Move from registers to accumulator(?).
-:mv a0, rs1, rs2 is op_31_12=0x0412c & rs2 & rs1 & a0 {
+:mv a0, rs1, rs2 is op_31_12=0x0412c & (scq16=1 | (reserved_3_0=0)) & rs2 & rs1 & a0 {
 	a0l = rs1;
 	a0h = rs2;
 }
 
 # Move from register to accumulator(?) low.
-:mv a0l, rs1 is op_31_12=0x04134 & rs1 & a0l {
+:mv a0l, rs1 is op_31_12=0x04134 & (scq16=1 | (reserved_11_8=0 & reserved_3_0=0)) & rs1 & a0l {
 	a0l = rs1;
 }
 
 # Move from register to accumulator(?) high.
-:mv a0h, rs2 is op_31_12=0x04148 & rs2 & a0h {
+:mv a0h, rs2 is op_31_12=0x04148 & (scq16=1 | (reserved_7_4=0 & reserved_3_0=0)) & rs2 & a0h {
 	a0h = rs2;
 }
 
 # Move from CSR to register.
-:mv rd, csrs1 is op_31_12=0x04154 & csrs1 & rd {
+:mv rd, csrs1 is op_31_12=0x04154 & (scq16=1 | (reserved_11_8=0)) & csrs1 & rd {
 	rd = csrs1;
 }
 
 # Move from accumulator(?) high to register.
-:mv rd, a0h is op_31_12=0x04162 & rd & a0h {
+:mv rd, a0h is op_31_12=0x04162 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0h {
 	rd = a0h;
 }
 
 # Move from accumulator(?) low to register.
-:mv rd, a0l is op_31_12=0x04172 & rd & a0l {
+:mv rd, a0l is op_31_12=0x04172 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0l {
 	rd = a0l;
 }
 
 # Move from register to CSR.
-:mv csrd, rs1 is op_31_12=0x04182 & rs1 & csrd {
+:mv csrd, rs1 is op_31_12=0x04182 & (scq16=1 | (reserved_11_8=0)) & rs1 & csrd {
 	csrd = rs1;
 }
 
 # Count leading bits. Starting from the most significant bit in rs1, count the
 # number of contiguous bits that match the most significant bit and store that
 # count in rd.
-:clb rd, rs1 is op_31_12=0x04196 & rs1 & rd {
+:clb rd, rs1 is op_31_12=0x04196 & (scq16=1 | (reserved_11_8=0)) & rs1 & rd {
 	local tmp = rs1;
 	if (tmp & (1 << 31)) == 0 goto <skip_inversion>;
 	tmp = ~rs1;
@@ -791,8 +796,8 @@ with: phase=1 {
 	rd = rd + simm_19_8;
 }
 
-:rl rs1, rd is op_31_8=0x070000 & rs1 & rd unimpl
-:cw rs1, rd is op_31_8=0x070001 & rs1 & rd unimpl
+:rl rs1, (rd) is op_31_8=0x070000 & rs1 & rd unimpl
+:cw rs1, (rd) is op_31_8=0x070001 & rs1 & rd unimpl
 
 :ior rs1, #imm_12_8(rd) is op_31_13=0b0000011100000000010 & imm_12_8 & rs1 & rd {
 	rs1 = ior(rd + imm_12_8);
@@ -1012,7 +1017,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 }
 
 # Delay byte count is selected by first decoded instruction width.
-:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1023,7 +1028,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, rd);
 }
 
-:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1177,7 +1182,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-:do rd, #loop_end is op_31_20=0x1ce & imm_19_8 & rd [
+:do rd, #loop_end is op_31_20=0x1ce & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 4;
@@ -1447,7 +1452,7 @@ with: scq16=0 {
 :min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { signed_min(rd, rs1, rs2); }
 
 # ADD a register with a register and an immediate.
-:add rd, rs1, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
+:add rd, rs1, rs2, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
 	imm = imm_12_12 + 1;
 ] {
 	rd = rs1 + rs2 + imm;
@@ -1517,7 +1522,23 @@ with: scq16=0 {
 :fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
 :fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }
 
-:fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000000 & imm_21_17 & imm_16_12 & imm_11_4 & rd unimpl
+# Width-zero encodings are valid in the vendor disassembler, but their
+# scalar results are not established. Preserve all inputs in the userop.
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width=0 & imm_17_13 & imm_12_8 & rs1 & rd {
+    rd = field_insert_unknown(rd, rs1, 0:4, imm_12_8:4);
+}
+
+:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd {
+    rd = field_extract_unknown(rs1, 0:4, imm_13_9:4, 0:1);
+}
+
+:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
+    rd = field_extract_unknown(rs1, 0:4, imm_13_9:4, 1:1);
+}
+
+:fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000001 & imm_21_17 & imm_16_12 & imm_11_4 & rd {
+    rd = field_insert_unknown(rd, imm_11_4:4, imm_21_17:4, imm_16_12:4);
+}
 
 }
 

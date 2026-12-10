@@ -1,0 +1,96 @@
+# word	length	Ghidra text (verified against vendor MS15E30-GNU)
+20000011	4	max r1,r1,r0
+20400011	4	fup r1,#0x1,#0x0,#0x0
+20002321	4	add r1,r2,r3,#0x1
+20003321	4	add r1,r2,r3,#0x2
+a0028000	2	brk16
+a0038000	2	brk16.j
+b8f315a6	2	beq16.d1 #0x0,r3,0x0000001e
+040dc201	4	udiv r1,r2
+040dc2f1	0	illegal
+040dc211	0	illegal
+040dc221	0	illegal
+040dc241	0	illegal
+040dc281	0	illegal
+040dd201	4	sdiv r1,r2
+040dd2f1	0	illegal
+040dd211	0	illegal
+040dd221	0	illegal
+040dd241	0	illegal
+040dd281	0	illegal
+0412c320	4	mv a0,r2,r3
+0412c32f	0	illegal
+0412c321	0	illegal
+0412c322	0	illegal
+0412c324	0	illegal
+0412c328	0	illegal
+04134020	4	mv a0l,r2
+04134f2f	0	illegal
+04134021	0	illegal
+04134022	0	illegal
+04134024	0	illegal
+04134028	0	illegal
+04134120	0	illegal
+04134220	0	illegal
+04134420	0	illegal
+04134820	0	illegal
+04148200	4	mv a0h,r2
+041482ff	0	illegal
+04148201	0	illegal
+04148202	0	illegal
+04148204	0	illegal
+04148208	0	illegal
+04148210	0	illegal
+04148220	0	illegal
+04148240	0	illegal
+04148280	0	illegal
+04154001	4	mv r1,sr
+04154f01	0	illegal
+04154101	0	illegal
+04154201	0	illegal
+04154401	0	illegal
+04154801	0	illegal
+04162001	4	mv r1,a0h
+04162ff1	0	illegal
+04162011	0	illegal
+04162021	0	illegal
+04162041	0	illegal
+04162081	0	illegal
+04162101	0	illegal
+04162201	0	illegal
+04162401	0	illegal
+04162801	0	illegal
+04172001	4	mv r1,a0l
+04172ff1	0	illegal
+04172011	0	illegal
+04172021	0	illegal
+04172041	0	illegal
+04172081	0	illegal
+04172101	0	illegal
+04172201	0	illegal
+04172401	0	illegal
+04172801	0	illegal
+04182010	4	mv sr,r1
+04182f10	0	illegal
+04182110	0	illegal
+04182210	0	illegal
+04182410	0	illegal
+04182810	0	illegal
+04196021	4	clb r1,r2
+04196f21	0	illegal
+04196121	0	illegal
+04196221	0	illegal
+04196421	0	illegal
+04196821	0	illegal
+1ce01002	4	do r2,#0x10
+1ce010f2	0	illegal
+1ce01012	0	illegal
+1ce01022	0	illegal
+1ce01042	0	illegal
+1ce01082	0	illegal
+14e01002	4	do.d2 r2,#0x10
+14e010f2	0	illegal
+14e01012	0	illegal
+14e01022	0	illegal
+14e01042	0	illegal
+14e01082	0	illegal

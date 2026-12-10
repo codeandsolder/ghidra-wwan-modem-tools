@@ -180,6 +180,7 @@ def verifyModemDsp = tasks.register('verifyModemDspImport', Exec) {
     dependsOn extensionArchive
     inputs.file extensionArchive.flatMap { it.archiveFile }
     inputs.file file('ci/verify-modem-dsp.sh')
+    inputs.file file('ci/fixtures/md32-decode.tsv')
     inputs.dir file('ci/ghidra_scripts')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/ModemDspFixture.java')
     inputs.file project(':core').file('src/test/java/mtk_mddb/core/SspmFixture.java')

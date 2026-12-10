@@ -16,15 +16,22 @@ mkdir -p "$extensions" "$work/project"
 unzip -q "$zip_path" -d "$extensions"
 "$java" "$fixture" "$work/synthetic.dsp"
 for group in RAKE SCQ16; do
+    extra_scripts=()
+    if [[ "$group" == RAKE ]]; then
+        extra_scripts=(-postScript DumpMd32Decodes.java --verify "$script_dir/../fixtures/md32-decode.tsv")
+    fi
     "$java" -Djava.system.class.loader=ghidra.GhidraClassLoader -Djava.awt.headless=true \
         "-Dapplication.settingsdir=$work/settings" "-Dapplication.cachedir=$work/cache" \
         -cp "$ghidra/Ghidra/Framework/Utility/lib/Utility.jar" ghidra.Ghidra \
         ghidra.app.util.headless.AnalyzeHeadless "$work/project" "$group" \
         -import "$work/synthetic.dsp" -loader MtkModemDspLoader -loader-dspGroup "$group" \
         -loader-overlayIndex 0 -noanalysis -scriptPath "$script_dir" \
-        -postScript VerifyMtkModemImport.java "$group" \
+        -postScript VerifyMtkModemImport.java "$group" "${extra_scripts[@]}" \
         > "$work/$group.log" 2>&1 || { cat "$work/$group.log"; exit 1; }
     rg -q "MTK_MODEM_IMPORT_OK $group" "$work/$group.log" || { cat "$work/$group.log"; exit 1; }
+    if [[ "$group" == RAKE ]]; then
+        rg -q "MD32_DECODE_REFERENCE_PASS " "$work/$group.log" || { cat "$work/$group.log"; exit 1; }
+    fi
 done
 
 # Use the same extracted package and isolated runtime for the SSPM import.
