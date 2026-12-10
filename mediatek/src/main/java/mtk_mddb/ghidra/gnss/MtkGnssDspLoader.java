@@ -50,10 +50,10 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
     }
 
     @Override public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider) throws IOException {
-        byte[] bytes = readContainer(provider);
-        var images = GnssDspFirmware.scan(bytes);
-        if (!images.isEmpty() && images.getFirst().offset() == 0
-                && images.getFirst().byteLength() == bytes.length) {
+        long size = provider.length();
+        if (size >= GnssDspFirmware.BOOT_PROBE_BYTES && size <= MAX_CONTAINER_SIZE
+                && GnssDspFirmware.matchesStandalone(
+                    provider.readBytes(0, GnssDspFirmware.BOOT_PROBE_BYTES), size)) {
             return List.of(new LoadSpec(this, 0,
                 new LanguageCompilerSpecPair(LANGUAGE, "default"), true));
         }
@@ -65,7 +65,7 @@ public final class MtkGnssDspLoader extends AbstractProgramWrapperLoader {
         byte[] bytes = readContainer(settings.provider());
         try {
             var image = GnssDspFirmware.parse(bytes, 0);
-            if (image.byteLength() != bytes.length || GnssDspFirmware.scan(bytes).stream().noneMatch(candidate -> candidate.offset() == 0)) {
+            if (!GnssDspFirmware.matchesStandalone(bytes, bytes.length)) {
                 throw new IOException("Invalid standalone GNSS DSP container");
             }
             byte[] decoded = GnssDspFirmware.decode(bytes, 0);

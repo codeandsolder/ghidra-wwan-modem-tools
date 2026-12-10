@@ -86,6 +86,42 @@ class EdbWorkspaceTest {
         assertFalse(Files.exists(output));
     }
 
+    @Test
+    void rejectsConflictingFlattenedSstCopiesRegardlessOfInputForm() throws Exception {
+        byte[] current = "MANIFEST-000001\n".getBytes(StandardCharsets.US_ASCII);
+        var dataI = new ByteArrayOutputStream();
+        dataI.writeBytes(packedFile(CURRENT, current));
+        dataI.writeBytes(packedFile("000123.sst", new byte[] {1}));
+        dataI.writeBytes(packedFile("sp/000123.sst", new byte[] {2}));
+        Path input = writeArchive(dataI.toByteArray(), new byte[0]);
+        Path extracted = tempDir.resolve(OUTPUT);
+        EdbArchive.extract(input, extracted, false);
+        assertThrows(IOException.class, () -> EdbWorkspace.open(input));
+        assertThrows(IOException.class, () -> EdbWorkspace.open(extracted));
+        assertThrows(IOException.class, () -> EdbWorkspace.open(extracted.resolve("rocksdb")));
+        assertArrayEquals(new byte[] {1}, Files.readAllBytes(extracted.resolve("rocksdb/000123.sst")));
+        assertArrayEquals(new byte[] {2}, Files.readAllBytes(extracted.resolve("rocksdb/sp/000123.sst")));
+    }
+
+    @Test
+    void acceptsIdenticalFlattenedSstCopiesAndRecoversMissingFlatFiles() throws Exception {
+        var dataI = new ByteArrayOutputStream();
+        dataI.writeBytes(packedFile(CURRENT, new byte[] {0}));
+        dataI.writeBytes(packedFile("000123.sst", new byte[] {1}));
+        dataI.writeBytes(packedFile("sp/000123.sst", new byte[] {1}));
+        dataI.writeBytes(packedFile("sp/000124.sst", new byte[] {2}));
+        Path input = writeArchive(dataI.toByteArray(), new byte[0]);
+        Path extracted = tempDir.resolve(OUTPUT);
+        EdbArchive.extract(input, extracted, false);
+        for (Path source : List.of(input, extracted, extracted.resolve("rocksdb"))) {
+            try (EdbWorkspace workspace = EdbWorkspace.open(source)) {
+                assertArrayEquals(new byte[] {1}, Files.readAllBytes(workspace.rocksDbRoot().resolve("000123.sst")));
+                assertArrayEquals(new byte[] {2}, Files.readAllBytes(workspace.rocksDbRoot().resolve("000124.sst")));
+            }
+        }
+        assertFalse(Files.exists(extracted.resolve("rocksdb/000124.sst")));
+    }
+
     private Path writeArchive(byte[] dataI, byte[] dataA) throws Exception {
         byte[] encodedI = rawLzma(dataI);
         byte[] encodedA = rawLzma(dataA);

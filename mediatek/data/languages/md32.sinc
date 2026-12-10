@@ -398,16 +398,12 @@ with: phase=1 {
 }
 
 # Add with carry.
-# TODO: Implement carry.
-:addx rd, rs1, rs2 is op_31_12=0x0402e & rs2 & rs1 & rd {
-	rd = rs1 + rs2;
-}
+# Carry source, polarity and update rules are unverified; do not emit ordinary addition.
+:addx rd, rs1, rs2 is op_31_12=0x0402e & rs2 & rs1 & rd unimpl
 
 # Subtract with borrow.
-# TODO: Implement borrow.
-:subx rd, rs1, rs2 is op_31_12=0x0403e & rs2 & rs1 & rd {
-	rd = rs1 - rs2;
-}
+# Borrow source, polarity and update rules are unverified; do not emit ordinary subtraction.
+:subx rd, rs1, rs2 is op_31_12=0x0403e & rs2 & rs1 & rd unimpl
 
 :and rd, rs1, rs2 is op_31_12=0x0404e & rs2 & rs1 & rd {
 	rd = rs1 & rs2;
@@ -457,12 +453,9 @@ with: phase=1 {
 	a0h = rd % rs2;
 }
 
-# Also unsigned division. Maybe the u/s are for unsaturating/saturating?
-# TODO: Find out how sdiv differs from udiv.
-:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd {
-	a0l = rd / rs2;
-	a0h = rd % rs2;
-}
+# The distinction from udiv (signedness, saturation and exceptional cases)
+# has not been independently established. Preserve the decode without a false result.
+:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd unimpl
 
 # Move from registers to accumulator(?).
 :mv a0, rs1, rs2 is op_31_12=0x0412c & rs2 & rs1 & a0 {
@@ -764,16 +757,12 @@ with: phase=1 {
 }
 
 # Add with carry.
-# TODO: Implement carry.
-:addx rd, rs1, #simm_23_8 is op_31_24=0x0a & simm_23_8 & rs1 & rd {
-	rd = rs1 + simm_23_8;
-}
+# Carry source, polarity and update rules are unverified; do not emit ordinary addition.
+:addx rd, rs1, #simm_23_8 is op_31_24=0x0a & simm_23_8 & rs1 & rd unimpl
 
 # Subtract with borrow.
-# TODO: Implement borrow.
-:subx rd, rs1, #simm_23_8 is op_31_24=0x0b & simm_23_8 & rs1 & rd {
-	rd = rs1 - simm_23_8;
-}
+# Borrow source, polarity and update rules are unverified; do not emit ordinary subtraction.
+:subx rd, rs1, #simm_23_8 is op_31_24=0x0b & simm_23_8 & rs1 & rd unimpl
 
 # AND a register with an immediate.
 :and rd, rs1, #imm_23_8 is op_31_24=0x0c & imm_23_8 & rs1 & rd {

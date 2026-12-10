@@ -16,6 +16,11 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import mtk_mddb.core.ConnacFirmware;
 import mtk_mddb.core.EdbArchive;
+import mtk_mddb.core.DbmdxFirmware;
+import mtk_mddb.core.DbmdxFilters;
+import mtk_mddb.core.DbmdxArithmetic;
+import mtk_mddb.core.DbmdxOperands;
+import mtk_mddb.core.DbmdxRegisterAccess;
 import mtk_mddb.core.FmAsipFirmware;
 import mtk_mddb.core.GnssDspFirmware;
 import mtk_mddb.core.GnssCaptureAnalysis;
@@ -45,6 +50,9 @@ public final class Main {
           mtk-mddb tv-pkg <firmware.pkg>
           mtk-mddb tv-extract <firmware.pkg> <entry-index> <new-output-file>
           mtk-mddb connac <ram|wifi-patch|bt-patch> <firmware.bin>
+          mtk-mddb dbmdx-info <image.bin>
+          mtk-mddb dbmdx-rechecksum <image.bin> <new-image.bin>
+          mtk-mddb dbmdx-sinc5 <even-averaging-factor>
           mtk-mddb fm-asip <image.bin> <execution-word-address|coefficients>
           mtk-mddb gnss-dsp <container-or-library>
           mtk-mddb gnss-dsp-extract <container-or-library> <file-offset> <new-output-file>
@@ -82,6 +90,8 @@ public final class Main {
                 case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
+                case "dbmdx-info", "dbmdx-rechecksum" -> dbmdx(args, out);
+                case "dbmdx-sinc5" -> dbmdxSinc5(args, out);
                 case "mips16-refs" -> mips16References(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
@@ -296,6 +306,44 @@ public final class Main {
         return 0;
     }
 
+    private static int dbmdxSinc5(String[] args, PrintStream out) {
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected an even FIR averaging factor");
+        }
+        int factor = Integer.decode(args[1]);
+        var half = DbmdxFilters.generateSinc5Half(factor);
+        out.println(new GsonBuilder().setPrettyPrinting().create().toJson(java.util.Map.of(
+            "averaging_factor", factor, "full_taps", 2 * half.size(),
+            "half_coefficients", half, "normalization", DbmdxFilters.normalization(half))));
+        return 0;
+    }
+
+    private static int dbmdx(String[] args, PrintStream out) throws IOException {
+        boolean repair = "dbmdx-rechecksum".equals(args[0]);
+        if (args.length != (repair ? 3 : 2)) {
+            throw new IllegalArgumentException("Invalid DBMDx arguments");
+        }
+        byte[] source = Files.readAllBytes(Path.of(args[1]));
+        if (repair) {
+            Files.write(Path.of(args[2]), DbmdxFirmware.repairChecksum(source),
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            out.println("Recomputed DBMDx checksum: " + args[2]);
+            return 0;
+        }
+        var image = DbmdxFirmware.parse(source);
+        var arithmetic = DbmdxArithmetic.inspect(source, image);
+        var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
+            "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
+            "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
+            "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image),
+            "sar_filters", DbmdxFilters.inspect(source, image),
+            "register_accesses", DbmdxRegisterAccess.inspect(source, image),
+            "arithmetic", arithmetic, "operands", DbmdxOperands.inspect(source, image, arithmetic));
+        out.println(new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .setPrettyPrinting().create().toJson(report));
+        return 0;
+    }
+
     private static int fmAsip(String[] args, PrintStream out) throws IOException {
         if (args.length != 3) {
             throw new IllegalArgumentException("Expected FM image and execution address or coefficients");
@@ -384,7 +432,7 @@ public final class Main {
             List<MddbSearchResult> matches = db.search(args[2], families, limit);
             for (MddbSearchResult match : matches) {
                 out.printf(Locale.ROOT, "cf=%s field=%s key=%s offset=0x%x len=%d%n",
-                    match.columnFamily(), match.field(), match.keyHex(), match.offset(), match.value().length);
+                    match.columnFamily(), match.field(), match.keyHex(), match.offset(), match.valueLength());
                 out.println(MddbDatabase.renderContext(match, context, needleLength));
                 out.println();
             }

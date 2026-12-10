@@ -107,3 +107,21 @@ The hidden `-dma_addr` command exposes a second, independent result path. It pri
 The PP diagnostic namespace contains `-fibc`, expanded by the firmware itself as **FFT Input Buffer Control**. Detailed branch tracing shows that its special paths manipulate PP timing/alignment/window-control state (`tau_0`, `MaxDIFF`, `ONE-STEP`, gear-shift and related controls) plus normal FFT/PP configuration. They do **not** copy a sample payload to RAM. FIBC is therefore not currently a raw-capture lead. No explicit `ADC DMA`, `IQ DMA`, or `FFT DMA` command/string has been recovered yet, so raw-IQ DMA remains unproven.
 
 For VNAOLTE this means DMA is an enhancement rather than a prerequisite: the hardware correlator already provides complex I/Q results for vector measurements. If an ATE/ADC or other pre-DSP path can be steered into a RAM-visible buffer, the same hardware could additionally provide spectrum/time-domain or SDR-like capture without making the correlator path depend on that work.
+
+### Reproducing the P4 constructor profiles
+
+The validated image is the linked WF830 P4 `mtd12.firmware` (6,215,317 bytes,
+SHA-256 `4e965e3b336f9b8117e285576642487df1ee66694d374933674c038e21e307af`).
+Import it as ARM BE8 (`ARM:LEBE:32:v7LEInstruction`) at `0xd5100000`.
+The Thumb dispatch table at `0xd5169c22` selects constructors by PAM ID minus one.
+Disassemble the Thumb entries `0xd5167190`, `0xd5167510`, and `0xd51678a8`
+before running the following script with these arguments:
+
+```text
+DumpGctPamProfiles.java pam.md --freq=B8:897500 --freq=B20:847000 --freq=B3:1747500 --freq=B1:1950000 --freq=B7:2535000 14:d5167191 15:d5167511 16:d51678a9
+```
+
+All 15 combinations complete; the five live high-power profiles above match
+exactly. Each produces the full 34-byte record and send counts 4,4,4,2.
+The emulator uses the listing's ISA context and only short-circuits the
+artificial caller return when the stack and saved return target agree.

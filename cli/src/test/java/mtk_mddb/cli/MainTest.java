@@ -25,6 +25,20 @@ class MainTest {
     Path tempDir;
 
     @Test
+    void generatesDbmdxFilterWithoutFirmware() {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (PrintStream stream = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            assertEquals(0, Main.run(new String[]{"dbmdx-sinc5", "6"}, stream, stream));
+            var json = com.google.gson.JsonParser.parseString(output.toString(StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            assertEquals(26, json.get("full_taps").getAsInt());
+            assertEquals(0x00d81f8a, json.get("normalization").getAsInt());
+            assertEquals(262143, json.getAsJsonArray("half_coefficients").get(12).getAsInt());
+            assertEquals(2, Main.run(new String[]{"dbmdx-sinc5", "3"}, stream, stream));
+        }
+    }
+
+    @Test
     void reportsFmStorageAndExecutionAddressesSeparately() throws Exception {
         Path input = tempDir.resolve("fm.bin");
         ByteBuffer data = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN);

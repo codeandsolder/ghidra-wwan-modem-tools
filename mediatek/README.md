@@ -29,7 +29,7 @@ Download the release zip matching the machine running Ghidra:
 In Ghidra 12.2:
 
 1. **File → Install Extensions...**
-2. Add/select the downloaded `mtk-mddb-tools-ghidra-12.2-*.zip`.
+2. Add/select the downloaded `mtk-mddb-tools-<release>-ghidra-12.2-<platform>.zip`.
 3. Restart Ghidra.
 4. If necessary, enable **MediaTek MDDB** in **File → Configure...**.
 5. Use **Tools → MediaTek MDDB → Open EDB...** from CodeBrowser.
@@ -464,6 +464,126 @@ compressed ISA modes before following calls, and reports conflicts instead
 of clearing existing disassembly. See
 [the microMIPS tooling notes](../tooling/ghidra-micromips/README.md) for
 a separate Ghidra system-instruction repair and behavioral tests.
+
+### DSP Group DBMDx boot streams (DBMD8)
+
+The **DSP Group DBMDx word-addressed boot stream** loader imports verified
+little-endian 0x5a01/0x5a02 records into separate 16-bit-word-addressed PMEM
+and DMEM spaces. It validates record extents, the additive 32-bit boot
+checksum, non-overlapping mappings, and a mapped reset-vector target.
+A program-memory address is a word address, not a byte offset.
+Blocks remain non-executable by default because only a small subset of the
+TL3/Quark instruction model is recovered. Explicit disassembly decodes
+absolute branches, relative control-flow candidates and FC48 immediates;
+absolute and FC59 relative jumps have control-flow p-code, FC5B and short
+relative calls have call-flow p-code, and 4580 has return-flow p-code.
+Unresolved link and return-target semantics are explicit user operations;
+the loader makes no claim of a recovered ABI.
+
+The CLI provides `dbmdx-info <image.bin>` (memory map, reset vector and
+raw absolute branch candidates) and
+`dbmdx-rechecksum <image.bin> <new-image.bin>` (repair the checksum after
+intentional modifications without overwriting existing files). The checksum
+sums command bytes, unsigned 32-bit count/address fields, unsigned LE16
+payload words, and the checksum request 0x5a+0x0e, modulo 2^32.
+The validated scope is the DBMD8 boot-stream variants, not acoustic model
+or ASRP tuning files. No authentication or hardware execution is implied.
+
+The DBMD8 index also reports absolute control-flow candidates with 18-bit
+word targets (0x0e prefix, high address bits 6–7), signed 16-bit relative
+candidates (D29B/D69B/DA9B/DE9B), and signed 32-bit relative candidates
+(FC59/FC5B with the observed selectors). Relative operands are measured from
+the end of their respective instruction. FC48 high-word-first immediates
+are indexed separately. The raw scans deliberately retain unmapped
+targets and do not claim instruction boundaries or condition semantics.
+The named register-dump arguments are recovered from both 16- and 32-bit
+string references; audio and peripheral bus addresses may overlap. The
+loader adds these diagnostic strings as data references and comments,
+without manufacturing register widths or mapping unverified memory ranges.
+
+DBMD8 SAR-DDF filter descriptors are independently identified through
+their coefficient pointers and normalization. `dbmdx-info` includes the
+six raw descriptor words, the half of the symmetric unsigned 18-bit FIR,
+four signed 18-bit Q16 biquads, stored/computed normalization, pointer
+tables and direct coefficient uploads. The FIR generator
+`dbmdx-sinc5 <even-averaging-factor>` returns JSON with the first half of
+the five-boxcar convolution, scaled by the 18-bit peak and 23-bit
+total-sum limits before rounding, and its exact normalization.
+All 33 descriptors in three independent firmware builds reproduce the
+coefficient arrays. An older alternative descriptor has a differing
+stored normalization; both values are preserved. These are digital filter
+parameters, not a claim about the ADC resolution or conversion rate.
+
+Register-access indexing distinguishes FA40 indirect peripheral access
+from FC50 direct data/audio access. It resolves contiguous literal loads
+without propagating across unknown opcodes, retains unresolved candidates,
+and annotates named diagnostic banks and mapped data references in Ghidra.
+Register widths, side effects and timer tick rates remain unverified.
+
+SAR descriptor word 1 encodes candidate first-stage decimation minus one
+in bits 15:10 and second-stage decimation minus one in bits 9:5. All 33
+stock descriptors corroborate these fields through FIR shape and IIR
+bandwidth. The JSON report includes both factors, their product, linear
+filter response (-3 dB crossing, attenuation at output Nyquist), and
+FIR group delay in input samples. These are sample-rate-normalized models,
+not measured ADC rates or fixed-point arithmetic simulations.
+
+The control-flow index also recognizes FE19 conditional relative branches
+(three words, signed 16-bit displacement from instruction end) and FC58
+absolute delayed branches (four words, 18-bit target). Candidate delay
+instruction counts are bits 11:10 of the four short call opcodes and
+bits 14:13 of the extended flow selectors. Diagnostic call arguments
+corroborate the counts even when a delayed instruction occupies multiple
+words. The partial SLEIGH decoder preserves raw selectors; variable-length
+delay-slot execution order and condition predicates are not modeled.
+
+Arithmetic indexing recovers candidate bitfield extracts (FF00–FF07),
+signed-count shifts (FF88–FF8F), 32-bit immediate AND/OR/clear operations
+(FC00/FC08/FC28), and short clear masks. The variable-slot index includes
+short reads/writes and extended writes; its slots are encoded operands,
+not verified physical data addresses. Delayed diagnostic calls associate
+slots with format strings without assuming a fixed build-specific address.
+The loader adds these associations and contiguous read/modify/write
+mask-update comments. The latter report a 32-bit symbolic update
+`(old & preserve_mask) | set_mask` only for matching read/write addresses
+and tracked selector chains; unknown instructions terminate propagation.
+`dbmdx-info` exposes the arithmetic, variable, diagnostic-variable and
+mask-update candidate lists. The decoded operand fields are not an
+executable arithmetic or clock-tree model.
+
+The operand index also recognizes candidate short selector moves, stack
+push/pop operations, 16-bit literals, FC48 destination/predicate fields,
+and FC38 compare literals. It walks each mapped call's candidate delay
+packet by instruction width, stopping at unknown words or the end of the
+load record. "Complete" means all expected positions match recognized
+forms, not proof of executable instruction boundaries. Zero-delay calls
+are complete with an empty packet. Literal-choice records require two
+FC48 loads with predicate encodings 0 and 1, the same destination, and
+an extended write using that selector. Named-result records correlate
+packet immediates with the following named slot-write candidate. The
+three independently relocated DBMD8 images yield the same 32768 and
+24576000 literal choice preceded by a comparison with 254, and the same
+1000000 immediate in the packet preceding the cycles-per-microsecond
+slot write. The predicate polarity, physical short-slot selector aliases,
+division semantics and register effects are still unresolved; no
+executable p-code is assigned to these candidate forms.
+
+The F908–F90F candidate two-source merge family retains both source
+selectors and the destination. Disjoint masked inputs establish a
+bitfield-assembly operation, but OR, XOR and addition agree on those
+inputs; overlapping-input behavior is not assigned. The field-update
+analysis tracks four disjoint 32-bit masks (unchanged old bits, forced
+one, forced zero, unresolved) through contiguous immediate masks and
+disjoint merge candidates. Recognized shift/extract instructions forget
+the destination's value rather than inventing extension or saturation
+semantics. Exact constant mask updates are derived from the same
+analysis. An immediately repeated read can reuse an unchanged address
+selector, but register clobbers, unknown instructions, overlapping
+merge operands and record boundaries terminate inference. The Ghidra
+loader annotates both exact masks and partially resolved field updates.
+The unresolved bits are candidate writable fields, not observed changes
+or measured hardware behavior.
+
 ### Legacy WMT SOC1_0 Bluetooth NDS32 firmware
 
 Open `soc1_0_ram_bt_*_hdr.bin` with **MediaTek WMT SOC1_0 Bluetooth NDS32**

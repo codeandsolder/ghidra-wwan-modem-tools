@@ -1,6 +1,7 @@
 package mtk_mddb.ghidra.gnss;
 
 import java.io.IOException;
+import java.util.concurrent.CancellationException;
 
 import ghidra.app.util.bin.ByteProvider;
 import ghidra.formats.gfilesystem.FSRLRoot;
@@ -23,8 +24,14 @@ public final class MtkGnssLibraryFileSystemFactory
             return false;
         }
         byte[] magic = provider.readBytes(0, 4);
-        return magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F'
-            && !GnssDspFirmware.scan(provider.readBytes(0, size)).isEmpty();
+        if (magic[0] != 0x7f || magic[1] != 'E' || magic[2] != 'L' || magic[3] != 'F') {
+            return false;
+        }
+        try {
+            return GnssDspFirmware.containsImage((int) size, provider::readBytes, monitor::isCancelled);
+        } catch (CancellationException e) {
+            return false;
+        }
     }
 
     @Override public MtkGnssLibraryFileSystem create(FSRLRoot root, ByteProvider provider,

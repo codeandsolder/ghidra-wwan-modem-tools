@@ -36,8 +36,11 @@ public final class MtkScpLoader extends AbstractProgramWrapperLoader {
 
     private static byte[] readSource(ByteProvider provider) throws IOException {
         long size = provider.length();
-        return size < 512 || size > 16 * 1024 * 1024
-            ? new byte[0] : provider.readBytes(0, size);
+        if (size < ScpFirmware.HEADER_SIZE || size > 16 * 1024 * 1024
+                || !ScpFirmware.matchesHeader(provider.readBytes(0, ScpFirmware.HEADER_SIZE))) {
+            return new byte[0];
+        }
+        return provider.readBytes(0, size);
     }
 
     @Override public Collection<LoadSpec> findSupportedLoadSpecs(ByteProvider provider) throws IOException {
