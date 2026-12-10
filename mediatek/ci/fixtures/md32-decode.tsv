@@ -6,6 +6,11 @@
 a0028000	2	brk16
 a0038000	2	brk16.j
 b8f315a6	2	beq16.d1 #0x0,r3,0x0000001e
+07000021	4	rl r2,(r1)
+07000121	4	cw r2,(r1)
+20200621	4	fxtu r1,r2,#0x0,#0x3
+20200721	4	fxts r1,r2,#0x0,#0x3
+20100321	4	fup r1,r2,#0x0,#0x3
 040dc201	4	udiv r1,r2
 040dc2f1	0	illegal
 040dc211	0	illegal
