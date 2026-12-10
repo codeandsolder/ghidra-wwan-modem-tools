@@ -24,8 +24,9 @@
   function decompilation, and address/scalar-use reports.
 - Add DSP Group DBMDx boot-stream import, partial processor decoding,
   filter-coefficient analysis and register-access candidate reports.
-- Preserve MD32 extended arithmetic decodes without emitting misleading
-  ordinary addition/subtraction or unsigned division.
+- Model MD32 full-width multiword carry/borrow chains and ordinary signed
+  and unsigned division using vendor compiler evidence, plus variable-width
+  sign extension and rotations, with opaque exceptional arithmetic results.
 - Add legacy LTED database query and trace definition recovery to the CLI.
 - Improve Ghidra microMIPS and RISC-V decoding via separately documented
   processor patches.

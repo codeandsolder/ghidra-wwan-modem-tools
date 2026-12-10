@@ -85,10 +85,22 @@ public final class ModemDspFixture {
         byte[] pairs = HexFormat.of().parseHex("4c00ac51a03f80004c10a1838000a03f"
             + "4000202f0f1234010d56781180008000");
         System.arraycopy(pairs, 0, data, 0xe0, pairs.length);
-        // Distinct extended arithmetic and division opcodes; ordinary arithmetic
-        // and udiv remain implemented while unverified forms must not lie.
-        byte[] arithmetic = HexFormat.of().parseHex("0402e3210403e3210affff210b000121040dd201040dc2010400e321a03f");
+        // Register/immediate arithmetic, in-place destinations, and two
+        // independently verified low/high-word arithmetic chains.
+        byte[] arithmetic = HexFormat.of().parseHex(
+            "0402e3210403e3210affff210b000121040dd201040dc2010400e3210401e321"
+            + "08000121090001210402e3220403e323"
+            + "0400e3210402e5440401e3210403e544a03f");
         System.arraycopy(arithmetic, 0, data, 0x100, arithmetic.length);
+        // Original C probes compiled by the vendor MS15E30-GNU compiler:
+        // return a+b, a-b, a+1, a-1, and signed a/b. Each function contains
+        // a delayed return with the actual arithmetic in its two slots.
+        String[] compilerArithmetic = {"a02f0400e5310402e642", "a02f0401e5310403e642",
+            "a02f080001310a000042", "a02f08ffff310affff42", "a02f040dd40304172001"};
+        for (int i = 0; i < compilerArithmetic.length; i++) {
+            byte[] body = HexFormat.of().parseHex(compilerArithmetic[i]);
+            System.arraycopy(body, 0, data, 0x144 + i * 12, body.length);
+        }
         // Three nested loops: count one register per level. Middle count is r6.
         byte[] nested = HexFormat.of().parseHex("1cc010021ce00a061cc00404861186128613a03f");
         System.arraycopy(nested, 0, data, 0x180, nested.length);
@@ -112,11 +124,19 @@ public final class ModemDspFixture {
         byte[] alternate = HexFormat.of().parseHex("1cc010028611a1841cc00803862186128613a03f");
         System.arraycopy(alternate, 0, data, 0x200, alternate.length);
         fieldOps(data, false);
+        // Vendor assembler verified encodings, including source/count aliasing.
+        byte[] extensions = HexFormat.of().parseHex("0408e211048c2212048c3211041b6011");
+        System.arraycopy(extensions, 0, data, 0x270, extensions.length);
         return data;
     }
 
     static byte[] scqCode() {
         byte[] data = Arrays.copyOf(code(), 0x300);
+        // Replace the RAKE arithmetic functions with SCQ16-specific fixtures.
+        for (int i = 0x100; i < 0x180; i += 2) {
+            data[i] = (byte) 0x80;
+            data[i + 1] = 0;
+        }
         // Same scalar pairs using native SCQ16 encodings, including ALU class 110.
         byte[] firstDelay = HexFormat.of().parseHex("a02f200020008000");
         System.arraycopy(firstDelay, 0, data, 0xb8, firstDelay.length);
