@@ -9,12 +9,12 @@
     if (N != 0) goto <predicate_end>;
     build RnS_Rn_0_3;
     local v:8 = sext(Ax_8);
-    local v39:8 = (v << 25) s>> 25;
-    V = (v != v39);
+    local v35:8 = (v << 29) s>> 29;
+    V = (v != v35);
     VL = VL | V;
     v = v << 1;
-    C = v[40,1];
-    SignExt40(v);
+    C = v[36,1];
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
     local u:1 = RnN_0;
     local rv:2 = 0;
@@ -154,7 +154,7 @@
     local v16:2 = MemImm8_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -164,7 +164,7 @@
     local v16:2 = MemImm8_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -174,7 +174,7 @@
     local v16:2 = MemImm8_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -366,7 +366,7 @@
     local v16:2 = RnS_Rn_0_3;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -376,7 +376,7 @@
     local v16:2 = RnS_Rn_0_3;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -386,7 +386,7 @@
     local v16:2 = RnS_Rn_0_3;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -577,7 +577,7 @@
     local a:8 = 0;
     P40_0(a);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -585,7 +585,7 @@
 {
     local a:8 = sext(a0);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -593,7 +593,7 @@
 {
     local a:8 = sext(a1);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -603,7 +603,7 @@
     local v16:2 = RdR_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -612,7 +612,7 @@
     local a:8 = 0;
     P40_0(a);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -620,7 +620,7 @@
 {
     local a:8 = sext(a0);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -628,7 +628,7 @@
 {
     local a:8 = sext(a1);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -638,7 +638,7 @@
     local v16:2 = RdR_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -647,7 +647,7 @@
     local a:8 = 0;
     P40_0(a);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -655,7 +655,7 @@
 {
     local a:8 = sext(a0);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -663,7 +663,7 @@
 {
     local a:8 = sext(a1);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -673,7 +673,7 @@
     local v16:2 = RdR_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1425,7 +1425,7 @@
     local v16:2 = r6;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_4) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_4, v);
 }
 
@@ -1434,7 +1434,7 @@
     local v16:2 = r6;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_4) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_4, v);
 }
 
@@ -1443,7 +1443,7 @@
     local v16:2 = r6;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_4) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_4, v);
 }
 
@@ -1622,7 +1622,7 @@
     local v16:2 = MemImm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1632,7 +1632,7 @@
     local v16:2 = MemImm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1642,7 +1642,7 @@
     local v16:2 = MemImm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1685,7 +1685,7 @@
     local v16:2 = MemR7Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1695,7 +1695,7 @@
     local v16:2 = MemR7Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1705,7 +1705,7 @@
     local v16:2 = MemR7Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1747,7 +1747,7 @@
     local v16:2 = Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1756,7 +1756,7 @@
     local v16:2 = Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1765,7 +1765,7 @@
     local v16:2 = Imm16_16;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1804,7 +1804,7 @@
     local v16:2 = Imm8_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1814,7 +1814,7 @@
     local keep:5 = Ax_8 & 0xff00;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
     Ax_8 = (Ax_8 & 0xffffffff00ff) | keep;
 }
@@ -1824,7 +1824,7 @@
     local v16:2 = Imm8_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1864,7 +1864,7 @@
     local v16:2 = MemR7Imm7s_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) | a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1874,7 +1874,7 @@
     local v16:2 = MemR7Imm7s_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) & a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -1884,7 +1884,7 @@
     local v16:2 = MemR7Imm7s_0;
     local a:8 = zext(v16);
     local v:8 = sext(Ax_8) ^ a;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(Ax_8, v);
 }
 
@@ -3559,6 +3559,7 @@
     local hv:8 = sext(mj) + sext(mi);
     local lv:2 = mjo + mio;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
 }
 
@@ -3580,6 +3581,7 @@
     local hv:8 = sext(mj) + sext(mi);
     local lv:2 = mjo - mio;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
 }
 
@@ -3601,6 +3603,7 @@
     local hv:8 = sext(mj) - sext(mi);
     local lv:2 = mjo + mio;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
 }
 
@@ -3622,6 +3625,7 @@
     local hv:8 = sext(mj) - sext(mi);
     local lv:2 = mjo - mio;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
 }
 
@@ -3637,6 +3641,7 @@
     local hv:8 = sext(m1) + sext(sv);
     local lv:2 = m2 - sv;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_2 = res:5;
 }
 
@@ -3652,6 +3657,7 @@
     local hv:8 = sext(m1) - sext(sv);
     local lv:2 = m2 + sv;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_2 = res:5;
 }
 
@@ -3671,6 +3677,7 @@
     local hv:8 = sext(m1) - sext(sv);
     local lv:2 = m2 + sv;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
     sv = *[DATA]:2 ja;
 }
@@ -3691,6 +3698,7 @@
     local hv:8 = sext(m1) - sext(sv);
     local lv:2 = m2 + sv;
     local res:8 = (hv << 16) | zext(lv);
+    SignExtAcc(res);
     Ab_3 = res:5;
     sv = *[DATA]:2 ia;
 }
@@ -3713,6 +3721,7 @@
     local res:8 = (hv << 16) | zext(lv);
     local ex:8 = 0;
     GetSatAccNoFlag(ex, Ab_2);
+    SignExtAcc(res);
     Ab_2 = res:5;
     *[DATA]:2 ja = ex:2;
 }
@@ -3735,6 +3744,7 @@
     local res:8 = (hv << 16) | zext(lv);
     local ex:8 = 0;
     GetSatAccNoFlag(ex, Ab_2);
+    SignExtAcc(res);
     Ab_2 = res:5;
     *[DATA]:2 ia = ex:2;
 }
@@ -4930,7 +4940,7 @@
 {
     local v:8 = sext(a0);
     local shv:2 = 0xffff;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
 }
 
 :shr "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=0 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -4939,7 +4949,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 0xffff;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
     <predicate_end>
 }
 
@@ -4947,7 +4957,7 @@
 {
     local v:8 = sext(a1);
     local shv:2 = 0xffff;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
 }
 
 :shr "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=0 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -4956,7 +4966,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 0xffff;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
     <predicate_end>
 }
 
@@ -4964,7 +4974,7 @@
 {
     local v:8 = sext(a0);
     local shv:2 = 0xfffc;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
 }
 
 :shr4 "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -4973,7 +4983,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 0xfffc;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
     <predicate_end>
 }
 
@@ -4981,7 +4991,7 @@
 {
     local v:8 = sext(a1);
     local shv:2 = 0xfffc;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
 }
 
 :shr4 "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=1 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -4990,7 +5000,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 0xfffc;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
     <predicate_end>
 }
 
@@ -4998,7 +5008,7 @@
 {
     local v:8 = sext(a0);
     local shv:2 = 1;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
 }
 
 :shl "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5007,7 +5017,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 1;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
     <predicate_end>
 }
 
@@ -5015,7 +5025,7 @@
 {
     local v:8 = sext(a1);
     local shv:2 = 1;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
 }
 
 :shl "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=2 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5024,7 +5034,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 1;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
     <predicate_end>
 }
 
@@ -5032,7 +5042,7 @@
 {
     local v:8 = sext(a0);
     local shv:2 = 4;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
 }
 
 :shl4 "a0",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5041,7 +5051,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local shv:2 = 4;
-    ShiftBus40(a0, v, shv);
+    ShiftBusAcc(a0, v, shv);
     <predicate_end>
 }
 
@@ -5049,7 +5059,7 @@
 {
     local v:8 = sext(a1);
     local shv:2 = 4;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
 }
 
 :shl4 "a1",CondT_0 is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=3 & Ax_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5058,18 +5068,18 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local shv:2 = 4;
-    ShiftBus40(a1, v, shv);
+    ShiftBusAcc(a1, v, shv);
     <predicate_end>
 }
 
 :ror "a0","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=0 & Cond_0=0
 {
     local v:8 = sext(a0);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(a0, vm);
 }
 
@@ -5078,11 +5088,11 @@
     build CondT_0;
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(a0, vm);
     <predicate_end>
 }
@@ -5090,11 +5100,11 @@
 :ror "a1","always" is f_8_11=0x7 & f_13_15=0x3 & Moda4_4=4 & Ax_12=1 & Cond_0=0
 {
     local v:8 = sext(a1);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(a1, vm);
 }
 
@@ -5103,11 +5113,11 @@
     build CondT_0;
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(a1, vm);
     <predicate_end>
 }
@@ -5116,9 +5126,9 @@
 {
     local v:8 = sext(a0);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(a0, v);
 }
 
@@ -5128,9 +5138,9 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(a0, v);
     <predicate_end>
 }
@@ -5139,9 +5149,9 @@
 {
     local v:8 = sext(a1);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(a1, v);
 }
 
@@ -5151,9 +5161,9 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(a1, v);
     <predicate_end>
 }
@@ -5226,10 +5236,10 @@
 {
     local v:8 = sext(a0);
     C = (v != 0);
-    V = (v == 0xffffff8000000000);
+    V = (v == 0xfffffff800000000);
     VL = VL | V;
     v = 0 - v;
-    SignExt40(v);
+    SignExtAcc(v);
     SatAndSetAccAndFlag(a0, v);
 }
 
@@ -5239,10 +5249,10 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a0);
     C = (v != 0);
-    V = (v == 0xffffff8000000000);
+    V = (v == 0xfffffff800000000);
     VL = VL | V;
     v = 0 - v;
-    SignExt40(v);
+    SignExtAcc(v);
     SatAndSetAccAndFlag(a0, v);
     <predicate_end>
 }
@@ -5251,10 +5261,10 @@
 {
     local v:8 = sext(a1);
     C = (v != 0);
-    V = (v == 0xffffff8000000000);
+    V = (v == 0xfffffff800000000);
     VL = VL | V;
     v = 0 - v;
-    SignExt40(v);
+    SignExtAcc(v);
     SatAndSetAccAndFlag(a1, v);
 }
 
@@ -5264,10 +5274,10 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(a1);
     C = (v != 0);
-    V = (v == 0xffffff8000000000);
+    V = (v == 0xfffffff800000000);
     VL = VL | V;
     v = 0 - v;
-    SignExt40(v);
+    SignExtAcc(v);
     SatAndSetAccAndFlag(a1, v);
     <predicate_end>
 }
@@ -5508,7 +5518,7 @@
 {
     local v:8 = sext(b0);
     local shv:2 = 0xffff;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
 }
 
 :shr "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5517,7 +5527,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 0xffff;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
     <predicate_end>
 }
 
@@ -5525,7 +5535,7 @@
 {
     local v:8 = sext(b1);
     local shv:2 = 0xffff;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
 }
 
 :shr "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=0 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5534,7 +5544,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 0xffff;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
     <predicate_end>
 }
 
@@ -5542,7 +5552,7 @@
 {
     local v:8 = sext(b0);
     local shv:2 = 0xfffc;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
 }
 
 :shr4 "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5551,7 +5561,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 0xfffc;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
     <predicate_end>
 }
 
@@ -5559,7 +5569,7 @@
 {
     local v:8 = sext(b1);
     local shv:2 = 0xfffc;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
 }
 
 :shr4 "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=1 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5568,7 +5578,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 0xfffc;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
     <predicate_end>
 }
 
@@ -5576,7 +5586,7 @@
 {
     local v:8 = sext(b0);
     local shv:2 = 1;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
 }
 
 :shl "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5585,7 +5595,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 1;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
     <predicate_end>
 }
 
@@ -5593,7 +5603,7 @@
 {
     local v:8 = sext(b1);
     local shv:2 = 1;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
 }
 
 :shl "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=2 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5602,7 +5612,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 1;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
     <predicate_end>
 }
 
@@ -5610,7 +5620,7 @@
 {
     local v:8 = sext(b0);
     local shv:2 = 4;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
 }
 
 :shl4 "b0",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=0 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5619,7 +5629,7 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local shv:2 = 4;
-    ShiftBus40(b0, v, shv);
+    ShiftBusAcc(b0, v, shv);
     <predicate_end>
 }
 
@@ -5627,7 +5637,7 @@
 {
     local v:8 = sext(b1);
     local shv:2 = 4;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
 }
 
 :shl4 "b1",CondT_0 is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=3 & Bx_12=1 & CondT_0 & Cond_0 & CondC_0!=0
@@ -5636,18 +5646,18 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local shv:2 = 4;
-    ShiftBus40(b1, v, shv);
+    ShiftBusAcc(b1, v, shv);
     <predicate_end>
 }
 
 :ror "b0","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=0 & Cond_0=0
 {
     local v:8 = sext(b0);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(b0, vm);
 }
 
@@ -5656,11 +5666,11 @@
     build CondT_0;
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(b0, vm);
     <predicate_end>
 }
@@ -5668,11 +5678,11 @@
 :ror "b1","always" is f_7_11=0x1e & f_13_15=0x3 & Moda3_4=4 & Bx_12=1 & Cond_0=0
 {
     local v:8 = sext(b1);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(b1, vm);
 }
 
@@ -5681,11 +5691,11 @@
     build CondT_0;
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
-    local vm:8 = v & 0xffffffffff;
+    local vm:8 = v & 0xfffffffff;
     local oc:8 = zext(C);
     C = vm[0,1];
-    vm = (vm >> 1) | (oc << 39);
-    SignExt40(vm);
+    vm = (vm >> 1) | (oc << 35);
+    SignExtAcc(vm);
     SetAccAndFlag(b1, vm);
     <predicate_end>
 }
@@ -5694,9 +5704,9 @@
 {
     local v:8 = sext(b0);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(b0, v);
 }
 
@@ -5706,9 +5716,9 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b0);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(b0, v);
     <predicate_end>
 }
@@ -5717,9 +5727,9 @@
 {
     local v:8 = sext(b1);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(b1, v);
 }
 
@@ -5729,9 +5739,9 @@
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(b1);
     local oc:8 = zext(C);
-    C = v[39,1];
+    C = v[35,1];
     v = (v << 1) | oc;
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(b1, v);
     <predicate_end>
 }
@@ -7637,9 +7647,9 @@
 {
     local sv16:2 = *[DATA]:2 sp;
     sp = sp + 1;
-    local e8:8 = zext(sv16) & 0xff;
+    local e8:8 = zext(sv16) & 0xf;
     local v:8 = (sext(AbeF_0) & 0xffffffff) | (e8 << 32);
-    SignExt40(v);
+    SignExtAcc(v);
     SetAccAndFlag(AbeF_0, v);
 }
 
@@ -7772,7 +7782,7 @@
 :shfc Ab_10,Ab_5,"always" is f_4_4=0x0 & f_7_9=0x5 & f_12_15=0xd & Ab_10 & Ab_5 & Cond_0=0
 {
     local v:8 = sext(Ab_10);
-    ShiftBus40(Ab_5, v, sv);
+    ShiftBusAcc(Ab_5, v, sv);
 }
 
 :shfc Ab_10,Ab_5,CondT_0 is f_4_4=0x0 & f_7_9=0x5 & f_12_15=0xd & Ab_10 & Ab_5 & CondT_0 & Cond_0 & CondC_0!=0
@@ -7780,7 +7790,7 @@
     build CondT_0;
     if (!CondT_0) goto <predicate_end>;
     local v:8 = sext(Ab_10);
-    ShiftBus40(Ab_5, v, sv);
+    ShiftBusAcc(Ab_5, v, sv);
     <predicate_end>
 }
 
@@ -7788,7 +7798,7 @@
 {
     local v:8 = sext(Ab_10);
     local shv:2 = Imm6s_0;
-    ShiftBus40(Ab_7, v, shv);
+    ShiftBusAcc(Ab_7, v, shv);
 }
 
 :tst4b ArM_ArRn2_10_ArStep2_8 is f_0_7=0xc1 & f_12_15=0x8 & ArM_ArRn2_10_ArStep2_8
@@ -7815,7 +7825,7 @@
     local sM:1 = M;
     local sN:1 = N;
     local sE:1 = E;
-    ShiftBus40(Ax_4, va, sv);
+    ShiftBusAcc(Ax_4, va, sv);
     C1 = C;
     V = sV;
     VL = sVL;
@@ -7896,13 +7906,13 @@
 :exp Bx_0 is f_1_15=0x4a30 & Bx_0
 {
     local v:8 = sext(Bx_0);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp Bx_0,Ax_8 is f_1_7=0x30 & f_9_15=0x48 & Bx_0 & Ax_8
 {
     local v:8 = sext(Bx_0);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_8 = es:5;
 }
@@ -7912,7 +7922,7 @@
     build RnS_Rn_0_3;
     local mv:4 = zext(RnS_Rn_0_3) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp RnS_Rn_0_3,Ax_8 is f_5_7=0x2 & f_9_15=0x4c & RnS_Rn_0_3 & Ax_8
@@ -7920,7 +7930,7 @@
     build RnS_Rn_0_3;
     local mv:4 = zext(RnS_Rn_0_3) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_8 = es:5;
 }
@@ -7928,13 +7938,13 @@
 :exp "a0" is f_5_15=0x4a2 & Register_0=24
 {
     local v:8 = sext(a0);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp "a1" is f_5_15=0x4a2 & Register_0=25
 {
     local v:8 = sext(a1);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp Register_0 is f_5_15=0x4a2 & Register_0 & RegisterC_0!=24 & RegisterC_0!=25 & RdR_0
@@ -7943,13 +7953,13 @@
     local sv16:2 = RdR_0;
     local mv:4 = zext(sv16) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp "a0",Ax_8 is f_5_7=0x2 & f_9_15=0x48 & Register_0=24 & Ax_8
 {
     local v:8 = sext(a0);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_8 = es:5;
 }
@@ -7957,7 +7967,7 @@
 :exp "a1",Ax_8 is f_5_7=0x2 & f_9_15=0x48 & Register_0=25 & Ax_8
 {
     local v:8 = sext(a1);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_8 = es:5;
 }
@@ -7968,7 +7978,7 @@
     local sv16:2 = RdR_0;
     local mv:4 = zext(sv16) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_8 = es:5;
 }
@@ -7977,14 +7987,14 @@
 {
     local mv:4 = zext(r6) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
 }
 
 :exp_r6 Ax_4 is f_0_3=0x2 & f_5_15=0x69c & Ax_4
 {
     local mv:4 = zext(r6) << 16;
     local v:8 = sext(mv);
-    Exp40(sv, v);
+    ExpAcc(sv, v);
     local es:8 = sext(sv);
     Ax_4 = es:5;
 }
@@ -8964,14 +8974,14 @@
 {
     build MemImm8_0;
     local v:8 = sext(MemImm8_0);
-    ShiftBus40(Ab_11, v, sv);
+    ShiftBusAcc(Ab_11, v, sv);
 }
 
 :movs RnS_Rn_0_3,Ab_5 is f_7_15=0x3 & RnS_Rn_0_3 & Ab_5
 {
     build RnS_Rn_0_3;
     local v:8 = sext(RnS_Rn_0_3);
-    ShiftBus40(Ab_5, v, sv);
+    ShiftBusAcc(Ab_5, v, sv);
 }
 
 :movs Register_0,Ab_5 is f_7_15=0x2 & Register_0 & RdR_0 & Ab_5
@@ -8979,20 +8989,20 @@
     build RdR_0;
     local sv16:2 = RdR_0;
     local v:8 = sext(sv16);
-    ShiftBus40(Ab_5, v, sv);
+    ShiftBusAcc(Ab_5, v, sv);
 }
 
 :movs_r6_to Ax_0 is f_1_15=0x2fa1 & Ax_0
 {
     local v:8 = sext(r6);
-    ShiftBus40(Ax_0, v, sv);
+    ShiftBusAcc(Ax_0, v, sv);
 }
 
 :movsi RnOld_9,Ab_5,Imm5s_0 is f_7_8=0x1 & f_12_15=0x4 & RnOld_9 & Ab_5 & Imm5s_0
 {
     local v:8 = sext(RnOld_9);
     local shv:2 = Imm5s_0;
-    ShiftBus40(Ab_5, v, shv);
+    ShiftBusAcc(Ab_5, v, shv);
 }
 
 :mov2_axh_m_y0_m Axh_6,ArM_ArRn2_2_ArStep2_0 is f_4_5=0x1 & f_7_15=0x87 & Axh_6 & AxhF_6 & ArM_ArRn2_2_ArStep2_0
@@ -9633,7 +9643,7 @@
     <pos>
     nv = (value << 1) + 1;
     <set>
-    SignExt40(nv);
+    SignExtAcc(nv);
     SetAccAndFlag(Ax_8, nv);
 }
 
@@ -9835,9 +9845,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -9856,6 +9866,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -9865,9 +9876,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -9886,6 +9897,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -9895,9 +9907,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -9916,6 +9928,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -9925,9 +9938,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -9946,6 +9959,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -9955,9 +9969,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -9976,6 +9990,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -9985,9 +10000,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10006,6 +10021,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10015,9 +10031,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10036,6 +10052,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10045,9 +10062,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10066,6 +10083,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10075,9 +10093,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10096,6 +10114,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10105,9 +10124,9 @@
 {
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10126,6 +10145,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10135,9 +10155,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10156,6 +10176,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10165,9 +10186,9 @@
 {
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10186,6 +10207,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10200,9 +10222,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10221,6 +10243,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10238,9 +10261,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10259,6 +10282,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10276,9 +10300,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10297,6 +10321,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10314,9 +10339,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10335,6 +10360,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10352,9 +10378,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10373,6 +10399,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10391,9 +10418,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10412,6 +10439,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10430,9 +10458,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10451,6 +10479,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10469,9 +10498,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10490,6 +10519,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10508,9 +10538,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10529,6 +10559,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10546,9 +10577,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10567,6 +10598,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10584,9 +10616,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10605,6 +10637,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10622,9 +10655,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10643,6 +10676,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10660,9 +10694,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10681,6 +10715,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10699,9 +10734,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10720,6 +10755,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10738,9 +10774,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10759,6 +10795,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10777,9 +10814,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -10798,6 +10835,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10816,9 +10854,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10837,6 +10875,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10854,9 +10893,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10875,6 +10914,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10892,9 +10932,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10913,6 +10953,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10930,9 +10971,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10951,6 +10992,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -10968,9 +11010,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -10989,6 +11031,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11007,9 +11050,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11028,6 +11071,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11046,9 +11090,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11067,6 +11111,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11085,9 +11130,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11106,6 +11151,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11124,9 +11170,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11145,6 +11191,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11162,9 +11209,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11183,6 +11230,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11200,9 +11248,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11221,6 +11269,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11238,9 +11287,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11259,6 +11308,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11276,9 +11326,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11297,6 +11347,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11315,9 +11366,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b0);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11336,6 +11387,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11354,9 +11406,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11375,6 +11427,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11393,9 +11446,9 @@
     local ap2:2 = apk2:2;
     local u:8 = sext(b1);
     local v:8 = sext(a1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11414,6 +11467,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     b1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11436,9 +11490,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11457,6 +11511,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11480,9 +11535,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11501,6 +11556,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11524,9 +11580,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11545,6 +11601,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11568,9 +11625,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11589,6 +11646,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11612,9 +11670,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11633,6 +11691,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11656,9 +11715,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11677,6 +11736,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11700,9 +11760,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11721,6 +11781,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11744,9 +11805,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = vh - uh;
     local wl:8 = vl - ul;
@@ -11765,6 +11826,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11788,9 +11850,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11809,6 +11871,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11832,9 +11895,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11853,6 +11916,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11876,9 +11940,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11897,6 +11961,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11920,9 +11985,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11941,6 +12006,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -11964,9 +12030,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -11985,6 +12051,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -12008,9 +12075,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a0);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -12029,6 +12096,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a0 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -12052,9 +12120,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b0);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -12073,6 +12141,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);
@@ -12096,9 +12165,9 @@
     local joa:2 = pk3:2;
     local u:8 = sext(a1);
     local v:8 = sext(b1);
-    local uh:8 = ((u >> 16) << 40) s>> 40;
+    local uh:8 = ((u >> 16) << 44) s>> 44;
     local ul:8 = (u << 48) s>> 48;
-    local vh:8 = ((v >> 16) << 40) s>> 40;
+    local vh:8 = ((v >> 16) << 44) s>> 44;
     local vl:8 = (v << 48) s>> 48;
     local wh:8 = uh - vh;
     local wl:8 = ul - vl;
@@ -12117,6 +12186,7 @@
     wl = vl;
     <l2>
     local w:8 = (wh << 16) | (wl & 0xffff);
+    SignExtAcc(w);
     a1 = w:5;
     vtr0 = (vtr0 >> 1) | (zext(C) << 15);
     vtr1 = (vtr1 >> 1) | (zext(C1) << 15);

@@ -1,9 +1,9 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.1" encoding="UTF-8"?>
 <language_definitions>
   <language processor="MTK_GNSS_TEAK" endian="little" size="16" variant="default"
-            version="1.0" slafile="teak.sla" processorspec="teak_mtk.pspec"
+            version="1.1" slafile="teak.sla" processorspec="teak_mtk.pspec"
             id="MTK_GNSS_TEAK:LE:16:default">
-    <description>MediaTek GNSS Teak-family DSP (experimental ABI and silicon variant)</description>
+    <description>MediaTek GNSS Teak/Oak-family DSP (inferred 36-bit accumulator, experimental ABI)</description>
     <compiler name="provisional ABI" spec="teak.cspec" id="default"/>
   </language>
 </language_definitions>
