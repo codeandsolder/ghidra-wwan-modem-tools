@@ -48,6 +48,9 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyFieldUpdate(pmem.getAddress(0x220));
         verifyMinMax(pmem.getAddress(0x250));
         verifyRoundOperands(pmem.getAddress(0x268));
+        if ("RAKE".equals(group)) {
+            verifyUnresolvedArithmetic(pmem.getAddress(0x100));
+        }
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
@@ -62,6 +65,27 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyVectorAddresses(pmem.getAddress(0x2e8));
         }
         println("MTK_MODEM_IMPORT_OK " + group);
+    }
+
+    private void verifyUnresolvedArithmetic(Address start) throws Exception {
+        var decoder = new ghidra.app.util.PseudoDisassembler(currentProgram);
+        String[] mnemonics = {"addx", "subx", "addx", "subx", "sdiv"};
+        for (int i = 0; i < mnemonics.length; i++) {
+            var instruction = decoder.disassemble(start.add(4L * i));
+            var ops = instruction.getPcode();
+            if (!mnemonics[i].equals(instruction.getMnemonicString())
+                    || instruction.getLength() != 4
+                    || ops.length != 1 || ops[0].getOpcode() != PcodeOp.UNIMPLEMENTED) {
+                throw new IllegalStateException("Unverified arithmetic must decode without invented p-code: " + instruction);
+            }
+        }
+        var udiv = decoder.disassemble(start.add(20));
+        var add = decoder.disassemble(start.add(24));
+        if (!"udiv".equals(udiv.getMnemonicString()) || !"add".equals(add.getMnemonicString())
+                || java.util.Arrays.stream(udiv.getPcode()).noneMatch(op -> op.getOpcode() == PcodeOp.INT_DIV)
+                || java.util.Arrays.stream(add.getPcode()).noneMatch(op -> op.getOpcode() == PcodeOp.INT_ADD)) {
+            throw new IllegalStateException("Ordinary division/addition lost implemented semantics");
+        }
     }
 
     private void verifyDelayWidths(Address base) throws Exception {
