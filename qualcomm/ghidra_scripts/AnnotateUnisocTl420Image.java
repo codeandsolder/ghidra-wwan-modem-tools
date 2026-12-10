@@ -107,11 +107,13 @@ public class AnnotateUnisocTl420Image extends GhidraScript {
         String message = String.format("%s opcode=%04x raw=%08x candidate byte=%x (%s)",
             c.kind(), c.opcode(), c.operand(), c.targetByte(), c.evidence());
         if (c.immediate() != null) {
-            message += String.format(" preceding immediate candidate=%x", c.immediate());
+            message += String.format(c.kind() == Tl420Image.Kind.MASK_EFFECT
+                ? " mask candidate=%x" : " preceding immediate candidate=%x", c.immediate());
         }
         // Bookmarks are separate from existing disassembly, comments and user labels.
         currentProgram.getBookmarkManager().setBookmark(site, "Analysis", CATEGORY + " " + c.kind(), message);
-        if (c.kind() == Tl420Image.Kind.RELATIVE_TARGET) {
+        if (c.kind() == Tl420Image.Kind.RELATIVE_TARGET || c.kind() == Tl420Image.Kind.VECTOR_TARGET
+                || c.kind() == Tl420Image.Kind.ABSOLUTE_TARGET) {
             Address target = c.targetByte() < core.localLength ? local.getStart().add(c.targetByte())
                 : c.targetByte() >= core.ddrBase && c.targetByte() - core.ddrBase < length
                     ? base.add(c.targetByte() - core.ddrBase) : null;

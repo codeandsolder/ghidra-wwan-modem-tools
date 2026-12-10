@@ -34,7 +34,7 @@ public final class Tl420Image {
         }
     }
 
-    public enum Kind { DIRECT_READ, DIRECT_WRITE, BYTE_POINTER, WORD_POINTER, INDIRECT_SEQUENCE, RELATIVE_TARGET }
+    public enum Kind { DIRECT_READ, DIRECT_WRITE, BYTE_POINTER, WORD_POINTER, INDIRECT_SEQUENCE, RELATIVE_TARGET, MASK_EFFECT, ABSOLUTE_TARGET, VECTOR_TARGET }
 
     /** Values are raw operands or candidate byte addresses, never executable flow. */
     public record Candidate(int fileOffset, Kind kind, int opcode, long operand, long targetByte,
@@ -43,6 +43,9 @@ public final class Tl420Image {
     private record Range(long first, long end, String label) {}
 
     private static final List<Range> MMIO = List.of(
+        new Range(0x01400000L, 0x01400040L, "LTE_LOCAL_STATUS_CANDIDATE"),
+        new Range(0x01480000L, 0x01480040L, "TG_LOCAL_STATUS_CANDIDATE"),
+        new Range(0x0150d000L, 0x0150d200L, "WTLCP_SLEEP_CANDIDATE"),
         new Range(0x01580000L, 0x01582100L, "LTE_DMA"),
         new Range(0x01590000L, 0x01592100L, "TG_DMA"),
         new Range(0x015c0000L, 0x015c2000L, "MDAR"),
@@ -56,7 +59,11 @@ public final class Tl420Image {
         new Range(0x32070000L, 0x32080000L, "RFTI"),
         new Range(0x322a0000L, 0x322a1000L, "PINMUX"),
         new Range(0x322b0000L, 0x322b3000L, "PMU"),
-        new Range(0x322e0000L, 0x322e3000L, "AON_APB"));
+        new Range(0x322e0000L, 0x322e3000L, "AON_APB"),
+        new Range(0x324c0000L, 0x324c0040L, "PUBCP_INTC_CANDIDATE"),
+        new Range(0x324d0000L, 0x324d0040L, "WTLCP_INTC_CANDIDATE"),
+        new Range(0x324e0000L, 0x324e0040L, "TG_INTC_CANDIDATE"),
+        new Range(0x324f0000L, 0x324f0040L, "LTE_INTC_CANDIDATE"));
     private static final byte[] GDSP_ENTRY = HexFormat.of().parseHex("0200021908d3e6d7d813b04408dbe6d72801171908d3e6d7");
     private static final byte[] LDSP_ENTRY = HexFormat.of().parseHex("00000000c86c0059");
     private static final byte[] LDSP_VECTOR = HexFormat.of().parseHex("0002c44400732401171900dbe6d7");
@@ -138,6 +145,14 @@ public final class Tl420Image {
             if (extension == 0xd7e6) {
                 scanMemory(bytes, o, opcode, operand, result);
             }
+            else if (extension == 0xd7e7 && (opcode & 0xfff0) == 0xd300) {
+                long target = operand * 2;
+                String region = region(target);
+                if (region != null) {
+                    result.add(new Candidate(o, Kind.DIRECT_READ, opcode, operand, target, null,
+                        region + ":d7e7_word_operand_candidate"));
+                }
+            }
             else if (extension == 0xd7ea && isRelative(opcode)) {
                 long word = (core.executionByte(o) / 2 + (int) operand) & 0xffffffffL;
                 long target = 2 * word;
@@ -150,7 +165,45 @@ public final class Tl420Image {
                 }
             }
         }
+        scanAbsolute(bytes, core, result);
+        for (var effect : Tl420MaskEffects.scan(bytes)) {
+            int opcode = effect.operation() == Tl420MaskEffects.Operation.OR ? 0x4300 : 0x6300;
+            String region = region(effect.byteAddress());
+            String evidence = (region == null ? "UNASSIGNED_ADDRESS" : region) + ":candidate_"
+                + effect.operation() + ":width=" + effect.width() + ":" + effect.layout();
+            result.add(new Candidate(effect.fileOffset(), Kind.MASK_EFFECT, opcode | effect.slot(),
+                effect.wordAddress(), effect.byteAddress(), effect.mask(), evidence));
+        }
+        result.sort(java.util.Comparator.comparingInt(Candidate::fileOffset));
         return List.copyOf(result);
+    }
+
+    /** Exact unconditional-looking A7 forms: opcode bits 7:6 are word-address bits 17:16.
+     * Condition/packet semantics are not established; do not extend to other low opcode bits.
+     */
+    private static void scanAbsolute(byte[] bytes, Core core, List<Candidate> result) {
+        int tableEnd = core == Core.GDSP ? 0x110 : 0x118;
+        for (int local = 0; local <= core.localLength - 4; local += 2) {
+            int o = core.localOffset + local;
+            int opcode = u16(bytes, o + 2);
+            if ((opcode & 0xff3f) != 0xa700) {
+                continue;
+            }
+            int operand = u16(bytes, o);
+            int target = 2 * (operand | ((opcode & 0xc0) << 10));
+            if (target < tableEnd || target >= core.localLength) {
+                continue;
+            }
+            boolean vector = local < tableEnd && (local & 3) == 0;
+            if (!vector && (local < tableEnd || target > core.localLength - 18
+                    || (target < local + 4 && target + 18 > local)
+                    || !nontrivial(bytes, core.localOffset + target + 2))) {
+                continue;
+            }
+            result.add(new Candidate(o, vector ? Kind.VECTOR_TARGET : Kind.ABSOLUTE_TARGET,
+                opcode, operand, target, null, vector ? "local_vector_slot=" + (local / 4)
+                    : "absolute_18bit_word_address_candidate"));
+        }
     }
 
     private static void scanMemory(byte[] bytes, int offset, int opcode, long operand,
@@ -234,11 +287,11 @@ public final class Tl420Image {
         };
     }
 
-    private static int u16(byte[] b, int o) {
+    static int u16(byte[] b, int o) {
         return Byte.toUnsignedInt(b[o]) | Byte.toUnsignedInt(b[o + 1]) << 8;
     }
 
-    private static long u32(byte[] b, int o) {
+    static long u32(byte[] b, int o) {
         return Integer.toUnsignedLong(u16(b, o) | u16(b, o + 2) << 16);
     }
 }

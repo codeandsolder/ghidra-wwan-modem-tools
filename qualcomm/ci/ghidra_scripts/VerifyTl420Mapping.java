@@ -27,6 +27,22 @@ public class VerifyTl420Mapping extends GhidraScript {
         if (bookmark == null || currentProgram.getListing().getInstructionAt(site) != null) {
             throw new IllegalStateException("Candidate must be annotated without creating instructions");
         }
+        var vectorSite = local.getStart();
+        var vectorRefs = currentProgram.getReferenceManager().getReferencesFrom(vectorSite);
+        if (vectorRefs.length != 1 || !vectorRefs[0].getToAddress().equals(local.getStart().add(0x482))
+                || !RefType.DATA.equals(vectorRefs[0].getReferenceType())
+                || currentProgram.getBookmarkManager().getBookmark(vectorSite, "Analysis",
+                    "TL420 operand candidate VECTOR_TARGET") == null
+                || currentProgram.getListing().getInstructionAt(vectorSite) != null) {
+            throw new IllegalStateException("Expected idempotent vector candidate in local view");
+        }
+        var effectSite = local.getStart().add(0x300);
+        var effect = currentProgram.getBookmarkManager().getBookmark(effectSite, "Analysis", "TL420 operand candidate MASK_EFFECT");
+        if (effect == null || !effect.getComment().contains("candidate byte=161027e")
+                || !effect.getComment().contains("mask candidate=fff7")
+                || currentProgram.getListing().getInstructionAt(effectSite) != null) {
+            throw new IllegalStateException("Expected narrow mask-effect candidate at sequence anchor");
+        }
         println("TL420 overlay and idempotent data reference verified");
     }
 }
