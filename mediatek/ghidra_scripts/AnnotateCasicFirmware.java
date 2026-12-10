@@ -134,6 +134,24 @@ public class AnnotateCasicFirmware extends GhidraScript {
         register(resetMailbox, 0x50, "reset_reason", "Consumed when reset status matches 0x100.");
         peripheral(0x40000000L, "CASIC_RESET_MAILBOX", resetMailbox, 1);
 
+        var soc = layout("SystemControl", 0x94);
+        register(soc, 0, "system_command", "Startup and reset-related commands; individual bits not fully characterized.");
+        register(soc, 4, "hardware_id", "Read by the stock hardware identification routine.");
+        register(soc, 0x10, "clock_config", "Clock-related startup configuration.");
+        registers(soc, 0x30, 9, "startup_words", "Startup writes all ones.");
+        register(soc, 0x74, "irq49_latch_candidate", "IRQ49 sets bit0 via read-modify-write; purpose unknown.");
+        register(soc, 0x90, "profile_word", "Sixth board profile word, not factory-overlaid.");
+        peripheral(0x40100000L, "CASIC_SYSTEM_CONTROL", soc, 1);
+
+        var routing = layout("PinRoutingCandidate", 0x18);
+        registers(routing, 0, 6, "routing_words", "Stock writes 05040302,000e0b0a,0,0,0,000e0000. Likely one selector byte per GPIO; electrical meaning unverified.");
+        peripheral(0x40130000L, "CASIC_PIN_ROUTING_CANDIDATE", routing, 1);
+
+        var boardIo = layout("BoardIoControl", 0x2c);
+        register(boardIo, 0x24, "factory_profile_word3", "Factory overlay mask ffffffff; electrical purpose unknown.");
+        register(boardIo, 0x28, "factory_profile_word4", "Factory overlay mask 00ffffff; electrical purpose unknown.");
+        peripheral(0x41400000L, "CASIC_BOARD_IO_CONTROL", boardIo, 1);
+
         var uart = layout("UartController", 0x100);
         register(uart, 0, "format_control", "Stock enables bits 0 and 1.");
         register(uart, 4, "configuration_4", "Stock 0x18a.");
@@ -252,7 +270,19 @@ public class AnnotateCasicFirmware extends GhidraScript {
         label(0x10022216L, "casic_drain_uart_rx", "Consume until captured producer index, dispatch validated frames.");
         label(0x10021e80L, "casic_signal_selection_command", "Empty 06/0F returns 12-byte configuration; last word is active signal mask.");
         label(0x100044f0L, "casic_init_clock_controls", "Write packed clock configuration and nine all-ones words.");
-        label(0x10004510L, "casic_init_soc_config", "Initialize six words at 0x40130000; exact fields uncharacterized.");
+        label(0x10004510L, "casic_init_soc_config", "Initialize six candidate pin-routing words at 0x40130000; byte selectors correlate with UART and PPS pins, not electrically verified.");
+        label(0x10004538L, "casic_set_system_latch_bit", "Read-modify-write sets bit n at 0x40100074; IRQ49 sets bit0.");
+        label(0x10004444L, "casic_read_hardware_id", "Read hardware identification word at 0x40100004.");
+        label(0x1000454cL, "casic_read_board_profile", "Read six RTC, board IO and system profile words for diagnostics.");
+        label(0x10013eacL, "casic_build_board_profile", "Populate board profile from image defaults.");
+        label(0x10013f78L, "casic_overlay_factory_profile", "Accept each factory word only if its partner XOR is aaaaaaaa, then overlay the allowed mask.");
+        label(0x10029b12L, "casic_configure_dma_descriptor", "Copy first four descriptor words and sum remaining nine into channel +0x10; does not start DMA.");
+        label(0x10020e3aL, "casic_init_flash_dma", "Initialize SPI flash and DMA channels6/7.");
+        label(0x10013e54L, "casic_retained_checksum32", "Sum complete LE32 words modulo 2^32, XOR 5a5a3c3c.");
+        label(0x100154a0L, "casic_retained_checksum16", "Sum complete LE16 words, XOR 5a5a3c3c, fold halves and truncate.");
+        label(0x1002a93aL, "casic_duplicate_config_snapshot", "Write two identical 0x3a8-byte records, each with checksum, length 0x3a0 and payload.");
+        label(0x100144d0L, "casic_save_retained_navigation", "Save navigation state in backup RAM at 0x40000000.");
+        label(0x100149b8L, "casic_restore_retained_navigation", "Restore configuration and navigation cache; retained address span reaches 0x40003d87.");
         label(0x10004594L, "casic_apply_control_profile", "Write six profile words to RTC, IO and SoC control registers.");
         label(0x10004350L, "casic_init_periodic_timer", "Program timer at 0x40110000; IRQ58 acknowledges +0xc.");
         label(0x100044b8L, "casic_request_reset_mailbox", "Six-word mailbox, COM port tag, then SoC control bit3.");
