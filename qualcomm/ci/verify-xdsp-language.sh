@@ -227,4 +227,12 @@ if ! rg -q 'XDSP_ADDRESS_DATAFLOW_PASS' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi
+if ! rg -q 'XDSP_WIDE_DATAFLOW_PASS' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+if ! rg -q 'XDSP_BIT_SCAN_DATAFLOW_PASS' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
 echo "Packaged XDSP language smoke test passed"

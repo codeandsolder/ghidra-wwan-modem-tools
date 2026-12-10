@@ -16,6 +16,10 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
     private static final int UNKNOWN_RESULT = 0x12345;
     private static final int LOAD_VALUE = 0xabcde;
     private static final int STORE_VALUE = 0x86420;
+    private static final long PAYLOAD = 0x000fffff000fffffL;
+    private static final long WIDE_LOAD = 0x000abcde00012345L;
+    private static final long WIDE_STORE = 0x000f13570002468aL;
+    private static final String[] PAIRS = {"W0", "W1", "W2", "W3", "R01", "R23", "R45", "R67"};
 
     public static final class Bus extends AnnotatedPcodeUseropLibrary<byte[]> {
         String operation;
@@ -26,6 +30,65 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         int writes;
         int transferAddress;
         int transferValue;
+        long wideValue;
+        int predicate;
+        int testedPredicate;
+        int selfCalls;
+        int nextCalls;
+        int nextMask;
+        boolean msbFirst;
+
+        @PcodeUserop
+        public int xdsp_next_bit_index(int mask) {
+            nextCalls++;
+            nextMask = mask;
+            return msbFirst ? 31 - Integer.numberOfLeadingZeros(mask) : Integer.numberOfTrailingZeros(mask);
+        }
+
+        @PcodeUserop
+        public int xdsp_next_bit_empty() {
+            nextCalls++;
+            nextMask = 0;
+            return 0xffffe;
+        }
+
+        @PcodeUserop
+        public int xdsp_next_bit_alias(int mask) {
+            nextCalls++;
+            nextMask = mask;
+            return 0x12345;
+        }
+
+
+        @PcodeUserop
+        public long xdsp_read_wide(int space, int pointer) {
+            domain = space;
+            transferAddress = pointer;
+            reads++;
+            return WIDE_LOAD;
+        }
+
+        @PcodeUserop
+        public void xdsp_write_wide(int space, int pointer, long data) {
+            domain = space;
+            transferAddress = pointer;
+            wideValue = data;
+            writes++;
+        }
+
+        @PcodeUserop
+        public int xdsp_condition(int condition) {
+            testedPredicate = condition;
+            return predicate;
+        }
+
+        @PcodeUserop
+        public long xdsp_wide_self_unknown(long original, int condition) {
+            selfCalls++;
+            wideValue = original;
+            testedPredicate = condition;
+            return WIDE_STORE;
+        }
 
         @PcodeUserop
         public int xdsp_read_word(int space, int pointer) {
@@ -105,6 +168,11 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
             verifyAdjustment(register);
         }
         println("XDSP_ADDRESS_DATAFLOW_PASS");
+        verifyWidePayload();
+        verifyWideTransfers();
+        println("XDSP_WIDE_DATAFLOW_PASS");
+        verifyDestructiveBitScan();
+        println("XDSP_BIT_SCAN_DATAFLOW_PASS");
     }
 
     private void write(String register, int value) {
@@ -283,6 +351,217 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                 var operations = decode(operation | address << 6 | register << 3 | mode, 0, 2);
                 require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
                         "Unresolved indirect mode must not pretend to execute");
+            }
+        }
+    }
+
+    private void writeWide(int selector, long value) {
+        state.setVar(currentProgram.getRegister(PAIRS[selector]), machine.getArithmetic().fromConst(value, 8));
+    }
+
+    private long readWide(int selector) {
+        return state.inspectRegisterValue(currentProgram.getRegister(PAIRS[selector])).getUnsignedValue().longValue();
+    }
+
+    private void checkWide(int selector, long expected, String message) {
+        require(readWide(selector) == expected, message);
+        if (selector >= 4) {
+            int pair = 2 * (selector - 4);
+            require(read("R" + pair) == (int) expected && read("R" + (pair + 1)) == (int) (expected >>> 32),
+                    "Wide pair did not alias scalar register storage");
+        }
+    }
+
+    private void verifyWidePayload() throws Exception {
+        long[] patterns = {0, PAYLOAD, 0x0008000000000001L, 0x0000000100080000L, WIDE_STORE};
+        for (int destination = 0; destination < 8; destination++) {
+            for (int source = 0; source < 8; source++) {
+                for (long left : patterns) {
+                    for (long right : patterns) {
+                        writeWide(destination, left);
+                        writeWide(source, right);
+                        execute(0x5a00 | destination << 3 | source, 0, 2);
+                        checkWide(destination, right, "Wide move");
+                        checkWide(source, right, "Wide move changed source");
+                        if (destination < 4 && source < 4) {
+                            verifyWideLogic(destination, source, left, right);
+                        }
+                    }
+                }
+            }
+        }
+        for (int pair = 0; pair < 4; pair++) {
+            write("R" + (2 * pair), 0x13579);
+            write("R" + (2 * pair + 1), 0x86420);
+            checkWide(pair + 4, 0x0008642000013579L, "Scalar-to-wide alias");
+        }
+        for (int wide = 0; wide < 4; wide++) {
+            for (long value : patterns) {
+                writeWide(wide, value);
+                execute(0x5f40 | wide << 2 | wide, 0, 2);
+                checkWide(wide, PAYLOAD ^ value, "Wide complement");
+                writeWide(wide, value);
+                execute(0x67e0 | wide << 2 | wide, 0, 2);
+                checkWide(wide, 0, "Wide self-XOR clears both lanes");
+            }
+            for (int scalar = 0; scalar < 8; scalar++) {
+                for (long value : patterns) {
+                    writeWide(wide, value);
+                    execute(0x5c00 | scalar << 3 | wide << 1, 0, 2);
+                    require(read("R" + scalar) == (int) value, "Low lane extraction");
+                    execute(0x5c01 | scalar << 3 | wide << 1, 0, 2);
+                    require(read("R" + scalar) == (int) (value >>> 32), "High lane extraction");
+                    checkWide(wide, value, "Lane extraction changed wide source");
+                    write("R" + scalar, 0x92345);
+                    execute(0x5d00 | scalar << 3 | wide << 1, 0, 2);
+                    checkWide(wide, (value & 0x000fffff00000000L) | 0x92345L, "Low lane update");
+                    writeWide(wide, value);
+                    execute(0x5d01 | scalar << 3 | wide << 1, 0, 2);
+                    checkWide(wide, (value & 0xfffffL) | 0x0009234500000000L, "High lane update");
+                    require(read("R" + scalar) == 0x92345, "Lane write changed scalar source");
+                }
+            }
+        }
+    }
+
+    private void verifyWideLogic(int destination, int source, long left, long right) throws Exception {
+        long actualLeft = destination == source ? right : left;
+        for (int family = 0; family < 3; family++) {
+            writeWide(destination, left);
+            writeWide(source, right);
+            execute(0x67c0 | family << 4 | destination << 2 | source, 0, 2);
+            long expected = switch (family) {
+                case 0 -> actualLeft & right;
+                case 1 -> actualLeft | right;
+                default -> actualLeft ^ right;
+            };
+            checkWide(destination, expected, "Wide logical result");
+            if (destination != source) {
+                checkWide(source, right, "Wide logic changed source");
+            }
+        }
+    }
+
+    private void verifyWideTransfers() throws Exception {
+        for (int selector = 0; selector < 8; selector++) {
+            for (int domain = 0; domain < 2; domain++) {
+                int bank = domain * 0x78;
+                for (int address : new int[]{0, 0x2411, 0xfffe, 0xffff}) {
+                    int reads = bus.reads;
+                    execute(0xa080 | bank | selector, address, 4);
+                    checkWide(selector, WIDE_LOAD, "Direct wide load");
+                    require(bus.reads == reads + 1 && bus.domain == domain && bus.transferAddress == address,
+                            "Direct wide load lost logical domain/address");
+                    writeWide(selector, WIDE_STORE);
+                    int writes = bus.writes;
+                    execute(0xa180 | bank | selector, address, 4);
+                    require(bus.writes == writes + 1 && bus.domain == domain && bus.transferAddress == address
+                            && bus.wideValue == WIDE_STORE, "Direct wide store");
+                    checkWide(selector, WIDE_STORE, "Store changed wide source");
+                }
+            }
+            for (int address = 0; address < 8; address++) {
+                String pointer = "A" + address;
+                String increment = "I" + address;
+                for (int step : new int[]{0, 1, 2}) {
+                    write(pointer, 0x2411);
+                    write(increment, step);
+                    int reads = bus.reads;
+                    execute(0xca06 | address << 6 | selector << 3, 0, 2);
+                    checkWide(selector, WIDE_LOAD, "Indirect wide load");
+                    require(bus.reads == reads + 1 && bus.domain == 0 && bus.transferAddress == 0x2411,
+                            "Indirect wide load lost original address");
+                    int next = step <= 1 ? 0x2411 + step : UNKNOWN_RESULT;
+                    require(read(pointer) == next, "Indirect wide load postmodify");
+                    write(pointer, 0x2411);
+                    writeWide(selector, WIDE_STORE);
+                    int writes = bus.writes;
+                    execute(0xce06 | address << 6 | selector << 3, 0, 2);
+                    require(bus.writes == writes + 1 && bus.domain == 0 && bus.transferAddress == 0x2411
+                            && bus.wideValue == WIDE_STORE && read(pointer) == next, "Indirect wide store");
+                    checkWide(selector, WIDE_STORE, "Indirect wide store changed source");
+                }
+                for (int mode = 0; mode < 8; mode++) {
+                    if (mode == 6) {
+                        continue;
+                    }
+                    for (int opcode : new int[]{0xca00, 0xce00}) {
+                        var operations = decode(opcode | address << 6 | selector << 3 | mode, 0, 2);
+                        require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
+                                "Unresolved wide mode");
+                    }
+                }
+            }
+        }
+        verifyWideConditions();
+    }
+
+    private void verifyWideConditions() throws Exception {
+        for (int destination = 0; destination < 4; destination++) {
+            for (int source = 0; source < 4; source++) {
+                for (int condition = 0; condition < 6; condition++) {
+                    for (int predicate = 0; predicate <= 1; predicate++) {
+                        writeWide(destination, WIDE_STORE);
+                        writeWide(source, WIDE_LOAD);
+                        bus.predicate = predicate;
+                        int before = bus.selfCalls;
+                        execute(0x5e00 | destination << 5 | source << 3 | condition, 0, 2);
+                        require(bus.testedPredicate == condition, "Conditional wide predicate");
+                        if (destination == source) {
+                            require(bus.selfCalls == before + predicate, "Opaque self-operation dispatch");
+                            if (predicate != 0) {
+                                require(bus.wideValue == WIDE_LOAD, "Opaque self-operation input");
+                            }
+                            checkWide(destination, predicate == 0 ? WIDE_LOAD : WIDE_STORE,
+                                    "Conditional self-operation");
+                        } else {
+                            checkWide(destination, predicate == 0 ? WIDE_STORE : WIDE_LOAD, "Conditional wide copy");
+                            checkWide(source, WIDE_LOAD, "Conditional wide copy changed source");
+                            require(bus.selfCalls == before, "Nonself copy invoked self userop");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyDestructiveBitScan() throws Exception {
+        for (int destination = 0; destination < 8; destination++) {
+            for (int source = 0; source < 8; source++) {
+                String input = "R" + source;
+                String output = "R" + destination;
+                int opcode = 0x6780 | destination << 3 | source;
+                if (destination == source) {
+                    write(input, 0x80001);
+                    int before = bus.nextCalls;
+                    execute(opcode, 0, 2);
+                    require(read(output) == 0x12345 && bus.nextCalls == before + 1
+                            && bus.nextMask == 0x80001, "Opaque scan alias");
+                    continue;
+                }
+                for (int bit = 0; bit < 20; bit++) {
+                    write(input, 1 << bit);
+                    write(output, 0xabcde);
+                    int before = bus.nextCalls;
+                    execute(opcode, 0, 2);
+                    require(read(input) == 0 && read(output) == bit && bus.nextCalls == before,
+                            "Single-bit scan must remove the bit and return its index");
+                }
+                for (boolean msb : new boolean[]{false, true}) {
+                    bus.msbFirst = msb;
+                    int[] indices = msb ? new int[]{19, 12, 4, 0} : new int[]{0, 4, 12, 19};
+                    write(input, 0x81011);
+                    for (int index : indices) {
+                        int old = read(input);
+                        execute(opcode, 0, 2);
+                        require(read(output) == index && read(input) == (old ^ (1 << index)),
+                                "Destructive scan lost a set bit or its index");
+                    }
+                    int before = bus.nextCalls;
+                    execute(opcode, 0, 2);
+                    require(read(output) == 0xffffe && read(input) == 0 && bus.nextCalls == before + 1,
+                            "Opaque empty sentinel must leave mask empty");
+                }
             }
         }
     }

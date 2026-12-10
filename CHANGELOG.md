@@ -41,6 +41,9 @@
 
 - Recover XDSP logical scalar memory and address-register dataflow,
   retaining opaque results for unresolved immediate, bank and wrap semantics.
+- Recover XDSP wide payload copies, lane operations, bitwise operations,
+  logical memory transfers and destructive bit-scan dataflow without
+  inventing physical accumulator width, flags or scan priority.
 
 ### Build and reliability
 
