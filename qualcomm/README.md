@@ -784,10 +784,11 @@ three-step product/compare decision (multipliers 3, 5 and 8) occurs
 - NEG_R: 583f plus register selector bits8:6. Twelve occurrences of
   MOV_R, NEG_R, MAX_R corroborate absolute-value construction.
 
-All new operations are mnemonic/operand recovery only: exact fixed-point
-multiplication, sign/round/saturation conventions, flags and latency
-are unknown. The packaged language exercises every field selector and
-reserved examples (754 operand/width checks), not DSP execution.
+These instruction fields were initially recovered as mnemonic/operand
+constructors (754 operand/width checks). The numeric dataflow described
+below now also exposes the corroborated ordinary arithmetic. Exact
+fixed-point modes, physical guard width, saturation, flags and latency
+are not assumed.
 Across 18 distinct donor images, 11644 formerly generic sites gain
 specific mnemonics and 561 CMPX sites gain corrected wide selectors,
 with all 152572 boundaries/flows, 324 command records and 18 static
@@ -860,9 +861,7 @@ The v6 regression adds 5665 specific mnemonic sites (including
 and reaches 151411/152572 (99.24%). All original instruction locations,
 lengths, control-flow edges, 324 command records, and 18 static-store
 reports remain identical. Packaged-language CI adds 4104 operand
-checks and 4096 scalar result tests. Wide arithmetic constructors
-retain unimplemented p-code until physical width/overflow semantics
-are independently settled.
+checks and 4096 scalar result tests.
 
 ### Division, normalization and destructive bit scans
 
@@ -932,8 +931,7 @@ and complex operations support a 40-bit payload interpretation,
 but physical guard width, saturation-mode behavior, sign extension
 of high lane and R5 aperture packing remain unresolved. In particular
 the older 0xff upper-lane negative clamp must not be interpreted as
-a universal signed28 representation. Physical wide arithmetic and guard bits remain unresolved. The
-native language now represents the two logical 20-bit payload lanes
+a universal signed28 representation. The native language represents the two logical 20-bit payload lanes
 in separate 32-bit host slots, not a physical 64-bit accumulator.
 Selectors W0..W3 have their own logical storage; R01/R23/R45/R67
 alias the actual scalar register storage in both directions. Wide
@@ -943,9 +941,48 @@ self-operation retains its input, predicate and opaque result.
 Direct primary/alternate and mode-6 indirect wide transfers retain
 logical word address, ordered lane payload and post-modification
 through separate userops. This is not a physical wide-memory
-serialization format. Arithmetic constructors whose signedness,
-guard bits, shifting, saturation and overflow remain unresolved
-are still unimplemented.
+serialization format.
+
+### Native numeric dataflow and normal-range replay
+
+The two logical shift controls SH0 and SH1 retain signed six-bit
+immediate counts and representable signed20 register counts. Larger
+register counts are opaque rather than truncated to six bits. Wide
+MUL/MAC/MSUB use signed20 integer multiplication; ADD/SUB mode 0
+scales the right operand through SH0 and mode 3 does not. NEG_WIDE
+and SHIFT_WIDE expose the corresponding signed arithmetic. A 128-bit
+intermediate prevents accidental truncation of the candidate result.
+
+Numeric interpretation of a wide payload and conversion of the result
+back to payload are explicit userops, not a claim about a physical
+40-bit accumulator. `xdsp_wide_number` receives the payload and selector;
+`xdsp_wide_result` receives the full candidate, destination selector and
+operation kind (0 multiply, 1 MAC, 2 MSUB, 3 add, 4 subtract, 5 shift,
+6 negate). Unknown ADD/SUB modes and shift counts preserve their inputs
+through separate userops. Scalar shift, wide min/max, comparison state,
+and register/immediate repeat effects likewise retain explicit opaque
+dataflow. Repeat constructors preserve raw count, endpoint and flag
+without inventing control-flow edges.
+
+`VerifyXdspNumericDataflow.java` executes native p-code with an independent
+normal-range signed40 payload interpretation. It checks full-width
+mathematical candidates, selector aliases, out-of-range results,
+unresolved modes and raw repeat operands. Its optional original-routine
+replay accepts `--complex <entry-word>`, or `--cordic`, `--divide`,
+`--normalize <entry-word> <end-word> [random-cases]` with hexadecimal word
+addresses, on an imported normalized image. For branch/repeat replay,
+the test harness supplies the previously corroborated comparison and
+inclusive repeat behavior, and the known table/constants. These are
+test hypotheses rather than native flag, memory or loop implementations.
+The original Q19 complex helpers agree with independent rounded complex
+multiplication on 30,375 cases across nine images. Native branch/repeat
+replay also passes 9,432 CORDIC cases (nine variants; maximum error
+2.694 Q14 LSB), 17,251 rounded divisions (13 variants) and 3,345
+normalizations (three variants). These counts refer to the deterministic
+boundary and seeded random inputs used in the p-code replay, separate
+from the larger earlier restricted-model sweeps. Physical accumulator
+representation, saturation, guard bits, and exceptional behavior remain
+unresolved.
 
 The packaged smoke test executes all register pair selectors and
 lane selectors, distinct and aliased GPR pairs, both logical memory

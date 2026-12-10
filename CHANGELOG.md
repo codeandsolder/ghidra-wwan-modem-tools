@@ -44,6 +44,10 @@
 - Recover XDSP wide payload copies, lane operations, bitwise operations,
   logical memory transfers and destructive bit-scan dataflow without
   inventing physical accumulator width, flags or scan priority.
+- Recover XDSP signed wide numeric candidates, shift-control dataflow,
+  comparisons and raw repeat operands with explicit opaque representation
+  boundaries; exercise the original complex, CORDIC, division and
+  normalization routines under a separately documented normal-range model.
 
 ### Build and reliability
 
