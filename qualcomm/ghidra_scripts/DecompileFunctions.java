@@ -4,21 +4,20 @@
 // Use thumb:ADDRESS (or an odd Thumb function pointer) to force ARM Thumb mode.
 // @category VNAOLTE
 
+import ghidra.app.decompiler.DecompInterface;
+import ghidra.app.decompiler.DecompileResults;
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.lang.Register;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.FunctionManager;
+import ghidra.program.model.listing.Listing;
 import java.io.PrintWriter;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Set;
-
-import ghidra.app.decompiler.DecompInterface;
-import ghidra.app.decompiler.DecompileResults;
-import ghidra.app.script.GhidraScript;
-import ghidra.program.model.address.Address;
-import ghidra.program.model.listing.Function;
-import ghidra.program.model.listing.FunctionManager;
-import ghidra.program.model.lang.Register;
-import ghidra.program.model.listing.Listing;
 
 public class DecompileFunctions extends GhidraScript {
     @Override
@@ -35,12 +34,19 @@ public class DecompileFunctions extends GhidraScript {
         java.util.List<String> queries = new java.util.ArrayList<>();
         for (int i = 1; i < args.length; i++) {
             String arg = args[i];
-            if (arg.equals("--no-decompile")) doDecompile = false;
-            else if (arg.startsWith("--timeout=")) timeoutSeconds = Integer.parseInt(arg.substring(10));
-            else if (arg.startsWith("--asm-limit=")) asmLimit = Integer.parseInt(arg.substring(12));
-            else queries.add(arg);
+            if ("--no-decompile".equals(arg)) {
+                doDecompile = false;
+            } else if (arg.startsWith("--timeout=")) {
+                timeoutSeconds = Integer.parseInt(arg.substring(10));
+            } else if (arg.startsWith("--asm-limit=")) {
+                asmLimit = Integer.parseInt(arg.substring(12));
+            } else {
+                queries.add(arg);
+            }
         }
-        if (queries.isEmpty()) throw new IllegalArgumentException("at least one function query is required");
+        if (queries.isEmpty()) {
+            throw new IllegalArgumentException("at least one function query is required");
+        }
         if (timeoutSeconds < 1 || asmLimit < 0) {
             throw new IllegalArgumentException("timeout must be positive and asm-limit nonnegative");
         }
@@ -70,15 +76,25 @@ public class DecompileFunctions extends GhidraScript {
                 Set<Function> callees = f.getCalledFunctions(monitor);
                 out.println("### Callers");
                 out.println();
-                if (callers.isEmpty()) out.println("- none resolved");
-                else callers.stream().sorted(Comparator.comparing(Function::getEntryPoint)).limit(120)
-                    .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                if (callers.isEmpty()) {
+                    out.println("- none resolved");
+                } else {
+                    callers.stream()
+                        .sorted(Comparator.comparing(Function::getEntryPoint))
+                        .limit(120)
+                        .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                }
                 out.println();
                 out.println("### Callees");
                 out.println();
-                if (callees.isEmpty()) out.println("- none resolved");
-                else callees.stream().sorted(Comparator.comparing(Function::getEntryPoint)).limit(160)
-                    .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                if (callees.isEmpty()) {
+                    out.println("- none resolved");
+                } else {
+                    callees.stream()
+                        .sorted(Comparator.comparing(Function::getEntryPoint))
+                        .limit(160)
+                        .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                }
                 out.println();
                 out.println("### Assembly");
                 out.println();
@@ -90,7 +106,9 @@ public class DecompileFunctions extends GhidraScript {
                     out.println(ins.getAddress() + "  " + ins);
                     emitted++;
                 }
-                if (instructions.hasNext()) out.println("; ... truncated after " + asmLimit + " instructions");
+                if (instructions.hasNext()) {
+                    out.println("; ... truncated after " + asmLimit + " instructions");
+                }
                 out.println("```");
                 out.println();
                 if (doDecompile) {
@@ -100,7 +118,9 @@ public class DecompileFunctions extends GhidraScript {
                     if (r.decompileCompleted() && r.getDecompiledFunction() != null) {
                         out.println("```c");
                         out.print(r.getDecompiledFunction().getC());
-                        if (!r.getDecompiledFunction().getC().endsWith("\n")) out.println();
+                        if (!r.getDecompiledFunction().getC().endsWith("\n")) {
+                            out.println();
+                        }
                         out.println("```");
                     } else {
                         out.println("Decompiler failed: `" + safe(r.getErrorMessage()) + "`");
@@ -117,7 +137,9 @@ public class DecompileFunctions extends GhidraScript {
     private Function resolve(FunctionManager fm, String query) throws Exception {
         String q = query.startsWith("@") ? query.substring(1) : query;
         boolean forceThumbMode = q.regionMatches(true, 0, "thumb:", 0, 6);
-        if (forceThumbMode) q = q.substring(6);
+        if (forceThumbMode) {
+            q = q.substring(6);
+        }
         if (q.matches("(?i)(0x)?[0-9a-f]{6,16}")) {
             try {
                 long value = Long.parseUnsignedLong(q.replaceFirst("(?i)^0x", ""), 16);
@@ -134,16 +156,22 @@ public class DecompileFunctions extends GhidraScript {
                 }
 
                 Function f = fm.getFunctionAt(a);
-                if (f != null) return f;
+                if (f != null) {
+                    return f;
+                }
                 f = fm.getFunctionContaining(a);
-                if (f != null) return f;
+                if (f != null) {
+                    return f;
+                }
 
                 // Exact-address queries are often recovered from command tables before
                 // Ghidra has discovered a function boundary. Make that workflow durable:
                 // disassemble at the requested entry and create the function if possible.
                 disassemble(a);
                 Function created = createFunction(a, null);
-                if (created != null) return created;
+                if (created != null) {
+                    return created;
+                }
                 f = fm.getFunctionAt(a);
                 return f != null ? f : fm.getFunctionContaining(a);
             } catch (IllegalArgumentException ex) {
@@ -152,11 +180,12 @@ public class DecompileFunctions extends GhidraScript {
             }
         }
         for (Function candidate : fm.getFunctions(true)) {
-            if (candidate.getName().equals(query)) return candidate;
+            if (candidate.getName().equals(query)) {
+                return candidate;
+            }
         }
         return null;
     }
-
 
     /** Never destroy existing code, function metadata or defined data to answer a query. */
     private boolean prepareThumb(Address address) throws Exception {
@@ -170,8 +199,8 @@ public class DecompileFunctions extends GhidraScript {
         }
         Listing listing = currentProgram.getListing();
         if (listing.getInstructionContaining(address) != null
-                || listing.getDefinedDataContaining(address) != null
-                || currentProgram.getFunctionManager().getFunctionContaining(address) != null) {
+            || listing.getDefinedDataContaining(address) != null
+            || currentProgram.getFunctionManager().getFunctionContaining(address) != null) {
             printerr("Thumb mode conflicts with existing analysis at " + address);
             return false;
         }

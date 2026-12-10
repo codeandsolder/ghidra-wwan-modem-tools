@@ -3,18 +3,6 @@
 // Args: output Markdown path [max decompiled roots, default 96]
 // @category VNAOLTE
 
-import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
@@ -32,76 +20,72 @@ import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceIterator;
 import ghidra.program.model.symbol.ReferenceManager;
 import ghidra.program.model.symbol.SourceType;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 public class GctRfSurvey extends GhidraScript {
     private record Topic(String name, String tag, String[] needles) {}
     private record Evidence(Address stringAddress, String text, Address refFrom) {}
     private record AsciiString(Address address, String text) {}
     private enum CommandLayout { NAME_DESC_FLAGS_TARGET, TARGET_NAME_DESC_FLAGS }
-    private record CommandRecord(Address tableAddress, CommandLayout layout, String name,
-            String description, long flags, Address target, boolean functionTarget) {}
+    private record CommandRecord(Address tableAddress, CommandLayout layout, String name, String description,
+        long flags, Address target, boolean functionTarget) {}
     private record CommandRun(Address start, CommandLayout layout, List<CommandRecord> records) {}
 
-    private static final List<Topic> TOPICS = List.of(
-        new Topic("LO / PLL / mixer", "VNAOLTE:GCT-PLL", new String[] {
-            "setrfpllsel", "controlrfpll", "set_rf_pll", "rfpll", "set_rx_vco_lo_pll",
-            "set_tx_vco_lo_pll", "rpll0", "rpll1", "tpll0", "tpll1", "mixer_0",
-            "mixer_1", "mixer_2", "mixer_3", "mixer_4", "mixer_5", "mixer_6", "mixer_7",
-            "pll locking", "pll_lock", "calc_pll", "set_tpll", "frequency setting"
-        }),
-        new Topic("ADC / DAC / ATE", "VNAOLTE:GCT-ATE", new String[] {
-            "rx ate setting", "tx ate setting", "set_rx_adc_ant_mux_sel", "adc_copy_mode",
-            "adc adaptor", "rxadc", "txdac", "dac1ctl", "dac2ctl", "rfm cal dac",
-            "adc23_on", "rfm_change_adc", "rfm_suspend_adc23", "rfm_resume_adc23",
-            "adc clock phase", "rtx ate"
-        }),
-        new Topic("Loopback / complex IQ", "VNAOLTE:GCT-IQ", new String[] {
-            "pmuxloopback", "ciq_metric", "iq_put", "iq dump", "iq_dump", "iq capture",
-            "iq_capture", "complex iq", "fft", "loopback", "corr_i", "corr_q",
-            "multi-tone correl", "cal multi tone", "calpath", "cal path"
-        }),
-        new Topic("DMA / sample buffers", "VNAOLTE:GCT-DMA", new String[] {
-            "[csi][dma]", "dma address", "print csi dma", "pp_dma", "dma_addr",
-            "dma buffer", "sample buffer", "adc_copy_mode", "csi_process_dma_intr",
-            "dma_compute_ri_rev", "dma_get_pmi_metric", "csi_dma_event", "use_dma", "use_sb_dma"
-        }),
-        new Topic("RFFE / switch / PA", "VNAOLTE:GCT-RFFE", new String[] {
-            "rffe", "rfsw", "extlna", "rffe_pam", "rffe_sw", "mipi_pa", "pam gain",
-            "rffe control board definition", "rffe_clk", "rffe_data", "rffe_vio",
-            "band switch", "asd control"
-        }),
-        new Topic("RF calibration / AGC", "VNAOLTE:GCT-CAL", new String[] {
-            "rfm cal", "giscalibration", "gisrxrfgcalibration", "fixagc", "rx_agc",
-            "agc_mode_ctrl", "agc_gd", "rxcal", "tx cl calibration", "rx imb2 calibration",
-            "rf gain", "afc-dac", "agc info", "afc info"
-        }),
-        new Topic("Power detector / measurement", "VNAOLTE:GCT-MEAS", new String[] {
-            "powerdetectoradc", "pdetadc", "thadc", "average power", "adc power", "rssi",
-            "cinr", "rsrp", "rsrq", "display rx power"
-        }),
-        new Topic("RF channel / bandwidth", "VNAOLTE:GCT-CHAN", new String[] {
-            "_grf_cfg_chan", "setrfrxband", "setrftxband", "dlearfcn", "ulearfcn",
-            "dlbw", "ulbw", "freq_khz", "rx_freq", "downlink frequency",
-            "uplink frequency", "band setting", "bandwidth"
-        })
-    );
+    private static final List<Topic> TOPICS =
+        List.of(new Topic("LO / PLL / mixer", "VNAOLTE:GCT-PLL",
+                    new String[] {"setrfpllsel", "controlrfpll", "set_rf_pll", "rfpll", "set_rx_vco_lo_pll",
+                        "set_tx_vco_lo_pll", "rpll0", "rpll1", "tpll0", "tpll1", "mixer_0", "mixer_1",
+                        "mixer_2", "mixer_3", "mixer_4", "mixer_5", "mixer_6", "mixer_7", "pll locking",
+                        "pll_lock", "calc_pll", "set_tpll", "frequency setting"}),
+            new Topic("ADC / DAC / ATE", "VNAOLTE:GCT-ATE",
+                new String[] {"rx ate setting", "tx ate setting", "set_rx_adc_ant_mux_sel", "adc_copy_mode",
+                    "adc adaptor", "rxadc", "txdac", "dac1ctl", "dac2ctl", "rfm cal dac", "adc23_on",
+                    "rfm_change_adc", "rfm_suspend_adc23", "rfm_resume_adc23", "adc clock phase", "rtx ate"}),
+            new Topic("Loopback / complex IQ", "VNAOLTE:GCT-IQ",
+                new String[] {"pmuxloopback", "ciq_metric", "iq_put", "iq dump", "iq_dump", "iq capture",
+                    "iq_capture", "complex iq", "fft", "loopback", "corr_i", "corr_q", "multi-tone correl",
+                    "cal multi tone", "calpath", "cal path"}),
+            new Topic("DMA / sample buffers", "VNAOLTE:GCT-DMA",
+                new String[] {"[csi][dma]", "dma address", "print csi dma", "pp_dma", "dma_addr",
+                    "dma buffer", "sample buffer", "adc_copy_mode", "csi_process_dma_intr",
+                    "dma_compute_ri_rev", "dma_get_pmi_metric", "csi_dma_event", "use_dma", "use_sb_dma"}),
+            new Topic("RFFE / switch / PA", "VNAOLTE:GCT-RFFE",
+                new String[] {"rffe", "rfsw", "extlna", "rffe_pam", "rffe_sw", "mipi_pa", "pam gain",
+                    "rffe control board definition", "rffe_clk", "rffe_data", "rffe_vio", "band switch",
+                    "asd control"}),
+            new Topic("RF calibration / AGC", "VNAOLTE:GCT-CAL",
+                new String[] {"rfm cal", "giscalibration", "gisrxrfgcalibration", "fixagc", "rx_agc",
+                    "agc_mode_ctrl", "agc_gd", "rxcal", "tx cl calibration", "rx imb2 calibration", "rf gain",
+                    "afc-dac", "agc info", "afc info"}),
+            new Topic("Power detector / measurement", "VNAOLTE:GCT-MEAS",
+                new String[] {"powerdetectoradc", "pdetadc", "thadc", "average power", "adc power", "rssi",
+                    "cinr", "rsrp", "rsrq", "display rx power"}),
+            new Topic("RF channel / bandwidth", "VNAOLTE:GCT-CHAN",
+                new String[] {"_grf_cfg_chan", "setrfrxband", "setrftxband", "dlearfcn", "ulearfcn", "dlbw",
+                    "ulbw", "freq_khz", "rx_freq", "downlink frequency", "uplink frequency", "band setting",
+                    "bandwidth"}));
 
-    private static final Set<String> PRIORITY_NEEDLES = Set.of(
-        "pmuxloopback", "ciq_metric", "rx ate setting", "tx ate setting",
-        "set_rx_adc_ant_mux_sel", "adc_copy_mode", "rfm cal dac", "powerdetectoradc",
-        "pdetadc", "setrfpllsel", "controlrfpll", "set_rx_vco_lo_pll",
-        "set_tx_vco_lo_pll", "_grf_cfg_chan", "rfm cal rfpll", "rfm rffe w",
-        "rfm rffe r", "rfm_change_4rx_mode", "corr_i", "corr_q", "multi-tone correl",
-        "[csi][dma]", "dma address", "print csi dma", "pp_dma", "dma_addr",
-        "csi_process_dma_intr", "dma_compute_ri_rev", "dma_get_pmi_metric", "csi_dma_event"
-    );
+    private static final Set<String> PRIORITY_NEEDLES = Set.of("pmuxloopback", "ciq_metric", "rx ate setting",
+        "tx ate setting", "set_rx_adc_ant_mux_sel", "adc_copy_mode", "rfm cal dac", "powerdetectoradc",
+        "pdetadc", "setrfpllsel", "controlrfpll", "set_rx_vco_lo_pll", "set_tx_vco_lo_pll", "_grf_cfg_chan",
+        "rfm cal rfpll", "rfm rffe w", "rfm rffe r", "rfm_change_4rx_mode", "corr_i", "corr_q",
+        "multi-tone correl", "[csi][dma]", "dma address", "print csi dma", "pp_dma", "dma_addr",
+        "csi_process_dma_intr", "dma_compute_ri_rev", "dma_get_pmi_metric", "csi_dma_event");
 
-    private static final Set<String> PRIORITY_COMMANDS = Set.of(
-        "-fft1", "-fft2", "-txt", "-rxirr", "-cpen", "-cpmen", "-cpden", "-cpdis",
-        "-txcl", "-rximb2", "-ate", "-sfd", "-sfu", "-sf", "-rxp", "-txg", "-tx",
-        "-cal", "-rffe", "-bandsw", "-test_fo", "-force_rx_path", "-adc_clock_phase",
-        "-dma", "-dma_addr", "-rfm"
-    );
+    private static final Set<String> PRIORITY_COMMANDS =
+        Set.of("-fft1", "-fft2", "-txt", "-rxirr", "-cpen", "-cpmen", "-cpden", "-cpdis", "-txcl", "-rximb2",
+            "-ate", "-sfd", "-sfu", "-sf", "-rxp", "-txg", "-tx", "-cal", "-rffe", "-bandsw", "-test_fo",
+            "-force_rx_path", "-adc_clock_phase", "-dma", "-dma_addr", "-rfm");
 
     private static final int MIN_COMMAND_RUN = 3;
     private static final int MAX_CSTRING = 240;
@@ -111,7 +95,9 @@ public class GctRfSurvey extends GhidraScript {
         final Set<Topic> topics = new LinkedHashSet<>();
         final List<Evidence> evidence = new ArrayList<>();
         int score;
-        Hit(Function function) { this.function = function; }
+        Hit(Function function) {
+            this.function = function;
+        }
     }
 
     @Override
@@ -151,9 +137,13 @@ public class GctRfSurvey extends GhidraScript {
             Data data = dataIterator.next();
             monitor.checkCancelled();
             Object value = data.getValue();
-            if (!(value instanceof String text) || text.isBlank()) continue;
+            if (!(value instanceof String text) || text.isBlank()) {
+                continue;
+            }
             definedStrings++;
-            if (!topicsFor(text).isEmpty()) interestingStrings.put(data.getAddress(), text);
+            if (!topicsFor(text).isEmpty()) {
+                interestingStrings.put(data.getAddress(), text);
+            }
         }
 
         // Auto-analysis does not always define every embedded diagnostic string, especially in
@@ -161,7 +151,9 @@ public class GctRfSurvey extends GhidraScript {
         // delimited by control bytes as a fallback so RF archaeology does not depend on string analysis.
         for (AsciiString raw : scanInterestingAsciiStrings(memory)) {
             monitor.checkCancelled();
-            if (interestingStrings.putIfAbsent(raw.address(), raw.text()) == null) rawStringsAdded++;
+            if (interestingStrings.putIfAbsent(raw.address(), raw.text()) == null) {
+                rawStringsAdded++;
+            }
         }
 
         for (Map.Entry<Address, String> entry : interestingStrings.entrySet()) {
@@ -190,31 +182,43 @@ public class GctRfSurvey extends GhidraScript {
         }
 
         for (CommandRecord command : commands) {
-            if (!command.functionTarget()) continue;
+            if (!command.functionTarget()) {
+                continue;
+            }
             Function f = funcs.getFunctionAt(command.target());
-            if (f == null) f = funcs.getFunctionContaining(command.target());
-            if (f == null) continue;
+            if (f == null) {
+                f = funcs.getFunctionContaining(command.target());
+            }
+            if (f == null) {
+                continue;
+            }
             String evidenceText = command.name() + " — " + command.description();
             List<Topic> topics = topicsFor(evidenceText);
-            if (topics.isEmpty() && !PRIORITY_COMMANDS.contains(command.name())) continue;
+            if (topics.isEmpty() && !PRIORITY_COMMANDS.contains(command.name())) {
+                continue;
+            }
             final Function commandFunction = f;
-            Hit hit = hits.computeIfAbsent(commandFunction.getEntryPoint(), ignored -> new Hit(commandFunction));
+            Hit hit =
+                hits.computeIfAbsent(commandFunction.getEntryPoint(), ignored -> new Hit(commandFunction));
             hit.topics.addAll(topics);
             if (hit.evidence.size() < 64) {
-                hit.evidence.add(new Evidence(command.tableAddress(),
-                    "command " + evidenceText, command.tableAddress()));
+                hit.evidence.add(
+                    new Evidence(command.tableAddress(), "command " + evidenceText, command.tableAddress()));
             }
             hit.score += 16 + (PRIORITY_COMMANDS.contains(command.name()) ? 24 : 0);
         }
 
         List<Hit> ranked = new ArrayList<>(hits.values());
-        ranked.sort(Comparator.<Hit>comparingInt(h -> h.score).reversed()
-            .thenComparing(h -> h.function.getEntryPoint()));
+        ranked.sort(Comparator.<Hit>comparingInt(h -> h.score)
+                .reversed()
+                .thenComparing(h -> h.function.getEntryPoint()));
 
         for (Hit hit : ranked) {
             hit.function.addTag("VNAOLTE:RF");
             hit.function.addTag("VNAOLTE:GCT-RF");
-            for (Topic topic : hit.topics) hit.function.addTag(topic.tag());
+            for (Topic topic : hit.topics) {
+                hit.function.addTag(topic.tag());
+            }
         }
 
         Files.createDirectories(output.toAbsolutePath().getParent());
@@ -247,23 +251,27 @@ public class GctRfSurvey extends GhidraScript {
                 out.println();
             }
             for (CommandRun run : commandRuns) {
-                out.println("### `" + run.start() + "` — `" + run.layout() + "` (" + run.records().size() + " records)");
+                out.println("### `" + run.start() + "` — `" + run.layout() + "` (" + run.records().size()
+                    + " records)");
                 out.println();
-                out.println("| row | command | description | flags | target kind | target | decompile query | function |");
+                out.println("| row | command | description | flags | target kind | target | decompile query "
+                            + "| function |");
                 out.println("|---|---|---|---:|---|---|---|---|");
                 for (CommandRecord command : run.records()) {
                     Function f = null;
                     if (command.functionTarget()) {
                         f = funcs.getFunctionAt(command.target());
-                        if (f == null) f = funcs.getFunctionContaining(command.target());
+                        if (f == null) {
+                            f = funcs.getFunctionContaining(command.target());
+                        }
                     }
                     String fn = f == null ? "" : f.getName();
                     String query = command.functionTarget() ? "thumb:" + command.target() : "";
                     out.printf(Locale.ROOT, "| `%s` | `%s` | %s | `0x%x` | %s | `%s` | `%s` | `%s` |%n",
                         command.tableAddress(), escapeTicks(command.name()),
                         escapePipe(command.description()), command.flags(),
-                        command.functionTarget() ? "function" : "subtable", command.target(),
-                        query, escapePipe(fn));
+                        command.functionTarget() ? "function" : "subtable", command.target(), query,
+                        escapePipe(fn));
                 }
                 out.println();
             }
@@ -275,8 +283,8 @@ public class GctRfSurvey extends GhidraScript {
             for (Hit hit : ranked) {
                 Set<Function> callers = hit.function.getCallingFunctions(monitor);
                 Set<Function> callees = hit.function.getCalledFunctions(monitor);
-                out.printf(Locale.ROOT, "| %d | `%s` | `%s` | %s | %d | %d |%n",
-                    hit.score, hit.function.getEntryPoint(), escapePipe(hit.function.getName()),
+                out.printf(Locale.ROOT, "| %d | `%s` | `%s` | %s | %d | %d |%n", hit.score,
+                    hit.function.getEntryPoint(), escapePipe(hit.function.getName()),
                     escapePipe(hit.topics.stream().map(Topic::name).sorted().toList().toString()),
                     callers.size(), callees.size());
             }
@@ -291,7 +299,9 @@ public class GctRfSurvey extends GhidraScript {
 
             int decompiled = 0;
             for (Hit hit : ranked) {
-                if (decompiled >= maxDecompile) break;
+                if (decompiled >= maxDecompile) {
+                    break;
+                }
                 monitor.checkCancelled();
                 decompiled++;
                 Function f = hit.function;
@@ -302,8 +312,8 @@ public class GctRfSurvey extends GhidraScript {
                 out.println("### Evidence");
                 out.println();
                 for (Evidence e : hit.evidence) {
-                    out.println("- `" + e.refFrom() + "` → `" + e.stringAddress() + "`: `" +
-                        escapeTicks(e.text()) + "`");
+                    out.println("- `" + e.refFrom() + "` → `" + e.stringAddress() + "`: `"
+                        + escapeTicks(e.text()) + "`");
                 }
                 out.println();
 
@@ -311,15 +321,25 @@ public class GctRfSurvey extends GhidraScript {
                 Set<Function> callees = f.getCalledFunctions(monitor);
                 out.println("### Immediate callers");
                 out.println();
-                if (callers.isEmpty()) out.println("- none resolved");
-                else callers.stream().sorted(Comparator.comparing(Function::getEntryPoint)).limit(80)
-                    .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                if (callers.isEmpty()) {
+                    out.println("- none resolved");
+                } else {
+                    callers.stream()
+                        .sorted(Comparator.comparing(Function::getEntryPoint))
+                        .limit(80)
+                        .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                }
                 out.println();
                 out.println("### Immediate callees");
                 out.println();
-                if (callees.isEmpty()) out.println("- none resolved");
-                else callees.stream().sorted(Comparator.comparing(Function::getEntryPoint)).limit(120)
-                    .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                if (callees.isEmpty()) {
+                    out.println("- none resolved");
+                } else {
+                    callees.stream()
+                        .sorted(Comparator.comparing(Function::getEntryPoint))
+                        .limit(120)
+                        .forEach(x -> out.println("- `" + x.getEntryPoint() + "` `" + x.getName() + "`"));
+                }
                 out.println();
 
                 out.println("### Decompile");
@@ -328,7 +348,9 @@ public class GctRfSurvey extends GhidraScript {
                 if (result.decompileCompleted() && result.getDecompiledFunction() != null) {
                     out.println("```c");
                     out.print(result.getDecompiledFunction().getC());
-                    if (!result.getDecompiledFunction().getC().endsWith("\n")) out.println();
+                    if (!result.getDecompiledFunction().getC().endsWith("\n")) {
+                        out.println();
+                    }
                     out.println("```");
                 } else {
                     out.println("Decompiler failed: `" + escapeTicks(result.getErrorMessage()) + "`");
@@ -354,30 +376,41 @@ public class GctRfSurvey extends GhidraScript {
         final int maxLength = 1024;
 
         for (MemoryBlock block : memory.getBlocks()) {
-            if (!block.isInitialized()) continue;
+            if (!block.isInitialized()) {
+                continue;
+            }
             StringBuilder run = new StringBuilder();
             Address runStart = null;
             boolean overflow = false;
             long offset = 0;
             while (offset < block.getSize()) {
                 monitor.checkCancelled();
-                int wanted = (int)Math.min(chunk.length, block.getSize() - offset);
+                int wanted = (int) Math.min(chunk.length, block.getSize() - offset);
                 Address chunkStart = block.getStart().add(offset);
                 int got = memory.getBytes(chunkStart, chunk, 0, wanted);
-                if (got <= 0) break;
+                if (got <= 0) {
+                    break;
+                }
                 for (int i = 0; i < got; i++) {
                     int value = chunk[i] & 0xff;
                     if (value >= 0x20 && value <= 0x7e) {
-                        if (runStart == null) runStart = chunkStart.add(i);
+                        if (runStart == null) {
+                            runStart = chunkStart.add(i);
+                        }
                         if (!overflow) {
-                            if (run.length() < maxLength) run.append((char)value);
-                            else overflow = true;
+                            if (run.length() < maxLength) {
+                                run.append((char) value);
+                            } else {
+                                overflow = true;
+                            }
                         }
                         continue;
                     }
                     if (!overflow && runStart != null && run.length() >= minLength) {
                         String text = run.toString();
-                        if (!topicsFor(text).isEmpty()) out.add(new AsciiString(runStart, text));
+                        if (!topicsFor(text).isEmpty()) {
+                            out.add(new AsciiString(runStart, text));
+                        }
                     }
                     run.setLength(0);
                     runStart = null;
@@ -387,7 +420,9 @@ public class GctRfSurvey extends GhidraScript {
             }
             if (!overflow && runStart != null && run.length() >= minLength) {
                 String text = run.toString();
-                if (!topicsFor(text).isEmpty()) out.add(new AsciiString(runStart, text));
+                if (!topicsFor(text).isEmpty()) {
+                    out.add(new AsciiString(runStart, text));
+                }
             }
         }
         return out;
@@ -396,7 +431,9 @@ public class GctRfSurvey extends GhidraScript {
     private List<CommandRun> findCommandRuns(Memory memory) throws Exception {
         List<CommandRun> out = new ArrayList<>();
         for (MemoryBlock block : memory.getBlocks()) {
-            if (!block.isInitialized() || block.isOverlay() || block.getSize() < 16) continue;
+            if (!block.isInitialized() || block.isOverlay() || block.getSize() < 16) {
+                continue;
+            }
             for (CommandLayout layout : CommandLayout.values()) {
                 long off = 0;
                 while (off + 16 <= block.getSize()) {
@@ -412,7 +449,9 @@ public class GctRfSurvey extends GhidraScript {
                     while (cursor + 16 <= block.getSize()) {
                         monitor.checkCancelled();
                         CommandRecord item = commandAt(memory, block.getStart().add(cursor), layout);
-                        if (item == null) break;
+                        if (item == null) {
+                            break;
+                        }
                         run.add(item);
                         cursor += 16;
                     }
@@ -431,8 +470,9 @@ public class GctRfSurvey extends GhidraScript {
 
     private List<CommandRun> dedupeRuns(List<CommandRun> runs) {
         List<CommandRun> candidates = new ArrayList<>(runs);
-        candidates.sort(Comparator.<CommandRun>comparingInt(r -> r.records().size()).reversed()
-            .thenComparing(CommandRun::start));
+        candidates.sort(Comparator.<CommandRun>comparingInt(r -> r.records().size())
+                .reversed()
+                .thenComparing(CommandRun::start));
         List<CommandRun> accepted = new ArrayList<>();
         for (CommandRun run : candidates) {
             boolean overlaps = false;
@@ -442,7 +482,9 @@ public class GctRfSurvey extends GhidraScript {
                     break;
                 }
             }
-            if (!overlaps) accepted.add(run);
+            if (!overlaps) {
+                accepted.add(run);
+            }
         }
         accepted.sort(Comparator.comparing(CommandRun::start));
         return accepted;
@@ -461,8 +503,12 @@ public class GctRfSurvey extends GhidraScript {
 
     private CommandRecord commandAt(Memory memory, Address row, CommandLayout layout) {
         CommandRecord shape = recordShapeAt(memory, row, layout);
-        if (shape == null) return null;
-        if (shape.functionTarget()) return shape;
+        if (shape == null) {
+            return null;
+        }
+        if (shape.functionTarget()) {
+            return shape;
+        }
         return looksLikeCommandTableAt(memory, shape.target()) ? shape : null;
     }
 
@@ -477,19 +523,32 @@ public class GctRfSurvey extends GhidraScript {
             long flags;
             long targetPtr;
             if (layout == CommandLayout.NAME_DESC_FLAGS_TARGET) {
-                namePtr = w0; descPtr = w1; flags = w2; targetPtr = w3;
+                namePtr = w0;
+                descPtr = w1;
+                flags = w2;
+                targetPtr = w3;
             } else {
-                targetPtr = w0; namePtr = w1; descPtr = w2; flags = w3;
+                targetPtr = w0;
+                namePtr = w1;
+                descPtr = w2;
+                flags = w3;
             }
-            if (flags == 0 || flags > 0x00ff_ffffL || targetPtr == 0
-                    || !memory.contains(address(namePtr))) return null;
+            if (flags == 0 || flags > 0x00ff_ffffL || targetPtr == 0 || !memory.contains(address(namePtr))) {
+                return null;
+            }
             String name = cString(memory, address(namePtr), 64);
-            if (!looksLikeCommandName(name)) return null;
+            if (!looksLikeCommandName(name)) {
+                return null;
+            }
             String description = descPtr == 0 ? "" : cString(memory, address(descPtr), MAX_CSTRING);
-            if (description == null || (!description.isEmpty() && !looksPrintable(description))) return null;
+            if (description == null || (!description.isEmpty() && !looksPrintable(description))) {
+                return null;
+            }
             boolean functionTarget = (targetPtr & 1L) != 0;
             Address target = address(functionTarget ? targetPtr & ~1L : targetPtr);
-            if (!memory.contains(target)) return null;
+            if (!memory.contains(target)) {
+                return null;
+            }
             return new CommandRecord(row, layout, name, description, flags, target, functionTarget);
         } catch (MemoryAccessException | ghidra.program.model.address.AddressOutOfBoundsException e) {
             return null;
@@ -498,37 +557,50 @@ public class GctRfSurvey extends GhidraScript {
 
     private boolean looksLikeCommandTableAt(Memory memory, Address target) {
         for (CommandLayout layout : CommandLayout.values()) {
-            if (recordShapeAt(memory, target, layout) != null) return true;
+            if (recordShapeAt(memory, target, layout) != null) {
+                return true;
+            }
         }
         return false;
     }
 
     private void annotateCommand(CommandRecord command, FunctionManager funcs) throws Exception {
         String targetKind = command.functionTarget() ? "handler" : "subtable";
-        String summary = "GCT command " + command.name() +
-            (command.description().isBlank() ? "" : " — " + command.description()) +
-            String.format(Locale.ROOT, " [flags=0x%x, %s=%s]", command.flags(), targetKind, command.target());
+        String summary = "GCT command " + command.name()
+            + (command.description().isBlank() ? "" : " — " + command.description())
+            + String.format(
+                Locale.ROOT, " [flags=0x%x, %s=%s]", command.flags(), targetKind, command.target());
         String old = currentProgram.getListing().getComment(CommentType.EOL, command.tableAddress());
         if (old == null || old.isBlank()) {
             currentProgram.getListing().setComment(command.tableAddress(), CommentType.EOL, summary);
         } else if (!old.contains("GCT command ")) {
-            currentProgram.getListing().setComment(command.tableAddress(), CommentType.EOL, old + "\n" + summary);
+            currentProgram.getListing().setComment(
+                command.tableAddress(), CommentType.EOL, old + "\n" + summary);
         }
         currentProgram.getBookmarkManager().setBookmark(command.target(), BookmarkType.ANALYSIS,
             command.functionTarget() ? "VNAOLTE/GCT command" : "VNAOLTE/GCT command group",
             command.name() + (command.description().isBlank() ? "" : " — " + command.description()));
 
-        if (!command.functionTarget()) return;
+        if (!command.functionTarget()) {
+            return;
+        }
         Function f = funcs.getFunctionAt(command.target());
-        if (f == null) f = funcs.getFunctionContaining(command.target());
-        if (f == null) return;
+        if (f == null) {
+            f = funcs.getFunctionContaining(command.target());
+        }
+        if (f == null) {
+            return;
+        }
         f.addTag("VNAOLTE:GCT-CMD");
         List<Topic> topics = topicsFor(command.name() + " " + command.description());
-        for (Topic topic : topics) f.addTag(topic.tag());
+        for (Topic topic : topics) {
+            f.addTag(topic.tag());
+        }
         if (f.getEntryPoint().equals(command.target()) && f.getName().startsWith("FUN_")) {
             try {
                 f.setName("gct_cmd_" + sanitizeCommand(command.name()), SourceType.ANALYSIS);
-            } catch (Exception ignored) {
+            } catch (ghidra.util.exception.DuplicateNameException
+                | ghidra.util.exception.InvalidInputException ignored) {
                 // Name recovery is helpful but never required for the survey.
             }
         }
@@ -551,14 +623,22 @@ public class GctRfSurvey extends GhidraScript {
     }
 
     private static String cString(Memory memory, Address start, int max) throws MemoryAccessException {
-        if (start == null || !memory.contains(start)) return null;
+        if (start == null || !memory.contains(start)) {
+            return null;
+        }
         StringBuilder out = new StringBuilder();
         Address cur = start;
         for (int i = 0; i < max; i++) {
-            if (!memory.contains(cur)) return null;
+            if (!memory.contains(cur)) {
+                return null;
+            }
             int b = memory.getByte(cur) & 0xff;
-            if (b == 0) return out.toString();
-            if (b < 0x20 || b > 0x7e) return null;
+            if (b == 0) {
+                return out.toString();
+            }
+            if (b < 0x20 || b > 0x7e) {
+                return null;
+            }
             out.append((char) b);
             cur = cur.add(1);
         }
@@ -566,19 +646,27 @@ public class GctRfSurvey extends GhidraScript {
     }
 
     private static boolean looksLikeCommandName(String name) {
-        if (name == null || name.length() < 2 || name.length() > 48 || name.charAt(0) != '-') return false;
+        if (name == null || name.length() < 2 || name.length() > 48 || name.charAt(0) != '-') {
+            return false;
+        }
         for (int i = 1; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) return false;
+            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) {
+                return false;
+            }
         }
         return true;
     }
 
     private static boolean looksPrintable(String s) {
-        if (s.length() > MAX_CSTRING) return false;
+        if (s.length() > MAX_CSTRING) {
+            return false;
+        }
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c < 0x20 || c > 0x7e) return false;
+            if (c < 0x20 || c > 0x7e) {
+                return false;
+            }
         }
         return true;
     }
@@ -601,10 +689,16 @@ public class GctRfSurvey extends GhidraScript {
         String lower = text.toLowerCase(Locale.ROOT);
         int score = 2 * topics.size();
         for (String needle : PRIORITY_NEEDLES) {
-            if (lower.contains(needle)) score += 12;
+            if (lower.contains(needle)) {
+                score += 12;
+            }
         }
-        if (lower.contains("usage") || lower.contains("rfm cal") || lower.contains("rfm rffe")) score += 4;
-        if (lower.contains("freq_khz") || lower.contains("powerdetectoradc")) score += 5;
+        if (lower.contains("usage") || lower.contains("rfm cal") || lower.contains("rfm rffe")) {
+            score += 4;
+        }
+        if (lower.contains("freq_khz") || lower.contains("powerdetectoradc")) {
+            score += 5;
+        }
         return score;
     }
 
@@ -613,6 +707,10 @@ public class GctRfSurvey extends GhidraScript {
         return one.length() <= max ? one : one.substring(0, max - 3) + "...";
     }
 
-    private static String escapePipe(String s) { return escapeTicks(s).replace("|", "\\|"); }
-    private static String escapeTicks(String s) { return s == null ? "" : s.replace("`", "'"); }
+    private static String escapePipe(String s) {
+        return escapeTicks(s).replace("|", "\\|");
+    }
+    private static String escapeTicks(String s) {
+        return s == null ? "" : s.replace("`", "'");
+    }
 }

@@ -3,17 +3,16 @@
 // Addresses are hexadecimal, with optional 0x prefix.
 // @category VNAOLTE
 
-import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Listing;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 public class DisassembleRanges extends GhidraScript {
     private record Range(Address start, Address end) {}
@@ -22,8 +21,7 @@ public class DisassembleRanges extends GhidraScript {
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         if (args.length < 2) {
-            throw new IllegalArgumentException(
-                "usage: OUTPUT.md [--max=N] START:END [START:END ...]");
+            throw new IllegalArgumentException("usage: OUTPUT.md [--max=N] START:END [START:END ...]");
         }
 
         Path output = Path.of(args[0]);
@@ -51,7 +49,9 @@ public class DisassembleRanges extends GhidraScript {
             }
             ranges.add(new Range(start, end));
         }
-        if (ranges.isEmpty()) throw new IllegalArgumentException("at least one range is required");
+        if (ranges.isEmpty()) {
+            throw new IllegalArgumentException("at least one range is required");
+        }
 
         Files.createDirectories(output.toAbsolutePath().getParent());
         Listing listing = currentProgram.getListing();
@@ -78,9 +78,11 @@ public class DisassembleRanges extends GhidraScript {
                 out.println("```asm");
                 int emitted = 0;
                 Instruction ins = listing.getInstructionAt(range.start());
-                if (ins == null) ins = listing.getInstructionAfter(range.start());
-                while (ins != null && ins.getAddress().compareTo(range.end()) <= 0 &&
-                       emitted < maxInstructions) {
+                if (ins == null) {
+                    ins = listing.getInstructionAfter(range.start());
+                }
+                while (ins != null && ins.getAddress().compareTo(range.end()) <= 0
+                    && emitted < maxInstructions) {
                     monitor.checkCancelled();
                     Function f = getFunctionContaining(ins.getAddress());
                     String label = "";
@@ -91,11 +93,13 @@ public class DisassembleRanges extends GhidraScript {
                     emitted++;
                     ins = listing.getInstructionAfter(ins.getAddress());
                 }
-                if (emitted == maxInstructions && ins != null &&
-                    ins.getAddress().compareTo(range.end()) <= 0) {
+                if (emitted == maxInstructions && ins != null
+                    && ins.getAddress().compareTo(range.end()) <= 0) {
                     out.println("; ... truncated after " + maxInstructions + " instructions");
                 }
-                if (emitted == 0) out.println("; no defined instructions in range");
+                if (emitted == 0) {
+                    out.println("; no defined instructions in range");
+                }
                 out.println("```");
                 out.println();
             }
@@ -109,7 +113,9 @@ public class DisassembleRanges extends GhidraScript {
     }
 
     private static String functionLabel(Function function) {
-        if (function == null) return "`<outside function>`";
+        if (function == null) {
+            return "`<outside function>`";
+        }
         return "`" + function.getName() + "` @ `" + function.getEntryPoint() + "`";
     }
 }

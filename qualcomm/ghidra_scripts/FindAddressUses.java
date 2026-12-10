@@ -2,11 +2,6 @@
 // Args: output.md [--context=N] [--alias-radius=N] [--range=START:END:STEP] ADDRESS [...]
 //@category VNAOLTE
 
-import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
-
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.lang.Register;
@@ -14,6 +9,20 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.scalar.Scalar;
 import ghidra.program.model.symbol.Reference;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 public class FindAddressUses extends GhidraScript {
     private record Use(Address at, String kind, String detail, Function function) {}
@@ -23,7 +32,8 @@ public class FindAddressUses extends GhidraScript {
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         if (args.length < 2) {
-            throw new IllegalArgumentException("usage: OUTPUT.md [--context=N] [--alias-radius=N] [--range=START:END:STEP] ADDRESS [...]");
+            throw new IllegalArgumentException(
+                "usage: OUTPUT.md [--context=N] [--alias-radius=N] [--range=START:END:STEP] ADDRESS [...]");
         }
 
         Path output = Path.of(args[0]);
@@ -33,17 +43,23 @@ public class FindAddressUses extends GhidraScript {
         for (int i = 1; i < args.length; i++) {
             if (args[i].startsWith("--context=")) {
                 context = Integer.parseInt(args[i].substring("--context=".length()));
-                if (context < 0 || context > 32) throw new IllegalArgumentException("context must be 0..32");
+                if (context < 0 || context > 32) {
+                    throw new IllegalArgumentException("context must be 0..32");
+                }
                 continue;
             }
             if (args[i].startsWith("--alias-radius=")) {
                 aliasRadius = Integer.parseInt(args[i].substring("--alias-radius=".length()));
-                if (aliasRadius < 0 || aliasRadius > 64) throw new IllegalArgumentException("alias radius must be 0..64");
+                if (aliasRadius < 0 || aliasRadius > 64) {
+                    throw new IllegalArgumentException("alias radius must be 0..64");
+                }
                 continue;
             }
             if (args[i].startsWith("--range=")) {
                 String[] parts = args[i].substring("--range=".length()).split(":");
-                if (parts.length != 3) throw new IllegalArgumentException("range must be START:END:STEP");
+                if (parts.length != 3) {
+                    throw new IllegalArgumentException("range must be START:END:STEP");
+                }
                 long start = parseHexAddress(parts[0]);
                 long end = parseHexAddress(parts[1]);
                 long step = parseHexAddress(parts[2]);
@@ -56,7 +72,8 @@ public class FindAddressUses extends GhidraScript {
                 }
                 for (long index = 0; index <= intervals; index++) {
                     long value = start + index * step;
-                    Address address = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
+                    Address address =
+                        currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
                     targets.put(address.getOffset(), address);
                 }
                 continue;
@@ -74,15 +91,19 @@ public class FindAddressUses extends GhidraScript {
             for (long delta = -aliasRadius; delta <= aliasRadius; delta++) {
                 long alias = target + delta;
                 if (delta < 0 && Long.compareUnsigned(alias, target) > 0
-                        || delta > 0 && Long.compareUnsigned(alias, target) < 0) {
+                    || delta > 0 && Long.compareUnsigned(alias, target) < 0) {
                     continue;
                 }
                 aliases.computeIfAbsent(alias, ignored -> new LinkedHashSet<>()).add(target);
             }
         }
-        if (targets.isEmpty()) throw new IllegalArgumentException("at least one address is required");
+        if (targets.isEmpty()) {
+            throw new IllegalArgumentException("at least one address is required");
+        }
         Map<Long, List<Use>> uses = new LinkedHashMap<>();
-        for (long target : targets.keySet()) uses.put(target, new ArrayList<>());
+        for (long target : targets.keySet()) {
+            uses.put(target, new ArrayList<>());
+        }
 
         Map<Register, MovHalf> lastMovw = new HashMap<>();
         Instruction previous = null;
@@ -105,8 +126,9 @@ public class FindAddressUses extends GhidraScript {
                 Set<Long> requestedTargets = aliases.get(off);
                 if (requestedTargets != null) {
                     for (long requested : requestedTargets) {
-                        uses.get(requested).add(new Use(ins.getAddress(), "reference to " +
-                            currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(off),
+                        uses.get(requested).add(new Use(ins.getAddress(),
+                            "reference to "
+                                + currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(off),
                             ins.toString(), function));
                     }
                 }
@@ -114,9 +136,8 @@ public class FindAddressUses extends GhidraScript {
 
             // Only combine unconditional halves in one contiguous, straight-line run.
             if (previous == null || !ins.getAddress().equals(previous.getFallThrough())
-                    || !Objects.equals(function, previousFunction)
-                    || previous.getFlowType().isCall() || previous.getFlowType().isJump()
-                    || hasIncomingBranch(ins.getAddress())) {
+                || !Objects.equals(function, previousFunction) || previous.getFlowType().isCall()
+                || previous.getFlowType().isJump() || hasIncomingBranch(ins.getAddress())) {
                 lastMovw.clear();
             }
             previous = ins;
@@ -148,9 +169,9 @@ public class FindAddressUses extends GhidraScript {
             long combined = ((long) imm << 16) | (lo.value() & 0xffffL);
             Set<Long> requestedTargets = aliases.get(combined);
             if (requestedTargets != null) {
-                String detail = lo.at() + " `" + currentProgram.getListing().getInstructionAt(lo.at()) + "` → " +
-                    ins.getAddress() + " `" + ins + "` = " +
-                    currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(combined);
+                String detail = lo.at() + " `" + currentProgram.getListing().getInstructionAt(lo.at())
+                    + "` → " + ins.getAddress() + " `" + ins + "` = "
+                    + currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(combined);
                 for (long requested : requestedTargets) {
                     uses.get(requested).add(new Use(ins.getAddress(), "MOVW/MOVT", detail, function));
                 }
@@ -175,10 +196,13 @@ public class FindAddressUses extends GhidraScript {
                 }
                 found.sort(Comparator.comparing(Use::at));
                 for (Use use : found) {
-                    String fn = use.function() == null ? "<outside function>" :
-                        "`" + use.function().getName() + "` @ `" + use.function().getEntryPoint() + "`";
+                    String fn = use.function() == null
+                        ? "<outside function>"
+                        : "`" + use.function().getName() + "` @ `" + use.function().getEntryPoint() + "`";
                     out.println("- `" + use.at() + "` — " + use.kind() + " — " + fn + " — " + use.detail());
-                    if (context > 0) printContext(out, use.at(), context);
+                    if (context > 0) {
+                        printContext(out, use.at(), context);
+                    }
                 }
                 out.println();
             }
@@ -208,26 +232,35 @@ public class FindAddressUses extends GhidraScript {
         var listing = currentProgram.getListing();
         List<Instruction> before = new ArrayList<>();
         Instruction cursor = listing.getInstructionAt(center);
-        if (cursor == null) cursor = listing.getInstructionContaining(center);
-        if (cursor == null) return;
+        if (cursor == null) {
+            cursor = listing.getInstructionContaining(center);
+        }
+        if (cursor == null) {
+            return;
+        }
         Instruction prev = cursor;
         for (int i = 0; i < radius; i++) {
             prev = listing.getInstructionBefore(prev.getAddress());
-            if (prev == null) break;
+            if (prev == null) {
+                break;
+            }
             before.add(prev);
         }
         Collections.reverse(before);
         out.println();
         out.println("```asm");
-        for (Instruction ins : before) out.println(ins.getAddress() + "  " + ins);
+        for (Instruction ins : before) {
+            out.println(ins.getAddress() + "  " + ins);
+        }
         out.println(cursor.getAddress() + "  " + cursor + "    ; <-- use");
         Instruction next = cursor;
         for (int i = 0; i < radius; i++) {
             next = listing.getInstructionAfter(next.getAddress());
-            if (next == null) break;
+            if (next == null) {
+                break;
+            }
             out.println(next.getAddress() + "  " + next);
         }
         out.println("```");
     }
-
 }
