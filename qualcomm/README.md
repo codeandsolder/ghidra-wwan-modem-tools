@@ -171,7 +171,7 @@ Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 
 ## Build
 
-Ghidra 12.2 requires Java 25. The checked-in Gradle wrapper pins Gradle 9.9.3 and its distribution checksum:
+Ghidra 12.2 requires Java 25. The checked-in Gradle wrapper pins Gradle and its distribution checksum:
 
 ```sh
 ./gradlew :VnaolteFirmware:packageExtension --no-daemon -PghidraInstallDir=/path/to/ghidra_12.2_PUBLIC

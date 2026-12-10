@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 ### Firmware import and analysis
 
@@ -20,6 +20,12 @@
   executable headers in Sierra CWE images.
 - Improve Qualcomm Hexagon code/flow recovery, WLAN and legacy DIAG metadata,
   packed images, MMIO reports and experimental GNSS sequencer decoding.
+- Add GCT GDM7243 BE8 command-table and RF survey scripts, non-destructive
+  function decompilation, and address/scalar-use reports.
+- Add DSP Group DBMDx boot-stream import, partial processor decoding,
+  filter-coefficient analysis and register-access candidate reports.
+- Preserve MD32 extended arithmetic decodes without emitting misleading
+  ordinary addition/subtraction or unsigned division.
 - Add legacy LTED database query and trace definition recovery to the CLI.
 - Improve Ghidra microMIPS and RISC-V decoding via separately documented
   processor patches.
@@ -33,6 +39,11 @@
   inputs. Bound GNSS probing and support cancellable chunked ELF scans.
 - Generate MediaTek runtime license metadata from the actual selected JARs.
 - Use version-specific release notes.
+- Make MDDB open, search and compare cancellable and suppress stale results;
+  bound nested CWE extraction and reject malformed component paths.
+- Select the Java 25 toolchain explicitly for Ghidra scripts. Validate the
+  five pinned Qualcomm firmware cases and representative real MediaTek,
+  Intel and Unisoc images.
 
 
 ## 0.3.0
