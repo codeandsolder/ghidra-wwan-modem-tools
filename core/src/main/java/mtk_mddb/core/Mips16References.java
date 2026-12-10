@@ -39,7 +39,7 @@ public final class Mips16References {
         for (int at = start; at <= end - Integer.BYTES; at += Short.BYTES) {
             int first = Short.toUnsignedInt(view.getShort(at));
             int second = Short.toUnsignedInt(view.getShort(at + Short.BYTES));
-            long address = virtualStart + (at - start);
+            long address = virtualStart + at - start;
             if (matches(kind, value, address, first, second)) {
                 matches.add(new Reference(at, address, kind, value));
             }
