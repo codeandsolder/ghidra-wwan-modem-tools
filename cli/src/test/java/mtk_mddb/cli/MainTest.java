@@ -52,6 +52,25 @@ class MainTest {
     }
 
     @Test
+    void findsRelocatedMips16Call() throws Exception {
+        Path input = tempDir.resolve("mips16.bin");
+        Files.write(input, java.util.HexFormat.of().parseHex("0000c0180ad00000"));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (PrintStream stream = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            assertEquals(0, Main.run(new String[]{"mips16-refs", input.toString(),
+                "2", "6", "0x912a9e38", "le", "jal", "0x901b4028"}, stream, stream));
+            var json = com.google.gson.JsonParser.parseString(output.toString(StandardCharsets.UTF_8))
+                .getAsJsonArray();
+            assertEquals(1, json.size());
+            var match = json.get(0).getAsJsonObject();
+            assertEquals(2, match.get("image_offset").getAsInt());
+            assertEquals(0x912a9e38L, match.get("address").getAsLong());
+            assertEquals(0x901b4028L, match.get("value").getAsLong());
+            assertEquals("JAL", match.get("kind").getAsString());
+        }
+    }
+
+    @Test
     void queriesRealRocksDatabaseAndRejectsInvalidOptions() throws Exception {
         RocksDB.loadLibrary();
         Path path = tempDir.resolve("db");

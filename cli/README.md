@@ -126,3 +126,16 @@ both raw instruction halfwords, the encoded Cxxx source operand, and the
 matching four-bit value selector. These patterns are found in named
 diagnostic and CUIF routines on both cores. The decoder does not yet know
 the underlying base-register values, physical addresses, or transfer width.
+
+## MIPS16e reference candidates
+
+`mtk-mddb mips16-refs md1rom 0x880 0x15410 0x9f000000 le jal 0x903cb93c`
+finds direct JAL candidates in a halfword-aligned mapped file range.
+The end offset is exclusive; the virtual start corresponds to the first
+file byte in that range. Use `jalx` for mode-switching calls or `lui`
+with an upper immediate shifted left 16 bits (e.g. `0xa8440000`).
+Both little-endian (`le`) and big-endian (`be`) halfwords are supported.
+Results report file offsets, mapped addresses, instruction form and value.
+This is a candidate scan, not instruction-boundary recovery: correlate
+with disassembly, mapped executable spans and symbols. The example
+uses the relocated ISPRAM0 segment of one MT6761-family modem build.
