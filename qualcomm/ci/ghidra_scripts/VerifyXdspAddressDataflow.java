@@ -12,6 +12,7 @@ import ghidra.program.model.pcode.PcodeOp;
 
 /** Check logical word addresses and dataflow without guessing physical banks. */
 public class VerifyXdspAddressDataflow extends GhidraScript {
+    private static final String ADJUST = "adjust";
     private static final int UNKNOWN_RESULT = 0x12345;
     private static final int LOAD_VALUE = 0xabcde;
     private static final int STORE_VALUE = 0x86420;
@@ -63,7 +64,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
 
         @PcodeUserop
         public int xdsp_address_unknown(int original, int delta) {
-            operation = "adjust";
+            operation = ADJUST;
             address = original;
             value = delta;
             return UNKNOWN_RESULT;
@@ -230,7 +231,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         if (next >= 0 && next <= 0xffff) {
             require(read(pointer) == next && bus.operation == null, "Address adjustment");
         } else {
-            require(read(pointer) == UNKNOWN_RESULT && "adjust".equals(bus.operation)
+            require(read(pointer) == UNKNOWN_RESULT && ADJUST.equals(bus.operation)
                     && bus.address == base && bus.value == delta, "Unresolved address wrap/index");
         }
     }
@@ -265,7 +266,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                 execute(0xc806 | address << 6 | register << 3, 0, 2);
                 require(bus.reads == reads + 1 && bus.transferAddress == base
                         && read(scalar) == LOAD_VALUE && read(pointer) == UNKNOWN_RESULT
-                        && "adjust".equals(bus.operation) && bus.address == base && bus.value == step,
+                        && ADJUST.equals(bus.operation) && bus.address == base && bus.value == step,
                         "Unresolved post-read update lost the preceding read");
                 write(pointer, base);
                 write(scalar, STORE_VALUE);
@@ -273,7 +274,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                 execute(0xcc06 | address << 6 | register << 3, 0, 2);
                 require(bus.writes == writes + 1 && bus.transferAddress == base
                         && bus.transferValue == STORE_VALUE && read(pointer) == UNKNOWN_RESULT
-                        && "adjust".equals(bus.operation) && bus.address == base && bus.value == step,
+                        && ADJUST.equals(bus.operation) && bus.address == base && bus.value == step,
                         "Unresolved post-write update lost the preceding write");
             }
         }
