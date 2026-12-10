@@ -46,7 +46,7 @@ public class DumpGctPamProfiles extends GhidraScript {
         Path output = Path.of(args[0]);
         AddressSpace space = currentProgram.getAddressFactory().getDefaultAddressSpace();
         if (!"ARM:LEBE:32:v7LEInstruction".equals(currentProgram.getLanguageID().toString())
-            || currentProgram.getImageBase().getOffset() != RETURN_SENTINEL) {
+            || currentProgram.getMinAddress().getOffset() != RETURN_SENTINEL) {
             throw new IllegalArgumentException("Expected the linked WF830 GDM7243 BE8 image at 0xd5100000");
         }
         List<FreqSpec> freqs = new ArrayList<>();
@@ -190,6 +190,14 @@ public class DumpGctPamProfiles extends GhidraScript {
                 if (ins == null) {
                     throw new IllegalStateException("no instruction for PAM " + pam.id() + " at pc=" + pc);
                 }
+                // Seed ISA mode from the decoded instruction, not a guessed
+                // mode across instructions or an interworking helper call.
+                if (tmode != null) {
+                    var modeValue = currentProgram.getProgramContext().getValue(tmode, pc, false);
+                    if (modeValue != null) {
+                        emu.setContextRegister(tmode, modeValue);
+                    }
+                }
                 if (simulateHelperCall(emu, ins, space) || simulateReturn(emu, ins)) {
                     steps++;
                     continue;
@@ -248,18 +256,53 @@ public class DumpGctPamProfiles extends GhidraScript {
                 currentProgram.getProgramContext().getValue(tmode, ins.getAddress(), false));
         emu.writeRegister("lr", fallThrough.getOffset() | (thumb ? 1L : 0L));
         emu.writeRegister("pc", fallThrough.getOffset());
+        if (tmode != null) {
+            emu.setContextRegister(tmode, thumb ? BigInteger.ONE : BigInteger.ZERO);
+        }
         return true;
     }
 
-    private boolean simulateReturn(EmulatorHelper emu, Instruction ins) {
-        // Only intercept a proven top-level Thumb return to the artificial caller.
-        // Nested returns must execute normally, including stack restoration.
-        String mnemonic = ins.getMnemonicString().toLowerCase(Locale.ROOT);
-        if (!"bx".equals(mnemonic) || ins.getNumOperands() != 1
-            || !"lr".equals(ins.getDefaultOperandRepresentation(0))
-            || emu.readRegister("lr").longValue() != (RETURN_SENTINEL | 1L)) {
+    private boolean simulateReturn(EmulatorHelper emu, Instruction ins) throws Exception {
+        // Ghidra's legacy ARM emulator can fault on the final interworking
+        // return. Recognize only the artificial caller, never nested returns.
+        if (ins.getFlowType().isConditional()) {
             return false;
         }
+        long sp = emu.readRegister("sp").longValue();
+        String mnemonic = ins.getMnemonicString().toLowerCase(Locale.ROOT);
+        if ("bx".equals(mnemonic) && ins.getNumOperands() == 1
+                && "lr".equals(ins.getDefaultOperandRepresentation(0))) {
+            if (sp != STACK_POINTER || emu.readRegister("lr").longValue() != (RETURN_SENTINEL | 1L)) {
+                return false;
+            }
+        } else if (mnemonic.startsWith("pop")) {
+            byte[] bytes = ins.getBytes();
+            int first = u8(bytes[0]) | u8(bytes[1]) << 8;
+            int registers;
+            if (bytes.length == 2 && (first & 0xff00) == 0xbd00) {
+                registers = (first & 0xff) | 0x8000;
+            } else if (bytes.length == 4 && first == 0xe8bd) {
+                registers = u8(bytes[2]) | u8(bytes[3]) << 8;
+                if ((registers & 0x8000) == 0) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+            int size = Integer.bitCount(registers) * 4;
+            if (sp != STACK_POINTER - size) {
+                return false;
+            }
+            byte[] saved = emu.readMemory(ins.getAddress().getAddressSpace().getAddress(sp + size - 4), 4);
+            long target = Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(saved).getInt());
+            if (target != (RETURN_SENTINEL | 1L)) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        // The output is memory, not caller register state. The saved return
+        // target and balanced stack prove the constructor has finished.
         emu.writeRegister("pc", RETURN_SENTINEL);
         return true;
     }

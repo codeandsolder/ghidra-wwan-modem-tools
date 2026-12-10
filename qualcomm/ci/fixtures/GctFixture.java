@@ -17,6 +17,12 @@ public class GctFixture {
         b.position(0x100).putShort((short) 0x4770);
         b.position(0x104).putShort((short) 0x4770);
         b.position(0x108).putShort((short) 0x4770);
+        // Thumb constructors with narrow and wide balanced returns.
+        b.position(0x120).putShort((short) 0xb500).putShort((short) 0x2242)
+            .putShort((short) 0x700a).putShort((short) 0xbd00);
+        b.position(0x140).putShort((short) 0xe92d).putShort((short) 0x4080)
+            .putShort((short) 0x2243).putShort((short) 0x700a)
+            .putShort((short) 0xe8bd).putShort((short) 0x8080);
         String[] commands = {"-rfm", "-txt", "-rxirr", "-fft1", "-fft2", "-cal"};
         for (int i = 0; i < commands.length; i++) {
             byte[] text = commands[i].getBytes(StandardCharsets.US_ASCII);
