@@ -12,12 +12,14 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.pcode.PcodeOp;
 
 public class VerifyMtkModemImport extends GhidraScript {
+    private static final String DATA_SPACE = "DMEM";
     @Override public void run() throws Exception {
         String group = getScriptArgs()[0];
+        boolean scq16 = "SCQ16".equals(group);
         var memory = currentProgram.getMemory();
         var factory = currentProgram.getAddressFactory();
         var pmem = factory.getAddressSpace("PMEM");
-        var dmem = factory.getAddressSpace("DMEM");
+        var dmem = factory.getAddressSpace(DATA_SPACE);
         if (!"MTK_MODEM_MD32:LE:32:default".equals(currentProgram.getLanguageID().toString())
                 || memory.getBlock("VECTOR_TABLE").isExecute()
                 || !memory.getBlock("RESIDENT_CODE").isExecute()
@@ -33,7 +35,7 @@ public class VerifyMtkModemImport extends GhidraScript {
                 || !"j16".equals(getInstructionAt(entry.add(10)).getMnemonicString())) {
             throw new IllegalStateException("Incorrect normalized instruction bytes");
         }
-        if ("SCQ16".equals(group) && !memory.getBlock("SHARED_DATA").getStart().equals(
+        if (scq16 && !memory.getBlock("SHARED_DATA").getStart().equals(
                 dmem.getAddress(0xa9a00000L))) {
             throw new IllegalStateException("Incorrect SCQ16 shared data");
         }
@@ -53,8 +55,8 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyFieldUpdate(pmem.getAddress(0x220));
         verifyMinMax(pmem.getAddress(0x250));
         verifyRoundOperands(pmem.getAddress(0x268));
-        verifyPostModifiedLoads(entry, "SCQ16".equals(group));
-        verifyPostModifiedStores(entry, "SCQ16".equals(group));
+        verifyPostModifiedLoads(entry, scq16);
+        verifyPostModifiedStores(entry, scq16);
         if ("RAKE".equals(group)) {
             verifyArithmetic(pmem.getAddress(0x100));
             verifyCompilerArithmetic(pmem.getAddress(0x144));
@@ -65,7 +67,7 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyCompactOrShift(entry);
             verifyLinkedRead(entry);
         }
-        if ("SCQ16".equals(group)) {
+        if (scq16) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
             verifyPackedExponent(pmem.getAddress(0x120));
@@ -905,7 +907,7 @@ public class VerifyMtkModemImport extends GhidraScript {
         var machine = new PcodeEmulator(currentProgram.getLanguage());
         var thread = machine.newThread();
         var state = thread.getState();
-        var memory = currentProgram.getAddressFactory().getAddressSpace("DMEM");
+        var memory = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var original = memory.getAddress(0x1234);
         state.setInt(original, 0x80fedcba);
         var forms = new PostLoadForm[] {
@@ -988,7 +990,7 @@ public class VerifyMtkModemImport extends GhidraScript {
         var machine = new PcodeEmulator(currentProgram.getLanguage());
         var thread = machine.newThread();
         var state = thread.getState();
-        var memory = currentProgram.getAddressFactory().getAddressSpace("DMEM");
+        var memory = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
         var original = memory.getAddress(0x1234);
         var forms = new PostStoreForm[] {
             new PostStoreForm(0x06d00000, 0xf800, 1),
@@ -1074,7 +1076,7 @@ public class VerifyMtkModemImport extends GhidraScript {
         }
         // Vendor assembled osl16 r1,r2,#7 | sw16 r1,#0(r3).
         // The store consumes the pre-pair r1 value, not the new ALU result.
-        var location = currentProgram.getAddressFactory().getAddressSpace("DMEM").getAddress(0x1234);
+        var location = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE).getAddress(0x1234);
         state.setVar(currentProgram.getRegister("r1"), machine.getArithmetic().fromConst(0x81234567, 4));
         state.setVar(currentProgram.getRegister("r2"), machine.getArithmetic().fromConst(0x76543210, 4));
         state.setVar(currentProgram.getRegister("r3"), machine.getArithmetic().fromConst(location.getOffset(), 4));
