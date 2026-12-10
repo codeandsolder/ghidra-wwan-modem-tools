@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /** DSP Group DBMDx boot stream, with separate word-addressed program/data spaces. */
@@ -14,9 +15,79 @@ public final class DbmdxFirmware {
             return wordAddress + wordCount;
         }
     }
-    public record Image(List<Segment> segments, String checksumHex) {
-        public Image {
-            segments = List.copyOf(segments);
+    /** Ordered boot writes and a separate address index for static analysis.
+     * Raw stream order remains authoritative for checksum calculation. */
+    public static final class Image {
+        private final List<Segment> segments;
+        private final String checksumHex;
+        private final List<Segment> program;
+        private final List<Segment> data;
+        private final boolean disjoint;
+
+        private Image(List<Segment> segments, String checksumHex) {
+            this.segments = List.copyOf(segments);
+            this.checksumHex = checksumHex;
+            program = sorted(Space.PROGRAM);
+            data = sorted(Space.DATA);
+            disjoint = disjoint(program) && disjoint(data);
+        }
+
+        public List<Segment> segments() {
+            return segments;
+        }
+
+        public String checksumHex() {
+            return checksumHex;
+        }
+
+        private List<Segment> sorted(Space space) {
+            return segments.stream().filter(s -> s.space() == space)
+                .sorted(Comparator.comparingLong(Segment::wordAddress)).toList();
+        }
+
+        private static boolean disjoint(List<Segment> regions) {
+            long end = 0;
+            for (Segment region : regions) {
+                if (region.wordAddress() < end) {
+                    return false;
+                }
+                end = region.endWordExclusive();
+            }
+            return true;
+        }
+
+        void requireDisjoint() {
+            if (!disjoint) {
+                throw new IllegalArgumentException("Overlapping DBMDx memory writes");
+            }
+        }
+
+        /** Find a single mapped region containing the entire requested extent.
+         * Adjacent records are not silently joined into an instruction or string. */
+        Segment segmentAt(Space space, long address, int words) {
+            requireDisjoint();
+            if (address < 0 || words <= 0) {
+                return null;
+            }
+            List<Segment> regions = switch (space) {
+                case PROGRAM -> program;
+                case DATA -> data;
+            };
+            int lo = 0;
+            int hi = regions.size();
+            while (lo < hi) {
+                int mid = lo + (hi - lo) / 2;
+                if (regions.get(mid).wordAddress() <= address) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if (lo == 0) {
+                return null;
+            }
+            Segment region = regions.get(lo - 1);
+            return region.endWordExclusive() - address >= words ? region : null;
         }
     }
     public enum FlowKind { ABSOLUTE, RELATIVE_16, RELATIVE_32 }
@@ -110,21 +181,8 @@ public final class DbmdxFirmware {
     /** Verify the supported non-overlapping image and common reset-vector encoding.
      * This is a format discriminator, not a checksum or authenticity check. */
     public static long resetTarget(byte[] source, Image image) {
-        List<Segment> sorted = image.segments().stream().sorted(
-            java.util.Comparator.comparing(Segment::space).thenComparingLong(Segment::wordAddress)).toList();
-        Segment previous = null;
-        Segment vectors = null;
-        for (Segment s : sorted) {
-            if (previous != null && previous.space() == s.space()
-                    && previous.endWordExclusive() > s.wordAddress()) {
-                throw new IllegalArgumentException("Overlapping DBMDx memory writes");
-            }
-            if (s.space() == Space.PROGRAM && s.wordAddress() == 0) {
-                vectors = s;
-            }
-            previous = s;
-        }
-        if (vectors == null || vectors.wordCount() < 2) {
+        Segment vectors = image.segmentAt(Space.PROGRAM, 0, 2);
+        if (vectors == null) {
             throw new IllegalArgumentException("Missing DBMDx reset vector");
         }
         ByteBuffer b = ByteBuffer.wrap(extract(source, vectors)).order(ByteOrder.LITTLE_ENDIAN);
@@ -144,8 +202,7 @@ public final class DbmdxFirmware {
     }
 
     private static boolean contains(Image image, Space space, long word) {
-        return image.segments().stream().anyMatch(s -> s.space() == space
-            && s.wordAddress() <= word && word < s.endWordExclusive());
+        return image.segmentAt(space, word, 1) != null;
     }
 
     private static long absoluteTarget(int opcode, int operand) {
@@ -173,6 +230,7 @@ public final class DbmdxFirmware {
      * contain operands or data, so candidates are not recovered instructions.
      * Unmapped candidates are retained, not silently counted as valid edges. */
     public static List<Branch> branchCandidates(byte[] source, Image image) {
+        image.requireDisjoint();
         List<Branch> result = new ArrayList<>();
         for (Segment s : image.segments()) {
             if (s.space() != Space.PROGRAM) {
@@ -233,6 +291,7 @@ public final class DbmdxFirmware {
     /** FC48 carries an immediate in high-word, low-word order despite LE16
      * storage. The selector and value are preserved without inventing registers. */
     public static List<Immediate> immediateCandidates(byte[] source, Image image) {
+        image.requireDisjoint();
         List<Immediate> result = new ArrayList<>();
         for (Segment s : image.segments()) {
             if (s.space() != Space.PROGRAM) {
@@ -251,23 +310,22 @@ public final class DbmdxFirmware {
     }
 
     private static String bankName(byte[] source, Image image, long address) {
-        for (Segment s : image.segments()) {
-            if (s.space() != Space.DATA || address < s.wordAddress() || address >= s.endWordExclusive()) {
-                continue;
+        Segment s = image.segmentAt(Space.DATA, address, 1);
+        if (s == null) {
+            return null;
+        }
+        int start = (int) (address - s.wordAddress());
+        ByteBuffer b = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
+        StringBuilder name = new StringBuilder();
+        for (int i = start; i < s.wordCount() && i - start <= 32; i++) {
+            int ch = Short.toUnsignedInt(b.getShort(s.fileOffset() + 2 * i));
+            if (ch == 0) {
+                return name.length() >= 2 ? name.toString() : null;
             }
-            int start = (int) (address - s.wordAddress());
-            ByteBuffer b = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
-            StringBuilder name = new StringBuilder();
-            for (int i = start; i < s.wordCount() && i - start <= 32; i++) {
-                int ch = Short.toUnsignedInt(b.getShort(s.fileOffset() + 2 * i));
-                if (ch == 0) {
-                    return name.length() >= 2 ? name.toString() : null;
-                }
-                if (!(ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_')) {
-                    return null;
-                }
-                name.append((char) ch);
+            if (!(ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_')) {
+                return null;
             }
+            name.append((char) ch);
         }
         return null;
     }
@@ -324,6 +382,7 @@ public final class DbmdxFirmware {
      * The bus variants have overlapping numeric addresses: do not flatten them.
      * The limit is a firmware argument, not a claimed physical memory size. */
     public static List<DiagnosticBank> diagnosticBanks(byte[] source, Image image) {
+        image.requireDisjoint();
         List<DiagnosticBank> result = new ArrayList<>();
         for (Segment s : image.segments()) {
             if (s.space() != Space.PROGRAM) {

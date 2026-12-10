@@ -3,6 +3,7 @@ package mtk_mddb.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -105,6 +106,50 @@ class DbmdxFirmwareTest {
     }
 
     @Test
+    void fragmentedUnsortedHarvardImagesKeepCandidateOrderAndMappedExtents() {
+        var out = new java.io.ByteArrayOutputStream();
+        int regions = 8192;
+        for (int i = regions - 1; i >= 0; i--) {
+            DbmdxFixture.record(out, 1, 0x10000 + i * 8,
+                0xd29b, 0xfffe, 0xfc48, 0x0188, 0x8000, i * 2 + (i & 1));
+            DbmdxFixture.record(out, 2, 0x80000000 + i * 2, i);
+        }
+        DbmdxFixture.record(out, 2, -1, 0x1234);
+        DbmdxFixture.record(out, 2, 0x10000, 0x42);
+        DbmdxFixture.record(out, 1, 0, 0x0e40, 0);
+        out.writeBytes(new byte[4]);
+        byte[] source = DbmdxFirmware.repairChecksum(out.toByteArray());
+        var image = DbmdxFirmware.parse(source);
+        assertEquals(0x10000, DbmdxFirmware.resetTarget(source, image));
+        var branches = DbmdxFirmware.branchCandidates(source, image);
+        var immediates = DbmdxFirmware.immediateCandidates(source, image);
+        assertEquals(regions + 1, branches.size());
+        assertEquals(regions, immediates.size());
+        for (int j = 0; j < regions; j++) {
+            int i = regions - 1 - j;
+            long code = 0x10000L + i * 8;
+            assertEquals(new DbmdxFirmware.Branch(code, code, DbmdxFirmware.FlowKind.RELATIVE_16,
+                0xd29b, null, true, DbmdxFirmware.FlowEffect.CALL, 2, 0), branches.get(j));
+            assertEquals(new DbmdxFirmware.Immediate(code + 2, 0x0188,
+                0x80000000L + i * 2 + (i & 1), (i & 1) == 0), immediates.get(j));
+        }
+        var arithmetic = DbmdxArithmetic.inspect(source, image);
+        var packets = DbmdxOperands.inspect(source, image, arithmetic).delayedCalls();
+        assertEquals(regions, packets.size());
+        assertEquals(branches.getFirst().sourceWord(), packets.getFirst().callWord());
+        assertEquals(0x10000, packets.getLast().callWord());
+        assertEquals(0x42, Short.toUnsignedInt(ByteBuffer.wrap(
+            DbmdxFirmware.extract(source, image.segmentAt(DbmdxFirmware.Space.DATA, 0x10000, 1)))
+            .order(ByteOrder.LITTLE_ENDIAN).getShort()));
+        assertEquals(0xffffffffL, image.segmentAt(DbmdxFirmware.Space.DATA, 0xffffffffL, 1).wordAddress());
+        assertNull(image.segmentAt(DbmdxFirmware.Space.DATA, 0xffffffffL, 2));
+        assertNull(image.segmentAt(DbmdxFirmware.Space.DATA, 0x100000000L, 1));
+        assertNull(image.segmentAt(DbmdxFirmware.Space.PROGRAM, 0x10006, 1));
+        assertNull(image.segmentAt(DbmdxFirmware.Space.PROGRAM, 0x10005, 2));
+        assertArrayEquals(source, DbmdxFirmware.repairChecksum(source));
+    }
+
+    @Test
     void detectsCorruptionAndRepairsChecksumWithoutMutatingInput() {
         byte[] source = DbmdxFixture.image();
         assertArrayEquals(source, DbmdxFirmware.repairChecksum(source));
@@ -148,5 +193,10 @@ class DbmdxFirmwareTest {
         byte[] badOverlap = DbmdxFirmware.repairChecksum(source);
         var overlap = DbmdxFirmware.parse(badOverlap);
         assertThrows(IllegalArgumentException.class, () -> DbmdxFirmware.resetTarget(badOverlap, overlap));
+        assertThrows(IllegalArgumentException.class, () -> DbmdxFirmware.branchCandidates(badOverlap, overlap));
+        assertThrows(IllegalArgumentException.class, () -> DbmdxFirmware.immediateCandidates(badOverlap, overlap));
+        assertThrows(IllegalArgumentException.class, () -> DbmdxFirmware.diagnosticBanks(badOverlap, overlap));
+        assertThrows(IllegalArgumentException.class, () -> DbmdxFilters.inspect(badOverlap, overlap));
+        assertArrayEquals(badOverlap, DbmdxFirmware.repairChecksum(badOverlap));
     }
 }

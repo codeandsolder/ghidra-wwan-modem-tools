@@ -200,13 +200,11 @@ public final class DbmdxFilters {
         }
     }
 
-    private static Words containing(List<Words> regions, long address, int length) {
-        for (Words region : regions) {
-            if (region.contains(address, length)) {
-                return region;
-            }
-        }
-        return null;
+    private static Words containing(DbmdxFirmware.Image image, ByteBuffer buffer,
+                                    long address, int length) {
+        var region = image.segmentAt(DbmdxFirmware.Space.DATA, address, length);
+        return region == null ? null
+            : new Words(region.wordAddress(), region.wordCount(), buffer, region.fileOffset());
     }
 
     private static Integer signed18(long raw) {
@@ -216,8 +214,8 @@ public final class DbmdxFilters {
         return raw == value || raw == Integer.toUnsignedLong(signed) ? signed : null;
     }
 
-    private static List<Biquad> readIir(List<Words> data, long address) {
-        Words region = containing(data, address, BIQUAD_WORDS);
+    private static List<Biquad> readIir(DbmdxFirmware.Image image, ByteBuffer buffer, long address) {
+        Words region = containing(image, buffer, address, BIQUAD_WORDS);
         if (region == null) {
             return List.of();
         }
@@ -236,7 +234,7 @@ public final class DbmdxFilters {
         return List.copyOf(result);
     }
 
-    private static Configuration configuration(List<Words> data, Words region, long address,
+    private static Configuration configuration(DbmdxFirmware.Image image, Words region, long address,
                                                Map<Integer, List<Integer>> generated) {
         int count = region.get(address + 4);
         if (count < 2 || (count & 1) != 0) {
@@ -247,7 +245,7 @@ public final class DbmdxFilters {
         if (fir + count != iir || iir + BIQUAD_WORDS != address) {
             return null;
         }
-        Words firRegion = containing(data, fir, count);
+        Words firRegion = containing(image, region.bytes(), fir, count);
         if (firRegion == null) {
             return null;
         }
@@ -259,7 +257,7 @@ public final class DbmdxFilters {
             }
             half.add((int) coefficient);
         }
-        List<Biquad> biquads = readIir(data, iir);
+        List<Biquad> biquads = readIir(image, region.bytes(), iir);
         if (biquads.isEmpty()) {
             return null;
         }
@@ -314,7 +312,7 @@ public final class DbmdxFilters {
         return List.copyOf(result);
     }
 
-    private static List<IirUpload> uploads(List<Words> code, List<Words> data) {
+    private static List<IirUpload> uploads(List<Words> code, DbmdxFirmware.Image image) {
         List<IirUpload> result = new ArrayList<>();
         for (Words region : code) {
             for (long a = region.start(); region.contains(a, 6); a++) {
@@ -344,7 +342,7 @@ public final class DbmdxFilters {
                         || region.get(a + length + 5) != 0x1909) {
                     continue;
                 }
-                List<Biquad> biquads = readIir(data, pointer);
+                List<Biquad> biquads = readIir(image, region.bytes(), pointer);
                 if (!biquads.isEmpty()) {
                     result.add(new IirUpload(a, pointer, 0x02800024L, biquads));
                 }
@@ -354,6 +352,7 @@ public final class DbmdxFilters {
     }
 
     public static Report inspect(byte[] source, DbmdxFirmware.Image image) {
+        image.requireDisjoint();
         var buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
         List<Words> data = new ArrayList<>();
         List<Words> code = new ArrayList<>();
@@ -365,12 +364,12 @@ public final class DbmdxFilters {
         Map<Integer, List<Integer>> generated = new LinkedHashMap<>();
         for (Words region : data) {
             for (long a = region.start(); region.contains(a, 10); a++) {
-                Configuration config = configuration(data, region, a, generated);
+                Configuration config = configuration(image, region, a, generated);
                 if (config != null) {
                     configs.put(a, config);
                 }
             }
         }
-        return new Report(List.copyOf(configs.values()), tables(data, configs), uploads(code, data));
+        return new Report(List.copyOf(configs.values()), tables(data, configs), uploads(code, image));
     }
 }
