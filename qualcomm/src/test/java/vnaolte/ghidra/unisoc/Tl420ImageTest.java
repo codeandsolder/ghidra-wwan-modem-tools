@@ -67,7 +67,10 @@ class Tl420ImageTest {
         operand(b, 0x670, 0x0158100c, 0x7308, 0xd7e6);
         b.position(0x678).putShort((short) 0x3fe8).putShort((short) 0xc4ce)
             .putShort((short) 0x1020).putShort((short) 0x20e0); // incomplete sequence
+        operand(b, 0x690, 0xa86880, 0xdb00, 0xd7e6);
         var rows = Tl420Image.scan(bytes, core);
+        assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x690 && x.targetByte() == 0x0150d100
+            && x.evidence().startsWith("WTLCP_SLEEP_CANDIDATE:")));
         assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x600 && x.kind() == Tl420Image.Kind.BYTE_POINTER
             && x.targetByte() == 0x0158100c));
         assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x608 && x.kind() == Tl420Image.Kind.INDIRECT_SEQUENCE));
@@ -103,6 +106,44 @@ class Tl420ImageTest {
             assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x740 && x.targetByte() == 0x100));
             assertFalse(rows.stream().anyMatch(x -> x.fileOffset() == site + 0x40));
         }
+    }
+
+    @Test
+    void resolvesFourAbsoluteBanksAndSparseVectorSlots() throws IOException {
+        var core = Tl420Image.Core.LDSP;
+        byte[] bytes = image(core);
+        var b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        b.position(core.localOffset).putShort((short) 0x100).putShort((short) 0xa740);
+        b.position(core.localOffset + 4).putShort((short) 0x101).putShort((short) 0xa700);
+        // Sparse vector targets may be zero/padding-like handler stubs.
+        for (int bank = 0; bank < 4; bank++) {
+            int target = bank * 0x20000 + 0x400;
+            b.position(core.localOffset + 0x200 + bank * 4)
+                .putShort((short) 0x200).putShort((short) (0xa700 | bank << 6));
+            b.position(core.localOffset + target).put(HexFormat.of().parseHex("0102030405060708090a0b0c0d0e0f101112"));
+        }
+        b.position(core.localOffset + 0x220).putShort((short) 0x9000).putShort((short) 0xa7c0); // out of local range
+        b.position(core.localOffset + 0x224).putShort((short) 0x200).putShort((short) 0xa702); // unknown low bits
+        b.position(core.localOffset + 0x228).putShort((short) 0x300).putShort((short) 0xa700); // empty target
+        var rows = Tl420Image.scan(bytes, core);
+        assertEquals(java.util.List.of(0x20200L, 0x202L), rows.stream()
+            .filter(x -> x.kind() == Tl420Image.Kind.VECTOR_TARGET).map(Tl420Image.Candidate::targetByte).toList());
+        assertEquals(java.util.List.of(0x400L, 0x20400L, 0x40400L, 0x60400L), rows.stream()
+            .filter(x -> x.kind() == Tl420Image.Kind.ABSOLUTE_TARGET).map(Tl420Image.Candidate::targetByte).toList());
+    }
+
+    @Test
+    void recognizesStatusReadExtensionAndInterruptEnableAliases() throws IOException {
+        var core = Tl420Image.Core.GDSP;
+        byte[] bytes = image(core);
+        var b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        operand(b, 0x600, 0xa4000c, 0xd308, 0xd7e7);
+        operand(b, 0x608, 0x19270004, 0xdb09, 0xd7e6);
+        var rows = Tl420Image.scan(bytes, core);
+        assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x600 && x.kind() == Tl420Image.Kind.DIRECT_READ
+            && x.targetByte() == 0x1480018 && x.evidence().startsWith("TG_LOCAL_STATUS_CANDIDATE:")));
+        assertTrue(rows.stream().anyMatch(x -> x.fileOffset() == 0x608 && x.kind() == Tl420Image.Kind.DIRECT_WRITE
+            && x.targetByte() == 0x324e0008 && x.evidence().startsWith("TG_INTC_CANDIDATE:")));
     }
 
     @Test
