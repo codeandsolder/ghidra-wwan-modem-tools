@@ -12,6 +12,8 @@ define register offset=0 size=4 [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 # Pair selectors alias their actual scalar register storage.
 define register offset=0 size=8 [ R01 R23 R45 R67 ];
 define register offset=0x80 size=8 [ W0 W1 W2 W3 ];
+# Logical shift controls; physical system-register mapping is unknown.
+define register offset=0xa0 size=4 [ SH0 SH1 ];
 define register offset=0x20 size=4 [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 define register offset=0x40 size=4 [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 define register offset=0x60 size=4 [ PC ];
@@ -35,6 +37,22 @@ define pcodeop xdsp_wide_self_unknown;
 define pcodeop xdsp_next_bit_index;
 define pcodeop xdsp_next_bit_empty;
 define pcodeop xdsp_next_bit_alias;
+# Keep arithmetic and the unknown physical accumulator encoding separate.
+# The number userop interprets a selected payload, including any
+# implementation-specific guard/sign state. The result userop receives
+# the mathematical candidate without truncation and handles the unknown
+# hardware result representation, overflow and saturation policy.
+define pcodeop xdsp_wide_number;
+define pcodeop xdsp_wide_result;
+define pcodeop xdsp_wide_mode_unknown;
+define pcodeop xdsp_wide_shift_unknown;
+define pcodeop xdsp_shift_count_unknown;
+define pcodeop xdsp_scalar_shift_unknown;
+define pcodeop xdsp_compare_scalar;
+define pcodeop xdsp_compare_wide;
+define pcodeop xdsp_wide_minmax_unknown;
+define pcodeop xdsp_repeat_register;
+define pcodeop xdsp_repeat_immediate;
 
 # The two observed payload lanes are independent 20-bit fields.
 # Upper host-slot bits are not architectural guard bits.
@@ -45,6 +63,54 @@ macro store_lane(pair, lane, scalar) {
     local offset:4 = lane * 32;
     local mask:8 = 0xfffff:8 << offset;
     pair = ((pair & ~mask) | (value << offset)) & $(WIDE_PAYLOAD);
+}
+
+# Use a 128-bit intermediate so an otherwise valid 64-bit arithmetic
+# interpretation shifted by any six-bit count cannot wrap in the model.
+macro signed_scale(result, number, count) {
+    result = sext(number);
+    if count s< 0 goto <right>;
+    result = result << count;
+    goto <done>;
+    <right>
+    result = result s>> (0 - count);
+    <done>
+}
+
+macro signed_product(result, left, right) {
+    local lhs:4 = (left << 12) s>> 12;
+    local rhs:4 = (right << 12) s>> 12;
+    result = sext(lhs) * sext(rhs);
+}
+
+# Modes 0 and 3 are corroborated respectively by CORDIC and accumulation
+# sequences. Other modes keep both shift controls and operands opaque.
+macro wide_add_sub(out, left, right, dest_index, left_index, right_index, mode, subtract) {
+    if mode == 3 goto <unshifted>;
+    if mode != 0 goto <unknown>;
+    if SH0 s< -32 || SH0 s> 31 goto <unknown>;
+    local count:4 = SH0;
+    goto <compute>;
+    <unshifted>
+    count = 0;
+    <compute>
+    local lhs:8 = xdsp_wide_number(left, left_index);
+    local rhs:8 = xdsp_wide_number(right, right_index);
+    local scaled:16;
+    signed_scale(scaled, rhs, count);
+    local candidate:16 = sext(lhs);
+    if subtract != 0 goto <sub_path>;
+    candidate = candidate + scaled;
+    goto <commit>;
+    <sub_path>
+    candidate = candidate - scaled;
+    <commit>
+    out = xdsp_wide_result(candidate, dest_index, 3:1 + subtract) & $(WIDE_PAYLOAD);
+    goto <done>;
+    <unknown>
+    out = xdsp_wide_mode_unknown(left, right, dest_index, left_index, right_index,
+        mode, subtract, SH0, SH1) & $(WIDE_PAYLOAD);
+    <done>
 }
 
 # The recovered address arithmetic is exact within the unsigned 16-bit
@@ -99,19 +165,26 @@ define token opword (16)
     reg6_index=(6,8)
     wide_clear=(0,1)
     wide_xor_src=(0,1)
+    wide_xor_src_index=(0,1)
     wide_xor_dst=(2,3)
+    wide_xor_dst_index=(2,3)
     wide_logic=(4,15)
     wide_mul_prefix=(10,15)
     mac_prefix=(13,15)
     mac_sub=(10,10)
     mac_acc=(11,12)
+    mac_acc_index=(11,12)
     wide_arith_dst=(6,7)
+    wide_arith_dst_index=(6,7)
     wide_arith_left=(4,5)
+    wide_arith_left_index=(4,5)
     wide_arith_right=(2,3)
+    wide_arith_right_index=(2,3)
     wide_arith_mode=(0,1)
     wide_move_dst=(3,5)
     wide_move_src=(0,2)
     wide_neg_dst=(5,6)
+    wide_neg_dst_index=(5,6)
     wide_cond_src=(3,4)
     wide_cond_src_index=(3,4)
     wide_cond_dst_index=(5,6)
@@ -120,22 +193,30 @@ define token opword (16)
 
     mul_reserved=(6,7)
     mul_dst=(8,9)
+    mul_dst_index=(8,9)
     lane_dst=(3,5)
     lane_src=(1,2)
     lane_half=(0,0)
     shift_scalar_dst=(5,7)
     shift_scalar_src=(2,4)
     shift_wide_dst=(4,5)
+    shift_wide_dst_index=(4,5)
     shift_wide_src=(2,3)
+    shift_wide_src_index=(2,3)
     shift_bank=(0,0)
+    shift_slot=(0,0)
     shift_reserved=(1,1)
     shift_imm=(0,5) signed
     shift_imm_bank=(6,6)
+    shift_imm_slot=(6,6)
     shift_reg_bank=(3,3)
+    shift_reg_slot=(3,3)
     shift_wide_prefix=(6,15)
     shift_scalar_prefix=(8,15)
     cmp_wide_dst=(4,5)
+    cmp_wide_dst_index=(4,5)
     cmp_wide_src=(2,3)
+    cmp_wide_src_index=(2,3)
     cmp_wide_low=(0,1)
 
     delta5=(4,8) signed
@@ -176,6 +257,7 @@ define token extra (16)
 attach variables [ reg0 reg3 reg5 reg6 reg_long lane_dst shift_scalar_dst shift_scalar_src alu_dst ] [ R0 R1 R2 R3 R4 R5 R6 R7 ];
 attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 attach variables [ incr0 step6 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
+attach variables [ shift_slot shift_imm_slot shift_reg_slot ] [ SH0 SH1 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
 # corroborated GPR pairs. X registers address a separate I/O path.
 attach variables [ wide0 wide3 wide_move_dst wide_move_src ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
@@ -228,8 +310,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     if (pred!=0) goto reltarget;
 }
 # Repeat endpoints are not branches. Count convention and flag meaning unknown.
-:REP_R reg3,extension is high10=0x3c0 & low3=7 & reg3 ; extension unimpl
-:REP_I count8,repeat_end,repeat_flag is high8=0xd0 & count8 ; repeat_end & repeat_flag unimpl
+:REP_R reg3,extension is high10=0x3c0 & low3=7 & reg3 ; extension { xdsp_repeat_register(reg3, extension:4); }
+:REP_I count8,repeat_end,repeat_flag is high8=0xd0 & count8 ; repeat_end & repeat_flag { xdsp_repeat_immediate(count8:4, repeat_end:4, repeat_flag:1); }
 # Data operations: deliberately unimplemented until operand widths, flags and
 # bank semantics are characterized. LDI20 exposes the raw combined field.
 # Low-half immediates have an independently established value. The
@@ -349,10 +431,12 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 ) & bitpos & bitwidth unimpl
 # Register arithmetic and comparison fields, corroborated by the mirrored ring
 # protocol. Comparison flags and timing remain opaque.
-:CMP reg3,reg0 is high10=0x195 & reg3 & reg0 unimpl
+:CMP reg3,reg0 is high10=0x195 & reg3 & reg0 { xdsp_compare_scalar(reg3, reg0); }
 # The two 2-bit selectors overlap the earlier tentative scalar fields.
 # Low two bits are 3 in every observed wide comparison.
-:CMP_WIDE cmp_wide_dst,cmp_wide_src is high10=0x197 & cmp_wide_low=3 & cmp_wide_dst & cmp_wide_src unimpl
+:CMP_WIDE cmp_wide_dst,cmp_wide_src is high10=0x197 & cmp_wide_low=3 & cmp_wide_dst & cmp_wide_src & cmp_wide_dst_index & cmp_wide_src_index {
+    xdsp_compare_wide(cmp_wide_dst, cmp_wide_src, cmp_wide_dst_index:1, cmp_wide_src_index:1);
+}
 :CMPX reg3,reg0 is high10=0x197 & reg3 & reg0 unimpl
 # CORDIC quadrant correction and population count establish true three-register
 # layout. Only signed20 non-overflow results are modeled; the overflow
@@ -489,9 +573,14 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :XOR_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x67e & wide_xor_dst & wide_xor_src { wide_xor_dst = (wide_xor_dst ^ wide_xor_src) & $(WIDE_PAYLOAD); }
 :CLR_WIDE wide_clear is wide_clear & (raw=0x67e0 | raw=0x67e5 | raw=0x67ea | raw=0x67ef) { wide_clear = 0; }
 # CQI ratio helper and repeated product/compare sequences establish the
-# 2-bit wide destination and two 3-bit scalar sources. Exact multiplier
-# precision, signedness, scaling and overflow are not established.
-:MUL_WIDE mul_dst,reg3,reg0 is wide_mul_prefix=8 & mul_reserved=0 & mul_dst & reg3 & reg0 unimpl
+# 2-bit wide destination and two 3-bit scalar sources. Normal signed20
+# integer products agree with complex-rotation replay. Physical result
+# representation, alternate scaling modes and overflow stay opaque.
+:MUL_WIDE mul_dst,reg3,reg0 is wide_mul_prefix=8 & mul_reserved=0 & mul_dst & mul_dst_index & reg3 & reg0 {
+    local product:16;
+    signed_product(product, reg3, reg0);
+    mul_dst = xdsp_wide_result(product, mul_dst_index:1, 0:1) & $(WIDE_PAYLOAD);
+}
 # Wide low/high lane moves. Saturation sequences construct signed20 bounds
 # with upper fields 0 and 0xff; physical accumulator width remains a hypothesis.
 :GET_WIDE_LANE lane_dst,lane_src,lane_half is high10=0x170 & lane_dst & lane_src & lane_half {
@@ -500,15 +589,42 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     lane_dst = selected:4 & 0xfffff;
 }
 :SET_WIDE_LANE lane_src,lane_half,lane_dst is high10=0x174 & lane_dst & lane_src & lane_half { store_lane(lane_src, lane_half:4, lane_dst); }
-:MIN_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x670 & wide_xor_dst & wide_xor_src unimpl
-:MAX_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x671 & wide_xor_dst & wide_xor_src unimpl
-# Shift count setup and two selectors; do not model right-shift sign/rounding,
-# count truncation, or flags yet. Positive shifts used in field packing,
-# negative shifts in extraction and scaling.
-:SET_SHIFT_I shift_imm_bank,shift_imm is high9=0xbd & shift_imm_bank & shift_imm unimpl
-:SET_SHIFT_R shift_reg_bank,reg0 is wide_logic=0x5f6 & shift_reg_bank & reg0 unimpl
-:SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank unimpl
-:SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_bank unimpl
+:MIN_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x670 & wide_xor_dst & wide_xor_src & wide_xor_dst_index & wide_xor_src_index {
+    wide_xor_dst = xdsp_wide_minmax_unknown(wide_xor_dst, wide_xor_src,
+        wide_xor_dst_index:1, wide_xor_src_index:1, 0:1) & $(WIDE_PAYLOAD);
+}
+:MAX_WIDE wide_xor_dst,wide_xor_src is wide_logic=0x671 & wide_xor_dst & wide_xor_src & wide_xor_dst_index & wide_xor_src_index {
+    wide_xor_dst = xdsp_wide_minmax_unknown(wide_xor_dst, wide_xor_src,
+        wide_xor_dst_index:1, wide_xor_src_index:1, 1:1) & $(WIDE_PAYLOAD);
+}
+# Two logical shift selectors; keep uncorroborated count conversions and
+# scalar shift behavior opaque. The wide candidate uses signed arithmetic
+# scaling as corroborated by the normal-range routines.
+:SET_SHIFT_I shift_imm_bank,shift_imm is high9=0xbd & shift_imm_bank & shift_imm_slot & shift_imm { shift_imm_slot = shift_imm; }
+:SET_SHIFT_R shift_reg_bank,reg0 is wide_logic=0x5f6 & shift_reg_bank & shift_reg_slot & reg0 {
+    local count:4 = (reg0 << 12) s>> 12;
+    if count s< -32 || count s> 31 goto <unknown>;
+    shift_reg_slot = count;
+    goto <done>;
+    <unknown>
+    shift_reg_slot = xdsp_shift_count_unknown(reg0, shift_reg_bank:1);
+    <done>
+}
+:SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank & shift_slot {
+    shift_scalar_dst = xdsp_scalar_shift_unknown(shift_scalar_src, shift_slot, shift_bank:1) & 0xfffff;
+}
+:SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_wide_dst_index & shift_wide_src_index & shift_bank & shift_slot {
+    if shift_slot s< -32 || shift_slot s> 31 goto <unknown>;
+    local number:8 = xdsp_wide_number(shift_wide_src, shift_wide_src_index:1);
+    local candidate:16;
+    signed_scale(candidate, number, shift_slot);
+    shift_wide_dst = xdsp_wide_result(candidate, shift_wide_dst_index:1, 5:1) & $(WIDE_PAYLOAD);
+    goto <done>;
+    <unknown>
+    shift_wide_dst = xdsp_wide_shift_unknown(shift_wide_src, shift_wide_dst_index:1,
+        shift_wide_src_index:1, shift_slot, shift_bank:1) & $(WIDE_PAYLOAD);
+    <done>
+}
 # MOV, unary negation, MAX is the absolute-value idiom. Overflow at signed
 # minimum remains opaque; non-overflow result is modeled.
 :NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 {
@@ -522,15 +638,38 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # CORDIC vectoring and repeated energy accumulation corroborate the
 # three-wide-selector layout. Mode 0 uses shift selector 0 on the right
 # operand; mode 3 is used for unshifted accumulation. Other modes unresolved.
-:ADD_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x68 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode unimpl
-:SUB_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x69 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode unimpl
+:ADD_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x68 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index {
+    wide_add_sub(wide_arith_dst, wide_arith_left, wide_arith_right, wide_arith_dst_index:1,
+        wide_arith_left_index:1, wide_arith_right_index:1, wide_arith_mode:1, 0:1);
+}
+:SUB_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x69 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index {
+    wide_add_sub(wide_arith_dst, wide_arith_left, wide_arith_right, wide_arith_dst_index:1,
+        wide_arith_left_index:1, wide_arith_right_index:1, wide_arith_mode:1, 1:1);
+}
 :MOV_WIDE wide_move_dst,wide_move_src is high10=0x168 & wide_move_dst & wide_move_src { wide_move_dst = wide_move_src & $(WIDE_PAYLOAD); }
 # Exact self-negation forms in CORDIC and abs-wide construction.
-:NEG_WIDE wide_neg_dst is wide_neg_dst & (raw=0x5e06 | raw=0x5e2e | raw=0x5e56 | raw=0x5e7e) unimpl
+:NEG_WIDE wide_neg_dst is wide_neg_dst & (raw=0x5e06 | raw=0x5e2e | raw=0x5e56 | raw=0x5e7e) & wide_neg_dst_index {
+    local number:8 = xdsp_wide_number(wide_neg_dst, wide_neg_dst_index:1);
+    local candidate:16 = 0 - sext(number);
+    wide_neg_dst = xdsp_wide_result(candidate, wide_neg_dst_index:1, 6:1) & $(WIDE_PAYLOAD);
+}
 # Sum of squares and complex product sequences establish multiply-accumulate
-# destination and accumulator selectors. Keep fixed-point behavior opaque.
-:MAC_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=0 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 unimpl
-:MSUB_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=1 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 unimpl
+# destination and accumulator selectors. Expose the ordinary integer
+# candidate and retain physical result conversion as an opaque operation.
+:MAC_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=0 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 & mul_dst_index & mac_acc_index {
+    local accumulator:8 = xdsp_wide_number(mac_acc, mac_acc_index:1);
+    local product:16;
+    signed_product(product, reg3, reg0);
+    local candidate:16 = sext(accumulator) + product;
+    mul_dst = xdsp_wide_result(candidate, mul_dst_index:1, 1:1) & $(WIDE_PAYLOAD);
+}
+:MSUB_WIDE mul_dst,mac_acc,reg3,reg0 is mac_prefix=0 & mac_sub=1 & mul_reserved=0 & mul_dst & mac_acc & reg3 & reg0 & mul_dst_index & mac_acc_index {
+    local accumulator:8 = xdsp_wide_number(mac_acc, mac_acc_index:1);
+    local product:16;
+    signed_product(product, reg3, reg0);
+    local candidate:16 = sext(accumulator) - product;
+    mul_dst = xdsp_wide_result(candidate, mul_dst_index:1, 2:1) & $(WIDE_PAYLOAD);
+}
 # Conditional moves share the branch predicate encoding; actual flags and
 # pipeline behavior remain unresolved, as with conditional branches.
 :MOVcc reg6,reg3,move_cond is high7=0x2c & reg6 & reg3 & move_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) {

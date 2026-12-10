@@ -164,7 +164,7 @@ done > "$work/snapshot.raw"
     -import "$work/normalized.bin" -processor UNISOC_XDSP:LE:32:experimental -cspec default \
     -noanalysis -scriptPath "$(dirname "$0")/ghidra_scripts" \
     -postScript RecoverUnisocXdspNative.java "$work/snapshot.raw" "$work/report.tsv" --apply \
-    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" -postScript VerifyXdspNormalization.java "$norm_start" -postScript VerifyXdspAddressDataflow.java \
+    -postScript VerifyXdspPcode.java "$bitfield_start" "$arithmetic_start" "$clamp_start" -postScript VerifyXdspWideLayout.java "$wide_start" -postScript VerifyXdspMacLayout.java "$mac_start" -postScript VerifyXdspNormalization.java "$norm_start" -postScript VerifyXdspAddressDataflow.java -postScript VerifyXdspNumericDataflow.java \
     > "$work/headless.log" 2>&1 || { cat "$work/headless.log"; exit 1; }
 
 # Test the actual native targets (byte addresses), instruction lengths and mnemonic selection.
@@ -235,4 +235,9 @@ if ! rg -q 'XDSP_BIT_SCAN_DATAFLOW_PASS' "$work/headless.log"; then
     cat "$work/headless.log"
     exit 1
 fi
+if ! rg -q 'XDSP_NUMERIC_DATAFLOW_PASS ' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+rg -o 'XDSP_NUMERIC_DATAFLOW_PASS [0-9]+' "$work/headless.log"
 echo "Packaged XDSP language smoke test passed"
