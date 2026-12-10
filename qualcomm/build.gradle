@@ -87,3 +87,21 @@ def verifyTl420 = tasks.register('verifyTl420Mapping', Exec) {
     }
 }
 tasks.named('packageExtension') { dependsOn verifyTl420 }
+
+def verifyGct = tasks.register('verifyGctScripts', Exec) {
+    group = 'verification'
+    description = 'Smoke-test GCT BE8 table recovery and general analysis scripts'
+    dependsOn extensionArchive
+    inputs.file extensionArchive.flatMap { it.archiveFile }
+    inputs.file file('ci/verify-gct-scripts.sh')
+    inputs.file file('ci/ghidra_scripts/VerifyGctScripts.java')
+    inputs.file file('ci/fixtures/GctFixture.java')
+    def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    doFirst {
+        commandLine 'bash', file('ci/verify-gct-scripts.sh').absolutePath,
+            extensionArchive.get().archiveFile.get().asFile.absolutePath,
+            providers.gradleProperty('ghidraInstallDir').get(), launcher.get().executablePath.asFile.absolutePath,
+            layout.buildDirectory.dir('gct-regression').get().asFile.absolutePath
+    }
+}
+tasks.named('packageExtension') { dependsOn verifyGct }

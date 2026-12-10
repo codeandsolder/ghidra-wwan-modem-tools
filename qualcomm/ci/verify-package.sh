@@ -21,6 +21,13 @@ for required in \
   VnaolteFirmware/ghidra_scripts/AnnotateUnisocTl420Image.java \
   VnaolteFirmware/lib/VnaolteFirmware.jar \
   VnaolteFirmware/docs/PACKED_REGRESSION_MATRIX.md \
+  VnaolteFirmware/docs/GCT_GDM7243_RF.md \
+  VnaolteFirmware/ghidra_scripts/DecompileFunctions.java \
+  VnaolteFirmware/ghidra_scripts/DisassembleRanges.java \
+  VnaolteFirmware/ghidra_scripts/DumpGctPamProfiles.java \
+  VnaolteFirmware/ghidra_scripts/FindAddressUses.java \
+  VnaolteFirmware/ghidra_scripts/FindScalarUses.java \
+  VnaolteFirmware/ghidra_scripts/GctRfSurvey.java \
   VnaolteFirmware/ghidra_scripts/ProbeQualcommPacked.java \
   VnaolteFirmware/ghidra_scripts/ImportQualcommWlanDebug.java \
   VnaolteFirmware/ghidra_scripts/ExportQualcommLegacyDiag.java \

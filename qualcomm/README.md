@@ -163,6 +163,12 @@ Rerun the WLAN diagnostic importer afterwards to refresh function evidence.
 - `VerifyEm7455Packed.java` — no-analysis regression smoke for the known SWI9X30C EM7455 image; asserts q6zip runtime mapping, zlib overlay size, and recovered debug-bookmark count.
 - `DumpVnaolteRfReport.java` — exports tagged functions as TSV.
 
+- `FindAddressUses.java` — report direct references and nearby straight-line ARM MOVW/MOVT address constructions.
+- `FindScalarUses.java` — report instruction scalar operands.
+- `DisassembleRanges.java` — export bounded existing disassembly.
+- `DecompileFunctions.java` — export selected function assembly, call edges and decompilation without clearing existing analysis.
+- `GctRfSurvey.java` and `DumpGctPamProfiles.java` — GCT firmware command-table and RF evidence workflows; see [GDM7243 notes](docs/GCT_GDM7243_RF.md).
+
 ## Build
 
 Ghidra 12.2 requires Java 25. The checked-in Gradle wrapper pins Gradle 9.1.0 and its distribution checksum:
