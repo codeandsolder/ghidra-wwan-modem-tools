@@ -61,3 +61,16 @@ ci/package-release.sh /path/to/ghidra /path/to/empty/output
 ### Intel Wi-Fi
 
 See [Intel Wi-Fi firmware extension](intel/README.md) for TLV container inspection and mapping.
+
+### Legacy MediaTek FM ASIP evidence
+
+`mtk-mddb fm-asip <image.bin> <execution-word-address|coefficients>` parses
+the inclusive little-endian 16-bit word-address range and reports a provisional
+linear instruction-boundary/control-flow index or the legacy eight-slot
+coefficient hook table. Storage and execution addresses are separate.
+For MT6628 ROM use execution base `0`; for verified MT6627/28/30/31 legacy
+patches use `0x4000` (storage header begins at `0x2000`). Coefficient mode
+preserves the control/version words and all slots, including inactive or
+duplicate entries. The index is not a full ISA decoder or reachable-code
+analysis: unclassified words are not assigned invented semantics, and
+targets outside the supplied image are explicitly reported.
