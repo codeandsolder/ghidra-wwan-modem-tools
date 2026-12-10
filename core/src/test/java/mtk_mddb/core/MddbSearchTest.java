@@ -42,8 +42,11 @@ class MddbSearchTest {
             assertEquals(i, match.offset());
             assertEquals(value.length, match.valueLength());
             assertEquals("value", match.field());
-            assertEquals(i == 0 ? "aaaa" : i == 1 ? "aaaaa" : "aaaaaa",
-                MddbDatabase.renderContext(match, 2, 2));
+        }
+        assertEquals("aaaa", MddbDatabase.renderContext(matches.get(0), 2, 2));
+        assertEquals("aaaaa", MddbDatabase.renderContext(matches.get(1), 2, 2));
+        for (MddbSearchResult match : matches.subList(2, matches.size())) {
+            assertEquals("aaaaaa", MddbDatabase.renderContext(match, 2, 2));
         }
         byte[] returned = matches.getFirst().value();
         returned[0] = 0;

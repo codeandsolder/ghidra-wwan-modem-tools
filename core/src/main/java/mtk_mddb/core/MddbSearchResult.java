@@ -13,7 +13,7 @@ public final class MddbSearchResult {
 
         Snapshot(byte[] key, byte[] value) {
             this.key = key.clone();
-            this.value = key == value ? this.key : value.clone();
+            this.value = value.clone();
         }
     }
 
