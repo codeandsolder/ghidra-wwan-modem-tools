@@ -124,6 +124,9 @@ public final class ModemDspFixture {
         byte[] alternate = HexFormat.of().parseHex("1cc010028611a1841cc00803862186128613a03f");
         System.arraycopy(alternate, 0, data, 0x200, alternate.length);
         fieldOps(data, false);
+        // Vendor assembler verified encodings, including source/count aliasing.
+        byte[] extensions = HexFormat.of().parseHex("0408e211048c2212048c3211041b6011");
+        System.arraycopy(extensions, 0, data, 0x270, extensions.length);
         return data;
     }
 

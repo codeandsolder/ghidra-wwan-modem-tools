@@ -51,6 +51,7 @@ public class VerifyMtkModemImport extends GhidraScript {
         if ("RAKE".equals(group)) {
             verifyArithmetic(pmem.getAddress(0x100));
             verifyCompilerArithmetic(pmem.getAddress(0x144));
+            verifyExtensionAndRotates(pmem.getAddress(0x270));
         }
         if ("SCQ16".equals(group)) {
             verifyVu(pmem.getAddress(0x100));
@@ -282,6 +283,88 @@ public class VerifyMtkModemImport extends GhidraScript {
             }
         } finally {
             emu.dispose();
+        }
+    }
+
+    public static final class ExtendExceptionProbe extends AnnotatedPcodeUseropLibrary<byte[]> {
+        int calls;
+        int source;
+        int width;
+
+        @PcodeUserop
+        public int scalar_extend_unknown(int value, int control) {
+            calls++;
+            source = value;
+            width = control;
+            return 0x87654321;
+        }
+    }
+
+    private void verifyExtensionAndRotates(Address start) throws Exception {
+        disassemble(start);
+        String[] mnemonics = {"xtd", "ror", "rol", "xtd"};
+        for (int i = 0; i < mnemonics.length; i++) {
+            var instruction = getInstructionAt(start.add(i * 4L));
+            if (instruction == null || !mnemonics[i].equals(instruction.getMnemonicString())
+                    || instruction.getLength() != 4) {
+                throw new IllegalStateException("Incorrect extension/rotate decode at " + start.add(i * 4L));
+            }
+        }
+        int[] words = {0, 1, -1, 0x7fffffff, 0x80000000, 0x81234567, 0x5555aaaa};
+        var emu = new EmulatorHelper(currentProgram);
+        try {
+            for (int word : words) {
+                for (int width = 1; width <= 32; width++) {
+                    // Independent signed-field reference, including width 32.
+                    long mask = (1L << width) - 1;
+                    long field = Integer.toUnsignedLong(word) & mask;
+                    long sign = 1L << (width - 1);
+                    int expected = (int) ((field ^ sign) - sign);
+                    verifyScalarResult(emu, start, word, width, "r1", expected);
+                }
+                for (int count = -33; count <= 65; count++) {
+                    verifyScalarResult(emu, start.add(4), word, count, "r2", Integer.rotateRight(word, count));
+                    verifyScalarResult(emu, start.add(8), word, count, "r1", Integer.rotateLeft(word, count));
+                }
+                for (int count : new int[] {Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+                    verifyScalarResult(emu, start.add(4), word, count, "r2", Integer.rotateRight(word, count));
+                    verifyScalarResult(emu, start.add(8), word, count, "r1", Integer.rotateLeft(word, count));
+                }
+            }
+        } finally {
+            emu.dispose();
+        }
+        verifyExceptionalExtension(start);
+    }
+
+    private void verifyScalarResult(EmulatorHelper emu, Address address, int word, int control,
+            String destination, int expected) throws Exception {
+        emu.writeRegister("r1", unsignedWord(word));
+        emu.writeRegister("r2", unsignedWord(control));
+        emu.writeRegister(emu.getPCRegister(), BigInteger.valueOf(address.getOffset()));
+        if (!emu.step(monitor) || emu.readRegister(destination).intValue() != expected) {
+            throw new IllegalStateException("Scalar arithmetic mismatch at " + address
+                + " source=" + word + " control=" + control);
+        }
+    }
+
+    private void verifyExceptionalExtension(Address start) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var probe = new ExtendExceptionProbe();
+        var source = currentProgram.getRegister("r1");
+        var control = currentProgram.getRegister("r2");
+        for (int[] test : new int[][] {{0, 0}, {0, 33}, {0, -1}, {12, 0}}) {
+            thread.getState().setVar(source, machine.getArithmetic().fromConst(0x12345678, 4));
+            thread.getState().setVar(control, machine.getArithmetic().fromConst(test[1], 4));
+            int previous = probe.calls;
+            var instruction = getInstructionAt(start.add(test[0]));
+            thread.getExecutor().execute(java.util.Arrays.asList(instruction.getPcode()), probe);
+            var result = thread.getState().inspectRegisterValue(source);
+            if (probe.calls != previous + 1 || probe.source != 0x12345678 || probe.width != test[1]
+                    || result.getUnsignedValue().intValue() != 0x87654321) {
+                throw new IllegalStateException("Unknown extension width lost source/control/result");
+            }
         }
     }
 

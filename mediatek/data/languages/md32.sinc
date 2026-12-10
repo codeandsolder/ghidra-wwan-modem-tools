@@ -311,6 +311,7 @@ define pcodeop vu_store_unknown;
 define pcodeop vu_sync_unknown;
 define pcodeop idle_wait_unknown;
 define pcodeop scalar_round_unknown;
+define pcodeop scalar_extend_unknown;
 define pcodeop division_exception_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
@@ -460,7 +461,19 @@ with: phase=1 {
 	<end>
 }
 
-:xtd rd, rs1, rs2 is op_31_12=0x0408e & rs2 & rs1 & rd unimpl
+# Compiler lowering of (x << (32-n)) >> (32-n) establishes widths 1..32.
+# Out-of-range controls are not covered by defined C shift behavior.
+:xtd rd, rs1, rs2 is op_31_12=0x0408e & rs2 & rs1 & rd {
+    local source:4 = rs1;
+    local width:4 = rs2;
+    if width == 0 || width > 32 goto <unknown>;
+    local shift:4 = 32 - width;
+    rd = (source << shift) s>> shift;
+    goto <done>;
+    <unknown>
+    rd = scalar_extend_unknown(source, width);
+    <done>
+}
 
 :sll rd, rs1, rs2 is op_31_12=0x0409e & rs2 & rs1 & rd {
 	rd = rs1 << rs2;
@@ -620,6 +633,11 @@ with: phase=1 {
     rd = (rs1 << shift) s>> shift;
 }
 
+# The assembler accepts an encoded zero, but its hardware result is unknown.
+:xtd rd, rs1, #imm_12_8 is op_31_13=0b0000010000011011011 & ext_width=0 & imm_12_8 & rs1 & rd {
+    rd = scalar_extend_unknown(rs1, 0:4);
+}
+
 # Shift register right (logical) by an immediate.
 :srl rd, rs1, #imm_12_8 is op_31_13=0b0000010000011100011 & imm_12_8 & rs1 & rd {
 	rd = rs1 >> imm_12_8;
@@ -647,10 +665,18 @@ with: phase=1 {
 :btgl rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001110 & imm_12_8 & rs1 & rd { rd = rs1 ^ (1 << imm_12_8); }
 :btst rd, rs1, #imm_12_8 is op_31_13=0b0000010010001001111 & imm_12_8 & rs1 & rd { rd = (rs1 >> imm_12_8) & 1; }
 
-# Couldn't get these to work in hardware.
-# TODO: Find hardware that supports these instructions and test them.
-:ror rd, rs1, rs2 is op_31_12=0x048c2 & rs2 & rs1 & rd unimpl
-:rol rd, rs1, rs2 is op_31_12=0x048c3 & rs2 & rs1 & rd unimpl
+# The MS15E30-GNU compiler folds rotate builtins modulo 32, including
+# negative and oversized counts. Snapshot both operands for aliasing.
+:ror rd, rs1, rs2 is op_31_12=0x048c2 & rs2 & rs1 & rd {
+    local source:4 = rs1;
+    local count:4 = rs2 & 31;
+    rd = (source >> count) | (source << ((32 - count) & 31));
+}
+:rol rd, rs1, rs2 is op_31_12=0x048c3 & rs2 & rs1 & rd {
+    local source:4 = rs1;
+    local count:4 = rs2 & 31;
+    rd = (source << count) | (source >> ((32 - count) & 31));
+}
 
 # 32-bit NOP.
 :nop is op_31_0=0x05000000 {}
