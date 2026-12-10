@@ -384,7 +384,7 @@ public final class Main {
             List<MddbSearchResult> matches = db.search(args[2], families, limit);
             for (MddbSearchResult match : matches) {
                 out.printf(Locale.ROOT, "cf=%s field=%s key=%s offset=0x%x len=%d%n",
-                    match.columnFamily(), match.field(), match.keyHex(), match.offset(), match.value().length);
+                    match.columnFamily(), match.field(), match.keyHex(), match.offset(), match.valueLength());
                 out.println(MddbDatabase.renderContext(match, context, needleLength));
                 out.println();
             }

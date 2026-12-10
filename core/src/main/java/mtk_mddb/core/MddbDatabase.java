@@ -401,23 +401,29 @@ public final class MddbDatabase implements AutoCloseable {
     private static void collectMatches(List<MddbSearchResult> out, String cf, String field,
             byte[] key, byte[] data, byte[] needle, int limit) {
         int from = 0;
+        MddbSearchResult.Snapshot snapshot = null;
         while (from <= data.length - needle.length && out.size() < limit) {
             int hit = indexOf(data, needle, from);
             if (hit < 0) {
                 return;
             }
-            out.add(new MddbSearchResult(cf, field, key, hit, data));
+            if (snapshot == null) {
+                snapshot = new MddbSearchResult.Snapshot(key, data);
+            }
+            out.add(new MddbSearchResult(cf, field, snapshot, hit));
             from = hit + 1;
         }
     }
 
     public static String renderContext(MddbSearchResult result, int context, int needleLength) {
-        byte[] data = result.value();
+        if (context < 0 || needleLength < 0) {
+            throw new IllegalArgumentException("Negative search context or match length");
+        }
         int start = Math.max(0, result.offset() - context);
-        int end = (int) Math.min(data.length, (long) result.offset() + needleLength + context);
-        StringBuilder out = new StringBuilder((end - start) * 2);
+        int end = (int) Math.min(result.valueLength(), (long) result.offset() + needleLength + context);
+        StringBuilder out = new StringBuilder(Math.min(end - start, 4096));
         for (int i = start; i < end; i++) {
-            int value = Byte.toUnsignedInt(data[i]);
+            int value = result.unsignedByteAt(i);
             if (value >= 32 && value < 127) {
                 out.append((char) value);
             } else if (value == 0) {
