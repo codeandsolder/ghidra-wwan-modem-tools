@@ -75,13 +75,13 @@ public final class Main {
                 case "lted-info", "lted-query", "lted-traces", "lted-extract" -> legacyLted(args, out);
                 case "query" -> query(args, out);
                 case "connac" -> connac(args, out);
-                case "fm-asip" -> fmAsip(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
                     "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
+                case "fm-asip" -> fmAsip(args, out);
                 default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
             };
         } catch (IllegalArgumentException e) {
