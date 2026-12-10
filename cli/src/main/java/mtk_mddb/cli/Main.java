@@ -331,8 +331,10 @@ public final class Main {
             return 0;
         }
         var image = DbmdxFirmware.parse(source);
+        long resetWord = DbmdxFirmware.resetTarget(source, image);
         var arithmetic = DbmdxArithmetic.inspect(source, image);
-        var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
+        var imageReport = java.util.Map.of("segments", image.segments(), "checksum_hex", image.checksumHex());
+        var report = java.util.Map.of("image", imageReport, "reset_word", resetWord,
             "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
             "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
             "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image),

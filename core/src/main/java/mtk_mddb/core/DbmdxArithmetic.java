@@ -279,10 +279,11 @@ public final class DbmdxArithmetic {
                     || Integer.valueOf(anchor.valueSelector()).equals(anchor.addressSelector())) {
                 continue;
             }
-            long end = image.segments().stream()
-                .filter(s -> s.space() == DbmdxFirmware.Space.PROGRAM
-                    && anchor.sourceWord() >= s.wordAddress() && anchor.sourceWord() < s.endWordExclusive())
-                .mapToLong(DbmdxFirmware.Segment::endWordExclusive).findFirst().orElse(anchor.sourceWord());
+            var region = image.segmentAt(DbmdxFirmware.Space.PROGRAM, anchor.sourceWord(), 1);
+            if (region == null) {
+                continue;
+            }
+            long end = region.endWordExclusive();
             var read = anchor;
             while (read != null && read.sourceWord() < end) {
                 var trace = trace(anchor, read, arithmetic, mergeIndex, io, end);
@@ -320,24 +321,22 @@ public final class DbmdxArithmetic {
     }
 
     private static String diagnosticString(byte[] source, DbmdxFirmware.Image image, long address) {
+        var segment = image.segmentAt(DbmdxFirmware.Space.DATA, address, 1);
+        if (segment == null) {
+            return null;
+        }
         var b = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
-        for (var segment : image.segments()) {
-            if (segment.space() != DbmdxFirmware.Space.DATA || address < segment.wordAddress()
-                    || address >= segment.endWordExclusive()) {
-                continue;
+        int start = (int) (address - segment.wordAddress());
+        StringBuilder result = new StringBuilder();
+        for (int i = start; i < segment.wordCount() && i - start < 128; i++) {
+            int value = Short.toUnsignedInt(b.getShort(segment.fileOffset() + 2 * i));
+            if (value == 0) {
+                return result.toString();
             }
-            int start = (int) (address - segment.wordAddress());
-            StringBuilder result = new StringBuilder();
-            for (int i = start; i < segment.wordCount() && i - start < 128; i++) {
-                int value = Short.toUnsignedInt(b.getShort(segment.fileOffset() + 2 * i));
-                if (value == 0) {
-                    return result.toString();
-                }
-                if (value != '\n' && value != '\r' && value != '\t' && (value < 32 || value > 126)) {
-                    return null;
-                }
-                result.append((char) value);
+            if (value != '\n' && value != '\r' && value != '\t' && (value < 32 || value > 126)) {
+                return null;
             }
+            result.append((char) value);
         }
         return null;
     }
