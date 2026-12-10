@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <language_definitions>
   <language processor="MTK_MODEM_MD32" endian="little" instructionEndian="big"
-            size="32" variant="default" version="1.4" slafile="md32.sla"
+            size="32" variant="default" version="1.6" slafile="md32.sla"
             processorspec="md32_mtk.pspec" id="MTK_MODEM_MD32:LE:32:default">
     <description>MediaTek modem MD32, little-endian data and big-endian instructions</description>
     <compiler name="provisional ABI" spec="md32.cspec" id="default"/>

@@ -376,6 +376,10 @@ and uses a provisional three-entry logical start/end/count stack. It does not
 model undocumented LF flags, interrupts within active loops, or silicon behavior
 for dynamically modified loop registers or zero trip counts. SCQ16 vector
 synchronization and idle wait are represented by distinct opaque userops.
+RAKE and SCQ16 register bitfield updates and signed min/max have explicit
+semantics, including aliased operands. Scalar rounding operations retain their
+source, control and destination as opaque userops; their numerical rounding
+and saturation rules are not yet modeled.
 USIP has a separate ISA and is
 not imported as MD32.
 
@@ -450,3 +454,13 @@ addresses. Tested against the Lenovo TB-8505X stock partition (MXC4005X and
 STK8BA5X alternate accelerometer drivers); no hard-coded sensor names or stock
 partition offsets. This is not a signature verifier or an assertion of
 compatibility with arbitrary later SCP families.
+
+### Stripped MIPS ELF procedure recovery
+
+Use `RecoverMipsElfProcedures.java` before auto-analysis (headless
+`-preScript RecoverMipsElfProcedures.java`) on linked MIPS ELFs containing
+GNU .pdr metadata. The script seeds validated function entries and
+compressed ISA modes before following calls, and reports conflicts instead
+of clearing existing disassembly. See
+[the microMIPS tooling notes](../tooling/ghidra-micromips/README.md) for
+a separate Ghidra system-instruction repair and behavioral tests.
