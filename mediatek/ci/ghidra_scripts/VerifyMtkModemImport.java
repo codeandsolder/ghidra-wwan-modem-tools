@@ -12,12 +12,14 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.pcode.PcodeOp;
 
 public class VerifyMtkModemImport extends GhidraScript {
+    private static final String DATA_SPACE = "DMEM";
     @Override public void run() throws Exception {
         String group = getScriptArgs()[0];
+        boolean scq16 = "SCQ16".equals(group);
         var memory = currentProgram.getMemory();
         var factory = currentProgram.getAddressFactory();
         var pmem = factory.getAddressSpace("PMEM");
-        var dmem = factory.getAddressSpace("DMEM");
+        var dmem = factory.getAddressSpace(DATA_SPACE);
         if (!"MTK_MODEM_MD32:LE:32:default".equals(currentProgram.getLanguageID().toString())
                 || memory.getBlock("VECTOR_TABLE").isExecute()
                 || !memory.getBlock("RESIDENT_CODE").isExecute()
@@ -33,7 +35,7 @@ public class VerifyMtkModemImport extends GhidraScript {
                 || !"j16".equals(getInstructionAt(entry.add(10)).getMnemonicString())) {
             throw new IllegalStateException("Incorrect normalized instruction bytes");
         }
-        if ("SCQ16".equals(group) && !memory.getBlock("SHARED_DATA").getStart().equals(
+        if (scq16 && !memory.getBlock("SHARED_DATA").getStart().equals(
                 dmem.getAddress(0xa9a00000L))) {
             throw new IllegalStateException("Incorrect SCQ16 shared data");
         }
@@ -49,9 +51,12 @@ public class VerifyMtkModemImport extends GhidraScript {
         verifyNestedLoops(pmem.getAddress(0x180));
         verifyDelayedLoops(pmem.getAddress(0x1a0));
         verifyAlternativeLoops(pmem.getAddress(0x200));
+        verifyLeadingBitsLoop(pmem.getAddress(0x214));
         verifyFieldUpdate(pmem.getAddress(0x220));
         verifyMinMax(pmem.getAddress(0x250));
         verifyRoundOperands(pmem.getAddress(0x268));
+        verifyPostModifiedLoads(entry, scq16);
+        verifyPostModifiedStores(entry, scq16);
         if ("RAKE".equals(group)) {
             verifyArithmetic(pmem.getAddress(0x100));
             verifyCompilerArithmetic(pmem.getAddress(0x144));
@@ -59,8 +64,10 @@ public class VerifyMtkModemImport extends GhidraScript {
             verifyScalarFields(entry);
             verifyPackedLanes(entry);
             verifyOrShift(entry);
+            verifyCompactOrShift(entry);
+            verifyLinkedRead(entry);
         }
-        if ("SCQ16".equals(group)) {
+        if (scq16) {
             verifyVu(pmem.getAddress(0x100));
             verifyScqScalar(pmem.getAddress(0x10c));
             verifyPackedExponent(pmem.getAddress(0x120));
@@ -648,6 +655,19 @@ public class VerifyMtkModemImport extends GhidraScript {
         executeLoop(start.add(8), 0, 6, 3, 3);
     }
 
+    private void verifyLeadingBitsLoop(Address entry) throws Exception {
+        disassemble(entry);
+        verifyLoopEdge(entry.add(6), entry.add(4));
+        for (int run = 1; run <= 32; run++) {
+            int value = 0;
+            if (run < 32) {
+                value = 1 << (31 - run);
+            }
+            executeLoop(entry, value, 3, run);
+            executeLoop(entry, ~value, 3, run);
+        }
+    }
+
     private void verifyDelayedLoops(Address start) throws Exception {
         for (int i = 0; i < 4; i++) {
             Address entry = start.add(i * 0x18L);
@@ -699,6 +719,10 @@ public class VerifyMtkModemImport extends GhidraScript {
     }
 
     private PcodeOp[] decodeScalar(Address address, int word, int bytes) throws Exception {
+        return decodeScalar(address, word, bytes, false);
+    }
+
+    private PcodeOp[] decodeScalar(Address address, int word, int bytes, boolean vectorProfile) throws Exception {
         byte[] instruction = new byte[8];
         for (int i = 0; i < bytes; i++) {
             instruction[i] = (byte) (word >>> (8 * (bytes - 1 - i)));
@@ -706,6 +730,9 @@ public class VerifyMtkModemImport extends GhidraScript {
         var context = new PseudoDisassemblerContext(currentProgram.getProgramContext());
         context.flowStart(address);
         context.setValue(context.getBaseContextRegister(), BigInteger.ZERO);
+        if (vectorProfile) {
+            context.setValue(currentProgram.getRegister("scq16"), BigInteger.ONE);
+        }
         var language = currentProgram.getLanguage();
         var buffer = new ByteMemBufferImpl(address, instruction, language.isBigEndian());
         return new PseudoInstruction(currentProgram, address, language.parse(buffer, context, false),
@@ -835,6 +862,254 @@ public class VerifyMtkModemImport extends GhidraScript {
             }
         }
         println("MD32_OR_SHIFT_PASS");
+    }
+
+    public static final class ScalarMemoryProbe extends AnnotatedPcodeUseropLibrary<byte[]> {
+        int calls;
+        int original;
+        int loaded;
+        int updated;
+
+        @PcodeUserop
+        public int post_load_alias_unknown(int base, int value, int next) {
+            calls++;
+            original = base;
+            loaded = value;
+            updated = next;
+            // Deliberately unrelated result: validate opaque dispatch,
+            // not unverified silicon writeback priority.
+            return 0x76543210;
+        }
+
+        @PcodeUserop
+        public int linked_read_unknown(int address) {
+            calls++;
+            original = address;
+            return 0x89abcdef;
+        }
+    }
+
+    private record PostLoadForm(int fullPrefix, int compactPrefix, int scale, int result) {
+        int compact(int destination, int base, int displacement) {
+            int immediate = (displacement / scale) & 7;
+            if (scale == 4) {
+                return compactPrefix | immediate << 7 | (base - 1) << 4 | destination;
+            }
+            return compactPrefix | immediate << 6 | (base - 1) << 3 | (destination - 1);
+        }
+
+        int wide(int destination, int base, int displacement) {
+            return fullPrefix | (displacement & 0xfff) << 8 | destination << 4 | base;
+        }
+    }
+
+    private void verifyPostModifiedLoads(Address address, boolean vectorProfile) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = thread.getState();
+        var memory = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
+        var original = memory.getAddress(0x1234);
+        state.setInt(original, 0x80fedcba);
+        var forms = new PostLoadForm[] {
+            new PostLoadForm(0x06800000, 0xfe00, 1, 0xba),
+            new PostLoadForm(0x06900000, 0xee00, 2, 0xdcba),
+            new PostLoadForm(0x06a00000, 0xfc00, 1, (byte) 0xba),
+            new PostLoadForm(0x06b00000, 0xec00, 2, (short) 0xdcba),
+            new PostLoadForm(0x06c00000, 0xb000, 4, 0x80fedcba)
+        };
+        var probe = new ScalarMemoryProbe();
+        for (var form : forms) {
+            for (int base : new int[] {1, 2, 8}) {
+                for (int destination : new int[] {1, 2, 8}) {
+                    for (int offset : new int[] {-4, -1, 0, 3}) {
+                        monitor.checkCancelled();
+                        int displacement = offset * form.scale();
+                        for (boolean compact : new boolean[] {false, true}) {
+                            int word = form.wide(destination, base, displacement);
+                            int bytes = 4;
+                            if (compact) {
+                                word = form.compact(destination, base, displacement);
+                                bytes = 2;
+                            }
+                            var baseRegister = currentProgram.getRegister("r" + base);
+                            var resultRegister = currentProgram.getRegister("r" + destination);
+                            state.setVar(resultRegister, machine.getArithmetic().fromConst(0xdeadbeef, 4));
+                            state.setVar(baseRegister, machine.getArithmetic().fromConst(original.getOffset(), 4));
+                            int before = probe.calls;
+                            var pcode = decodeScalar(address, word, bytes, vectorProfile);
+                            thread.getExecutor().execute(java.util.Arrays.asList(pcode), probe);
+                            int result = state.inspectRegisterValue(resultRegister).getUnsignedValue().intValue();
+                            int next = (int) original.getOffset() + displacement;
+                            if (base == destination) {
+                                if (probe.calls != before + 1 || probe.original != original.getOffset()
+                                        || probe.loaded != form.result() || probe.updated != next
+                                        || result != 0x76543210) {
+                                    throw new IllegalStateException("Aliased post-load lost original pointer or data");
+                                }
+                            } else if (probe.calls != before || result != form.result()
+                                    || state.inspectRegisterValue(baseRegister).getUnsignedValue().intValue() != next) {
+                                throw new IllegalStateException("Post-modified load result or pointer mismatch");
+                            }
+                            if (state.inspectInt(original) != 0x80fedcba) {
+                                throw new IllegalStateException("Post-modified load changed memory");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Vendor assembled mv16 r3,#0 | lw16 r1,(r2+=#4).
+        int pair = vectorProfile ? 0x2c01b091 : 0x4c01b091;
+        state.setVar(currentProgram.getRegister("r2"), machine.getArithmetic().fromConst(original.getOffset(), 4));
+        state.setVar(currentProgram.getRegister("r3"), machine.getArithmetic().fromConst(99, 4));
+        thread.getExecutor().execute(java.util.Arrays.asList(decodeScalar(address, pair, 4, vectorProfile)),
+            PcodeUseropLibrary.nil());
+        if (state.inspectRegisterValue(currentProgram.getRegister("r1")).getUnsignedValue().intValue() != 0x80fedcba
+                || state.inspectRegisterValue(currentProgram.getRegister("r2")).getUnsignedValue().intValue() != 0x1238
+                || state.inspectRegisterValue(currentProgram.getRegister("r3")).getUnsignedValue().intValue() != 0) {
+            throw new IllegalStateException("Paired post-modified load lost a slot result");
+        }
+        println("MD32_POST_LOAD_PASS");
+    }
+
+    private record PostStoreForm(int fullPrefix, int compactPrefix, int size) {
+        int compact(int source, int base, int offset) {
+            int immediate = (offset / size) & 7;
+            if (size == 4) {
+                return compactPrefix | immediate << 7 | (base - 1) << 4 | source;
+            }
+            return compactPrefix | immediate << 7 | source << 3 | (base - 1);
+        }
+
+        int wide(int source, int base, int offset) {
+            return fullPrefix | (offset & 0xfff) << 8 | source << 4 | base;
+        }
+    }
+
+    private void verifyPostModifiedStores(Address address, boolean vectorProfile) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = thread.getState();
+        var memory = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE);
+        var original = memory.getAddress(0x1234);
+        var forms = new PostStoreForm[] {
+            new PostStoreForm(0x06d00000, 0xf800, 1),
+            new PostStoreForm(0x06e00000, 0xe800, 2),
+            new PostStoreForm(0x06f00000, 0xb400, 4)
+        };
+        for (var form : forms) {
+            for (int base : new int[] {1, 2, 8}) {
+                for (int source : new int[] {1, 2, 8}) {
+                    for (int step : new int[] {-4, -1, 0, 3}) {
+                        monitor.checkCancelled();
+                        int offset = step * form.size();
+                        for (boolean compact : new boolean[] {false, true}) {
+                            int word = form.wide(source, base, offset);
+                            int bytes = 4;
+                            if (compact) {
+                                word = form.compact(source, base, offset);
+                                bytes = 2;
+                            }
+                            var baseRegister = currentProgram.getRegister("r" + base);
+                            var sourceRegister = currentProgram.getRegister("r" + source);
+                            state.setInt(original, 0x11223344);
+                            state.setVar(sourceRegister, machine.getArithmetic().fromConst(0x80fedcba, 4));
+                            state.setVar(baseRegister, machine.getArithmetic().fromConst(original.getOffset(), 4));
+                            int value = 0x80fedcba;
+                            if (base == source) {
+                                value = (int) original.getOffset();
+                            }
+                            thread.getExecutor().execute(java.util.Arrays.asList(
+                                decodeScalar(address, word, bytes, vectorProfile)), PcodeUseropLibrary.nil());
+                            int expected = 0x11223344;
+                            // Independent byte-level reference also checks
+                            // the untouched bytes of narrow stores.
+                            for (int b = 0; b < form.size(); b++) {
+                                int mask = 0xff << (8 * b);
+                                expected = (expected & ~mask) | (value & mask);
+                            }
+                            if (state.inspectInt(original) != expected
+                                    || state.inspectRegisterValue(baseRegister).getUnsignedValue().intValue()
+                                        != (int) original.getOffset() + offset) {
+                                throw new IllegalStateException("Post-modified store data or pointer mismatch");
+                            }
+                            if (source != base && state.inspectRegisterValue(sourceRegister).getUnsignedValue()
+                                    .intValue() != value) {
+                                throw new IllegalStateException("Post-modified store changed source");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println("MD32_POST_STORE_PASS");
+    }
+
+    private void verifyCompactOrShift(Address address) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = thread.getState();
+        int[][] inputs = {{0x81234567, 0x76543210}, {0, -1}, {0x55555555, 0xaaaaaaaa}};
+        for (int destination = 1; destination <= 8; destination++) {
+            for (int source = 1; source <= 8; source++) {
+                for (int shift = 0; shift < 16; shift++) {
+                    monitor.checkCancelled();
+                    int word = 0xd000 | shift << 6 | (source - 1) << 3 | (destination - 1);
+                    var operations = decodeScalar(address, word, 2);
+                    var dst = currentProgram.getRegister("r" + destination);
+                    var src = currentProgram.getRegister("r" + source);
+                    for (int[] input : inputs) {
+                        int left = input[0];
+                        if (destination == source) {
+                            left = input[1];
+                        }
+                        state.setVar(dst, machine.getArithmetic().fromConst(input[0], 4));
+                        state.setVar(src, machine.getArithmetic().fromConst(input[1], 4));
+                        thread.getExecutor().execute(java.util.Arrays.asList(operations), PcodeUseropLibrary.nil());
+                        int actual = state.inspectRegisterValue(dst).getUnsignedValue().intValue();
+                        if (actual != (left | (input[1] << shift))) {
+                            throw new IllegalStateException("Compact shifted OR mismatch");
+                        }
+                    }
+                }
+            }
+        }
+        // Vendor assembled osl16 r1,r2,#7 | sw16 r1,#0(r3).
+        // The store consumes the pre-pair r1 value, not the new ALU result.
+        var location = currentProgram.getAddressFactory().getAddressSpace(DATA_SPACE).getAddress(0x1234);
+        state.setVar(currentProgram.getRegister("r1"), machine.getArithmetic().fromConst(0x81234567, 4));
+        state.setVar(currentProgram.getRegister("r2"), machine.getArithmetic().fromConst(0x76543210, 4));
+        state.setVar(currentProgram.getRegister("r3"), machine.getArithmetic().fromConst(location.getOffset(), 4));
+        thread.getExecutor().execute(java.util.Arrays.asList(decodeScalar(address, 0x68e42c21, 4)), PcodeUseropLibrary.nil());
+        if (state.inspectInt(location) != 0x81234567
+                || state.inspectRegisterValue(currentProgram.getRegister("r1")).getUnsignedValue().intValue()
+                    != 0xab3b4d67) {
+            throw new IllegalStateException("Paired OSL did not preserve original store source");
+        }
+        println("MD32_COMPACT_OR_SHIFT_PASS");
+    }
+
+    private void verifyLinkedRead(Address address) throws Exception {
+        var machine = new PcodeEmulator(currentProgram.getLanguage());
+        var thread = machine.newThread();
+        var state = thread.getState();
+        var probe = new ScalarMemoryProbe();
+        for (int destination : new int[] {1, 2, 15}) {
+            for (int base : new int[] {1, 2, 15}) {
+                var out = currentProgram.getRegister("r" + destination);
+                var pointer = currentProgram.getRegister("r" + base);
+                state.setVar(out, machine.getArithmetic().fromConst(0xdeadbeef, 4));
+                state.setVar(pointer, machine.getArithmetic().fromConst(0x12345678, 4));
+                int before = probe.calls;
+                var operations = decodeScalar(address, 0x07000000 | destination << 4 | base, 4);
+                thread.getExecutor().execute(java.util.Arrays.asList(operations), probe);
+                if (probe.calls != before + 1 || probe.original != 0x12345678
+                        || state.inspectRegisterValue(out).getUnsignedValue().intValue() != 0x89abcdef) {
+                    throw new IllegalStateException("Linked read lost input or destination");
+                }
+            }
+        }
+        println("MD32_LINKED_READ_PASS");
     }
 
     private void verifyFieldUpdate(Address start) throws Exception {

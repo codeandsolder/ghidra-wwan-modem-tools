@@ -123,6 +123,10 @@ public final class ModemDspFixture {
         // body starts. Each path jumps over the other setup.
         byte[] alternate = HexFormat.of().parseHex("1cc010028611a1841cc00803862186128613a03f");
         System.arraycopy(alternate, 0, data, 0x200, alternate.length);
+        // A CLB at a hardware loop endpoint must finish the loop's control
+        // bookkeeping rather than branch out to the next instruction early.
+        byte[] leadingLoop = HexFormat.of().parseHex("1cc00603861104196062a03f");
+        System.arraycopy(leadingLoop, 0, data, 0x214, leadingLoop.length);
         fieldOps(data, false);
         // Vendor assembler verified encodings, including source/count aliasing.
         byte[] extensions = HexFormat.of().parseHex("0408e211048c2212048c3211041b6011");

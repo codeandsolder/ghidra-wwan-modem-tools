@@ -107,4 +107,15 @@ $(HALF_TABLE):"btgl16" $(HALF_FIELDS)rn_r1_r8, #$(HALF_FIELDS)imm_6_3 is $(HALF_
 $(HALF_TABLE):"rnds16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_9=0x6 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = scalar_round_unknown($(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6, 1:4); }
 $(HALF_TABLE):"rndu16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_9=0x7 & $(HALF_FIELDS)rm_r1_r8_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 { $(HALF_FIELDS)rn_r1_r8 = scalar_round_unknown($(HALF_FIELDS)rm_r1_r8_5_3, $(HALF_FIELDS)rm_r1_r8_8_6, 0:4); }
 
-$(HALF_TABLE):"osl16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_9_6 is $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_10=0x4 & $(HALF_FIELDS)imm_9_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
+# The compiler's compact OSL form ties its first source to its result,
+# while OSL32 uses independent registers. Only the RAKE-compatible
+# dialect is verified by this vendor toolchain.
+@ifdef RAKE_HALF
+$(HALF_TABLE):"osl16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_9_6 is scq16=0 & $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_10=0x4 & $(HALF_FIELDS)imm_9_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 {
+    $(HALF_FIELDS)rn_r1_r8 = $(HALF_FIELDS)rn_r1_r8
+        | ($(HALF_FIELDS)rm_r1_r8_5_3 << $(HALF_FIELDS)imm_9_6);
+}
+@endif
+@ifdef SCQ_HALF
+$(HALF_TABLE):"osl16" $(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, #$(HALF_FIELDS)imm_9_6 is scq16=1 & $(HALF_CLASS)=1 & $(HALF_FIELDS)op_12_10=0x4 & $(HALF_FIELDS)imm_9_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 unimpl
+@endif

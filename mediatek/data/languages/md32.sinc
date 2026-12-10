@@ -141,8 +141,8 @@ define token instr32(32) endian=big
 	simm_17_9 = (9, 17) signed
 	r_8_5 = (5, 8)
     reserved_11_8 = (8, 11)
-    reserved_7_4 = (4, 7)
-    reserved_3_0 = (0, 3)
+    field_7_4 = (4, 7)
+    field_3_0 = (0, 3)
 	rs2 = (8, 11)
 	csrs1 = (4, 7)
 	rs1 = (4, 7)
@@ -151,6 +151,10 @@ define token instr32(32) endian=big
 ;
 
 define token instr16(16) endian=big
+    raw_rn = (0, 3)
+    raw_rn3 = (0, 2)
+    raw_rm3 = (3, 5)
+    raw_base3 = (4, 6)
     a_class = (14, 14)
     a_tag_low = (13, 13)
     op_12_0 = (0, 12)
@@ -264,6 +268,10 @@ define token instrpair(32) endian=big
     old_s_rm_6_3 = (3, 6)
     s_rm_r1_r8_5_3 = (3, 5)
     old_s_rm_r1_r8_5_3 = (3, 5)
+    s_raw_rn = (0, 3)
+    s_raw_rn3 = (0, 2)
+    s_raw_rm3 = (3, 5)
+    s_raw_base3 = (4, 6)
     s_rn = (0, 3)
     old_s_rn = (0, 3)
     s_rn_r1_r8 = (0, 2)
@@ -316,6 +324,8 @@ define pcodeop idle_wait_unknown;
 define pcodeop scalar_round_unknown;
 define pcodeop scalar_extend_unknown;
 define pcodeop division_exception_unknown;
+define pcodeop linked_read_unknown;
+define pcodeop post_load_alias_unknown;
 
 :^instruction is phase=0 & instruction [ phase = 1; ] {
 	build instruction;
@@ -431,6 +441,21 @@ macro packed_min(out, lhs, rhs) {
     hi = bhi;
     <done>
     out = zext(lo) | (zext(hi) << 16);
+}
+
+# Post-modified loads read the original address. When the destination
+# aliases the pointer, hardware writeback priority is not established:
+# preserve both prospective results rather than adding the offset to data
+# or arbitrarily discarding either write. Register indices are constants.
+macro finish_post_load(out, base, original, loaded, offset, out_index, base_index) {
+    local next:4 = original + offset;
+    if out_index == base_index goto <alias>;
+    out = loaded;
+    base = next;
+    goto <done>;
+    <alias>
+    out = post_load_alias_unknown(original, loaded, next);
+    <done>
 }
 
 macro push_loop(start, end, count) {
@@ -560,7 +585,7 @@ with: phase=1 {
 
 # Quotient/remainder are returned in a0l/a0h. The compiler's divmod
 # operand tables and libc use establish both result halves.
-:udiv rd, rs2 is op_31_12=0x040dc & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
+:udiv rd, rs2 is op_31_12=0x040dc & (scq16=1 | (field_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -572,7 +597,7 @@ with: phase=1 {
     <done>
 }
 
-:sdiv rd, rs2 is op_31_12=0x040dd & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
+:sdiv rd, rs2 is op_31_12=0x040dd & (scq16=1 | (field_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -586,18 +611,18 @@ with: phase=1 {
 }
 
 # Move from registers to accumulator(?).
-:mv a0, rs1, rs2 is op_31_12=0x0412c & (scq16=1 | (reserved_3_0=0)) & rs2 & rs1 & a0 {
+:mv a0, rs1, rs2 is op_31_12=0x0412c & (scq16=1 | (field_3_0=0)) & rs2 & rs1 & a0 {
 	a0l = rs1;
 	a0h = rs2;
 }
 
 # Move from register to accumulator(?) low.
-:mv a0l, rs1 is op_31_12=0x04134 & (scq16=1 | (reserved_11_8=0 & reserved_3_0=0)) & rs1 & a0l {
+:mv a0l, rs1 is op_31_12=0x04134 & (scq16=1 | (reserved_11_8=0 & field_3_0=0)) & rs1 & a0l {
 	a0l = rs1;
 }
 
 # Move from register to accumulator(?) high.
-:mv a0h, rs2 is op_31_12=0x04148 & (scq16=1 | (reserved_7_4=0 & reserved_3_0=0)) & rs2 & a0h {
+:mv a0h, rs2 is op_31_12=0x04148 & (scq16=1 | (field_7_4=0 & field_3_0=0)) & rs2 & a0h {
 	a0h = rs2;
 }
 
@@ -607,12 +632,12 @@ with: phase=1 {
 }
 
 # Move from accumulator(?) high to register.
-:mv rd, a0h is op_31_12=0x04162 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0h {
+:mv rd, a0h is op_31_12=0x04162 & (scq16=1 | (reserved_11_8=0 & field_7_4=0)) & rd & a0h {
 	rd = a0h;
 }
 
 # Move from accumulator(?) low to register.
-:mv rd, a0l is op_31_12=0x04172 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0l {
+:mv rd, a0l is op_31_12=0x04172 & (scq16=1 | (reserved_11_8=0 & field_7_4=0)) & rd & a0l {
 	rd = a0l;
 }
 
@@ -621,77 +646,12 @@ with: phase=1 {
 	csrd = rs1;
 }
 
-# Count leading bits. Starting from the most significant bit in rs1, count the
-# number of contiguous bits that match the most significant bit and store that
-# count in rd.
+# Count contiguous bits matching the sign bit, including the sign bit.
+# Keep this a scalar operation: branching to inst_next would bypass
+# the hardware-loop endpoint wrapper (and falsely advertise control flow).
 :clb rd, rs1 is op_31_12=0x04196 & (scq16=1 | (reserved_11_8=0)) & rs1 & rd {
-	local tmp = rs1;
-	if (tmp & (1 << 31)) == 0 goto <skip_inversion>;
-	tmp = ~rs1;
-	<skip_inversion>
-	rd = 1;
-	if (tmp & (1 << 30)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 29)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 28)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 27)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 26)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 25)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 24)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 23)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 22)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 21)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 20)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 19)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 18)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 17)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 16)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 15)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 14)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 13)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 12)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 11)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 10)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 9)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 8)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 7)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 6)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 5)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 4)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 3)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 2)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 1)) != 0 goto inst_next;
-	rd = rd + 1;
-	if (tmp & (1 << 0)) != 0 goto inst_next;
-	rd = rd + 1;
+    local sign_mask:4 = rs1 s>> 31;
+    rd = lzcount(rs1 ^ sign_mask);
 }
 
 # Truncate to the selected low-bit width and sign extend.
@@ -818,29 +778,34 @@ with: phase=1 {
 	*[DMEM](rd + simm_19_8) = rs1;
 }
 
-:lbu rs1, (rd+=#simm_19_8) is op_31_20=0x068 & simm_19_8 & rs1 & rd {
-	rs1 = zext(*[DMEM]:1 (rd));
-	rd = rd + simm_19_8;
+:lbu rs1, (rd+=#simm_19_8) is op_31_20=0x068 & simm_19_8 & rs1 & rd & field_7_4 & field_3_0 {
+    local original_base:4 = rd;
+    local loaded:4 = zext(*[DMEM]:1 original_base);
+    finish_post_load(rs1, rd, original_base, loaded, simm_19_8:4, field_7_4:4, field_3_0:4);
 }
 
-:lhu rs1, (rd+=#simm_19_8) is op_31_20=0x069 & simm_19_8 & rs1 & rd {
-	rs1 = zext(*[DMEM]:2 (rd));
-	rd = rd + simm_19_8;
+:lhu rs1, (rd+=#simm_19_8) is op_31_20=0x069 & simm_19_8 & rs1 & rd & field_7_4 & field_3_0 {
+    local original_base:4 = rd;
+    local loaded:4 = zext(*[DMEM]:2 original_base);
+    finish_post_load(rs1, rd, original_base, loaded, simm_19_8:4, field_7_4:4, field_3_0:4);
 }
 
-:lb rs1, (rd+=#simm_19_8) is op_31_20=0x06a & simm_19_8 & rs1 & rd {
-	rs1 = sext(*[DMEM]:1 (rd));
-	rd = rd + simm_19_8;
+:lb rs1, (rd+=#simm_19_8) is op_31_20=0x06a & simm_19_8 & rs1 & rd & field_7_4 & field_3_0 {
+    local original_base:4 = rd;
+    local loaded:4 = sext(*[DMEM]:1 original_base);
+    finish_post_load(rs1, rd, original_base, loaded, simm_19_8:4, field_7_4:4, field_3_0:4);
 }
 
-:lh rs1, (rd+=#simm_19_8) is op_31_20=0x06b & simm_19_8 & rs1 & rd {
-	rs1 = sext(*[DMEM]:2 (rd));
-	rd = rd + simm_19_8;
+:lh rs1, (rd+=#simm_19_8) is op_31_20=0x06b & simm_19_8 & rs1 & rd & field_7_4 & field_3_0 {
+    local original_base:4 = rd;
+    local loaded:4 = sext(*[DMEM]:2 original_base);
+    finish_post_load(rs1, rd, original_base, loaded, simm_19_8:4, field_7_4:4, field_3_0:4);
 }
 
-:lw rs1, (rd+=#simm_19_8) is op_31_20=0x06c & simm_19_8 & rs1 & rd {
-	rs1 = *[DMEM](rd);
-	rd = rd + simm_19_8;
+:lw rs1, (rd+=#simm_19_8) is op_31_20=0x06c & simm_19_8 & rs1 & rd & field_7_4 & field_3_0 {
+    local original_base:4 = rd;
+    local loaded:4 = *[DMEM]:4 original_base;
+    finish_post_load(rs1, rd, original_base, loaded, simm_19_8:4, field_7_4:4, field_3_0:4);
 }
 
 :sb rs1, (rd+=#simm_19_8) is op_31_20=0x06d & simm_19_8 & rs1 & rd {
@@ -858,7 +823,13 @@ with: phase=1 {
 	rd = rd + simm_19_8;
 }
 
-:rl rs1, (rd) is op_31_8=0x070000 & rs1 & rd unimpl
+# Vendor readlink form has one address input and one explicit register
+# result plus memory dependency. Reservation and memory-ordering behavior
+# remain opaque. The separately recovered SCQ16 profile is unchanged.
+:rl rs1, (rd) is scq16=0 & op_31_8=0x070000 & rs1 & rd {
+    rs1 = linked_read_unknown(rd);
+}
+:rl rs1, (rd) is scq16=1 & op_31_8=0x070000 & rs1 & rd unimpl
 :cw rs1, (rd) is op_31_8=0x070001 & rs1 & rd unimpl
 
 :ior rs1, #imm_12_8(rd) is op_31_13=0b0000011100000000010 & imm_12_8 & rs1 & rd {
@@ -1079,7 +1050,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 }
 
 # Delay byte count is selected by first decoded instruction width.
-:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & (scq16=1 | field_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1090,7 +1061,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, rd);
 }
 
-:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & (scq16=1 | field_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1244,7 +1215,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-:do rd, #loop_end is op_31_20=0x1ce & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd [
+:do rd, #loop_end is op_31_20=0x1ce & (scq16=1 | field_7_4=0) & imm_19_8 & rd [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 4;
@@ -1565,9 +1536,13 @@ with: scq16=0 {
 @define READ_PATTERN_rm_r1_r8_5_3 ""
 @define READ_PATTERN_rm_r1_r8_6_4 ""
 @define HALF_CLASS "a_class"
+@define RAKE_HALF "1"
+@define SCQ_HALF "1"
 with: op_15_15=1 & a_tag_low=0 {
 @include "md32_16a.sinc"
 }
+@undef RAKE_HALF
+@undef SCQ_HALF
 @undef HALF_CLASS
 with: op_15_15=1 {
 @include "md32_16b.sinc"
@@ -1590,14 +1565,18 @@ with: op_15_15=1 {
 @define HALF_TABLE "pair_first"
 @define HALF_FIELDS "p_"
 @define HALF_CLASS "p_a_class"
+@define RAKE_HALF "1"
 with: scq16=0 & p_a_tag_low=0 {
 @include "md32_16a.sinc"
 }
+@undef RAKE_HALF
 @undef HALF_CLASS
 @define HALF_CLASS "q_a_class"
+@define SCQ_HALF "1"
 with: scq16=1 {
 @include "md32_16a.sinc"
 }
+@undef SCQ_HALF
 @undef HALF_CLASS
 @undef HALF_TABLE
 @undef HALF_FIELDS

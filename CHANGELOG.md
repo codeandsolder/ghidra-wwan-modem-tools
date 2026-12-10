@@ -30,6 +30,9 @@
 - Recover signed packed-halfword extrema and field extraction/insertion,
   including zero-width and crossing-field controls for RAKE. Correct
   reserved-bit decoding against the independent vendor disassembler.
+- Fix MD32 leading-sign counts at hardware-loop endpoints, recover
+  RAKE compact shifted OR, preserve linked-read dataflow and handle
+  ambiguous post-increment load writeback without inventing results.
 - Classify symbol-correlated USIP transfer candidates using structural
   packet boundaries, retaining unknown regions without guessing alignment.
 - Add legacy LTED database query and trace definition recovery to the CLI.

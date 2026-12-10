@@ -109,8 +109,63 @@ condition-code effects remain open.
 
 The full-width OSL computes `a | (b << n)`. All 32 encoded shifts with
 four distinct operand pairs (128 compiler-folded cases) agree; ordinary C
-shifted-OR expressions also lower directly to OSL. The compact OSL16
-form remains unresolved because the tested compiler never selected it.
+shifted-OR expressions also lower directly to OSL. The MS15E30-GNU
+compiler form tables distinguish OSL16 (first input tied to the
+destination, second independent restricted register and unsigned four-bit
+immediate) from OSL32 (three independent operands and five-bit immediate).
+Specifically, `osl_0_opnds` contains `rl32_opnd_1`, `rl32_opnd` and
+`uimm4_opnd`, with `rl32_opnd` as its register result. The assembly
+template is `osl16 %r1,%r2,%r3`. Therefore the compact RAKE form models
+`destination |= source << count`. The assembler verifies the compact
+and paired encodings; the compiler's ordinary C probes still select the
+full-width form. The SCQ16 compact form remains unimplemented.
+
+## Scalar control and memory dataflow
+
+CLB now uses a scalar leading-zero count after conditional sign inversion,
+preserving the inherited count of contiguous sign bits including the sign
+bit. The previous implementation branched directly to the next instruction,
+which skipped hardware-loop endpoint bookkeeping. A packaged regression
+reproduced premature exit after the first iteration before the fix. Tests
+exercise every leading-run length and both signs in both profiles.
+
+Original pointer-increment C probes compile to all five compact
+post-modified load forms (signed/unsigned byte, signed/unsigned halfword,
+and word). Large displacements compile to full-width post-modified
+word loads and byte/halfword/word stores. Distinct destination/base
+registers receive the loaded value and the incremented original base.
+The same input and destination register is accepted by the assembler,
+but the writeback priority is not established by the compiler probes.
+Both full-width and compact loads explicitly identify this encoding by
+register index, snapshot the original address, and retain the loaded
+value and prospective updated address through `post_load_alias_unknown`.
+This avoids the previous incorrect loaded-value-plus-displacement
+calculation. Tests cover both profiles, both instruction widths, negative
+and positive displacements, memory preservation on load, narrow stores,
+source/base aliasing on stores, and paired issue.
+
+The vendor compiler names the RL instruction `readlink`: its input table
+contains an address register and memory dependency, and its result table
+contains a register and memory dependency. Original C load/save probes
+produce `rl r1,(r3)` followed by a use of r1. The RAKE implementation
+preserves the address and result through an opaque `linked_read_unknown`
+operation, rather than inventing reservation or memory-ordering semantics.
+
+The corresponding CW compiler operation (`constore`) describes an
+address, a value and memory dependency as inputs, and a register and
+memory dependency as results. The assembly template omits the result:
+`cw %r2,(%r1)`. The compiler emitted contradictory result-register
+usage: an original retry loop tests the explicit value register, while
+a direct return/add probe uses r1 without moving the value-register
+result. Neither establishes the physical status destination or success
+polarity. CW remains explicitly unimplemented.
+
+Rounding probes with `md32_rnds` and `md32_rndu` emitted instructions
+even for constant inputs and controls (including zero, 31, 32 and
+negative values), so the compiler does not provide a numerical
+constant-folding oracle for those operations. Their signedness and
+operands are retained in the existing opaque operations; the packed
+control interpretation, ties and saturation are unresolved.
 
 ## Remaining hardware-specific uncertainties
 
