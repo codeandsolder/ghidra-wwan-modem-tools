@@ -113,6 +113,17 @@ Correlate with independently mapped function symbols and executable regions.
 The same decoder is used for recognized vector jumps; the separate reset
 encoding remains unresolved.
 
+Append a matching resident DSP symbol dump to classify candidates by
+structural packet boundaries:
+`mtk-mddb modem-dsp-flow md1dsp 1 dsp-symbols.txt`.
+The output includes packet/range counts, rejected interior candidates and
+the boundary classification of each retained symbol-target transfer.
+Recovery starts at independently mapped function symbols, uses the high
+bit of the final halfword as a packet terminator (at most eight units),
+and stops at malformed or incomplete packets until the next known start.
+Unknown boundaries are retained as evidence, not treated as verified code.
+
+
 `mtk-mddb modem-dsp-diagnostics md1dsp 1` recognizes the complete shared
 DDL status-query form (five cross-ISA anchors, local data addresses) and
 candidate direct SST trace endpoint instructions. The latter distinguish

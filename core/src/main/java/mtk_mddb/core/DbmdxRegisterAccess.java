@@ -76,8 +76,7 @@ public final class DbmdxRegisterAccess {
     }
 
     private static boolean mappedData(DbmdxFirmware.Image image, long address) {
-        return image.segments().stream().anyMatch(segment -> segment.space() == DbmdxFirmware.Space.DATA
-            && segment.wordAddress() <= address && address < segment.endWordExclusive());
+        return image.segmentAt(DbmdxFirmware.Space.DATA, address, 1) != null;
     }
 
     private static Access access(DbmdxFirmware.Image image, List<DbmdxFirmware.DiagnosticBank> banks,

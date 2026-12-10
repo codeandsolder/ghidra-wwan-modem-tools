@@ -140,6 +140,9 @@ define token instr32(32) endian=big
 	simm_19_8 = (8, 19) signed
 	simm_17_9 = (9, 17) signed
 	r_8_5 = (5, 8)
+    reserved_11_8 = (8, 11)
+    reserved_7_4 = (4, 7)
+    reserved_3_0 = (0, 3)
 	rs2 = (8, 11)
 	csrs1 = (4, 7)
 	rs1 = (4, 7)
@@ -366,6 +369,70 @@ macro insert_field(out, source, width, position) {
     out = (out & ~mask) | ((source & low_mask) << position);
 }
 
+# MS15E30 vendor compiler: out-of-range fields extract zero or leave
+# the insertion destination unchanged. Zero-width signed extraction
+# sign-extends the bit immediately below the requested position.
+macro rake_insert_field(out, source, width, position) {
+    if (width + position > 32) goto <done>;
+    insert_field(out, source, width, position);
+    <done>
+}
+
+macro rake_extract_unsigned(out, source, width, position) {
+    local value:4 = source;
+    out = 0;
+    if (width + position > 32) goto <done>;
+    out = (value >> position) & ((1:4 << width) - 1);
+    <done>
+}
+
+macro rake_extract_signed(out, source, width, position) {
+    local value:4 = source;
+    out = 0;
+    if (width + position > 32) goto <done>;
+    if (width == 0) goto <empty>;
+    local shift:4 = 32 - width;
+    out = ((value >> position) << shift) s>> shift;
+    goto <done>;
+    <empty>
+    if (position == 0) goto <done>;
+    out = 0 - ((value >> (position - 1)) & 1);
+    <done>
+}
+
+# Snapshot both lanes before writing any destination, including aliases.
+macro packed_max(out, lhs, rhs) {
+    local a:4 = lhs;
+    local b:4 = rhs;
+    local lo:2 = a:2;
+    local hi:2 = a[16,16];
+    local blo:2 = b:2;
+    local bhi:2 = b[16,16];
+    if (lo s>= blo) goto <upper>;
+    lo = blo;
+    <upper>
+    if (hi s>= bhi) goto <done>;
+    hi = bhi;
+    <done>
+    out = zext(lo) | (zext(hi) << 16);
+}
+
+macro packed_min(out, lhs, rhs) {
+    local a:4 = lhs;
+    local b:4 = rhs;
+    local lo:2 = a:2;
+    local hi:2 = a[16,16];
+    local blo:2 = b:2;
+    local bhi:2 = b[16,16];
+    if (lo s<= blo) goto <upper>;
+    lo = blo;
+    <upper>
+    if (hi s<= bhi) goto <done>;
+    hi = bhi;
+    <done>
+    out = zext(lo) | (zext(hi) << 16);
+}
+
 macro push_loop(start, end, count) {
     ls2 = ls1; le2 = le1; lc2 = lc1;
     ls1 = ls0; le1 = le0; lc1 = lc0;
@@ -493,7 +560,7 @@ with: phase=1 {
 
 # Quotient/remainder are returned in a0l/a0h. The compiler's divmod
 # operand tables and libc use establish both result halves.
-:udiv rd, rs2 is op_31_12=0x040dc & rs2 & rd {
+:udiv rd, rs2 is op_31_12=0x040dc & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -505,7 +572,7 @@ with: phase=1 {
     <done>
 }
 
-:sdiv rd, rs2 is op_31_12=0x040dd & rs2 & rd {
+:sdiv rd, rs2 is op_31_12=0x040dd & (scq16=1 | (reserved_7_4=0)) & rs2 & rd {
     local dividend:4 = rd;
     local divisor:4 = rs2;
     if divisor == 0 goto <exception>;
@@ -519,45 +586,45 @@ with: phase=1 {
 }
 
 # Move from registers to accumulator(?).
-:mv a0, rs1, rs2 is op_31_12=0x0412c & rs2 & rs1 & a0 {
+:mv a0, rs1, rs2 is op_31_12=0x0412c & (scq16=1 | (reserved_3_0=0)) & rs2 & rs1 & a0 {
 	a0l = rs1;
 	a0h = rs2;
 }
 
 # Move from register to accumulator(?) low.
-:mv a0l, rs1 is op_31_12=0x04134 & rs1 & a0l {
+:mv a0l, rs1 is op_31_12=0x04134 & (scq16=1 | (reserved_11_8=0 & reserved_3_0=0)) & rs1 & a0l {
 	a0l = rs1;
 }
 
 # Move from register to accumulator(?) high.
-:mv a0h, rs2 is op_31_12=0x04148 & rs2 & a0h {
+:mv a0h, rs2 is op_31_12=0x04148 & (scq16=1 | (reserved_7_4=0 & reserved_3_0=0)) & rs2 & a0h {
 	a0h = rs2;
 }
 
 # Move from CSR to register.
-:mv rd, csrs1 is op_31_12=0x04154 & csrs1 & rd {
+:mv rd, csrs1 is op_31_12=0x04154 & (scq16=1 | (reserved_11_8=0)) & csrs1 & rd {
 	rd = csrs1;
 }
 
 # Move from accumulator(?) high to register.
-:mv rd, a0h is op_31_12=0x04162 & rd & a0h {
+:mv rd, a0h is op_31_12=0x04162 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0h {
 	rd = a0h;
 }
 
 # Move from accumulator(?) low to register.
-:mv rd, a0l is op_31_12=0x04172 & rd & a0l {
+:mv rd, a0l is op_31_12=0x04172 & (scq16=1 | (reserved_11_8=0 & reserved_7_4=0)) & rd & a0l {
 	rd = a0l;
 }
 
 # Move from register to CSR.
-:mv csrd, rs1 is op_31_12=0x04182 & rs1 & csrd {
+:mv csrd, rs1 is op_31_12=0x04182 & (scq16=1 | (reserved_11_8=0)) & rs1 & csrd {
 	csrd = rs1;
 }
 
 # Count leading bits. Starting from the most significant bit in rs1, count the
 # number of contiguous bits that match the most significant bit and store that
 # count in rd.
-:clb rd, rs1 is op_31_12=0x04196 & rs1 & rd {
+:clb rd, rs1 is op_31_12=0x04196 & (scq16=1 | (reserved_11_8=0)) & rs1 & rd {
 	local tmp = rs1;
 	if (tmp & (1 << 31)) == 0 goto <skip_inversion>;
 	tmp = ~rs1;
@@ -791,8 +858,8 @@ with: phase=1 {
 	rd = rd + simm_19_8;
 }
 
-:rl rs1, rd is op_31_8=0x070000 & rs1 & rd unimpl
-:cw rs1, rd is op_31_8=0x070001 & rs1 & rd unimpl
+:rl rs1, (rd) is op_31_8=0x070000 & rs1 & rd unimpl
+:cw rs1, (rd) is op_31_8=0x070001 & rs1 & rd unimpl
 
 :ior rs1, #imm_12_8(rd) is op_31_13=0b0000011100000000010 & imm_12_8 & rs1 & rd {
 	rs1 = ior(rd + imm_12_8);
@@ -1012,7 +1079,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 }
 
 # Delay byte count is selected by first decoded instruction width.
-:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=0 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1023,7 +1090,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, rd);
 }
 
-:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & imm_19_8 & rd & delay2_long_second [
+:do.d2 rd, #loop_end is delay2_long_first=1 & op_31_20=0x14e & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd & delay2_long_second [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 8 - 2*delay2_long_first - 2*delay2_long_second;
@@ -1177,7 +1244,7 @@ rel_simm_22_8: target is simm_22_8 [ target = inst_start + simm_22_8 * 2; ] { ex
 	push_loop(inst_next, loop_end, imm32_7_0:4);
 }
 
-:do rd, #loop_end is op_31_20=0x1ce & imm_19_8 & rd [
+:do rd, #loop_end is op_31_20=0x1ce & (scq16=1 | reserved_7_4=0) & imm_19_8 & rd [
 	loop_end = inst_start + imm_19_8;
     end_of_loop = 1;
     loop_back = imm_19_8 - 4;
@@ -1447,61 +1514,19 @@ with: scq16=0 {
 :min rd, rs1, rs2 is op_31_12=0x20001 & rs2 & rs1 & rd { signed_min(rd, rs1, rs2); }
 
 # ADD a register with a register and an immediate.
-:add rd, rs1, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
+:add rd, rs1, rs2, #imm is op_31_13=0b0010000000000000001 & imm_12_12 & rs2 & rs1 & rd [
 	imm = imm_12_12 + 1;
 ] {
 	rd = rs1 + rs2 + imm;
 }
 
-# Max of two 16-bit integers in two registers.
-:maxd rd, rs1, rs2 is op_31_12=0x20005 & rs2 & rs1 & rd {
-	local rs1_lo:2 = rs1:2;
-	local rs1_hi:2 = rs1(2);
-	local rs2_lo:2 = rs2:2;
-	local rs2_hi:2 = rs2(2);
+# Signed lane-wise min/max of two packed halfwords.
+:maxd rd, rs1, rs2 is op_31_12=0x20005 & rs2 & rs1 & rd { packed_max(rd, rs1, rs2); }
+:mind rd, rs1, rs2 is op_31_12=0x20007 & rs2 & rs1 & rd { packed_min(rd, rs1, rs2); }
 
-	# Find the signed maximum of the lower halves of rs1 and rs2.
-	if (rs1_lo s> rs2_lo) goto <rs1_low_greater>;
-	rd = rs2 & 0xffff;
-	goto <end_low>;
-	<rs1_low_greater>
-	rd = rs1 & 0xffff;
-	<end_low>
-
-	# Find the signed maximum of the upper halves of rs1 and rs2.
-	if (rs1_hi s> rs2_hi) goto <rs1_high_greater>;
-	rd = rd | (rs2 & 0xffff0000);
-	goto <end_high>;
-	<rs1_high_greater>
-	rd = rd | (rs1 & 0xffff0000);
-	<end_high>
+:osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd {
+    rd = rs1 | (rs2 << imm_16_12);
 }
-
-# Min of two 16-bit integers in two registers.
-:mind rd, rs1, rs2 is op_31_12=0x20007 & rs2 & rs1 & rd {
-	local rs1_lo:2 = rs1:2;
-	local rs1_hi:2 = rs1(2);
-	local rs2_lo:2 = rs2:2;
-	local rs2_hi:2 = rs2(2);
-
-	# Find the signed minimum of the lower halves of rs1 and rs2.
-	if (rs1_lo s< rs2_lo) goto <rs1_low_lesser>;
-	rd = rs2 & 0xffff;
-	goto <end_low>;
-	<rs1_low_lesser>
-	rd = rs1 & 0xffff;
-	<end_low>
-
-	# Find the signed minimum of the upper halves of rs1 and rs2.
-	if (rs1_hi s< rs2_hi) goto <rs1_high_lesser>;
-	rd = rd | (rs2 & 0xffff0000);
-	goto <end_high>;
-	<rs1_high_lesser>
-	rd = rd | (rs1 & 0xffff0000);
-	<end_high>
-}
-
-:osl rd, rs1, rs2, #imm_16_12 is op_31_17=0b001000000000001 & imm_16_12 & rs2 & rs1 & rd unimpl
 
 :rnds rd, rs1, #imm_18_9 is op_31_19=0b0010000000001 & imm_18_9 & op_8_8=0 & rs1 & rd {
     rd = scalar_round_unknown(rs1, imm_18_9:4, 1:4);
@@ -1510,14 +1535,21 @@ with: scq16=0 {
     rd = scalar_round_unknown(rs1, imm_18_9:4, 0:4);
 }
 
-:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & insert_width!=0 & imm_17_13 & imm_12_8 & rs1 & rd {
-    insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
+:fup rd, rs1, #imm_17_13, #imm_12_8 is op_31_18=0b00100000000100 & imm_17_13 & imm_12_8 & rs1 & rd {
+    rake_insert_field(rd, rs1, imm_17_13:4, imm_12_8:4);
 }
 
-:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd { rd = (rs1 >> imm_13_9) & ((1 << imm_18_14) - 1); }
-:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & field_width!=0 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd { local shift:4 = 32 - imm_18_14; rd = ((rs1 >> imm_13_9) << shift) s>> shift; }
+:fxtu rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=0 & rs1 & rd {
+    rake_extract_unsigned(rd, rs1, imm_18_14:4, imm_13_9:4);
+}
 
-:fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000000 & imm_21_17 & imm_16_12 & imm_11_4 & rd unimpl
+:fxts rd, rs1, #imm_18_14, #imm_13_9 is op_31_19=0b0010000000100 & imm_18_14 & imm_13_9 & op_8_8=1 & rs1 & rd {
+    rake_extract_signed(rd, rs1, imm_18_14:4, imm_13_9:4);
+}
+
+:fup rd, #imm_11_4, #imm_21_17, #imm_16_12 is op_31_22=0b0010000001 & imm_21_17 & imm_16_12 & imm_11_4 & rd {
+    rake_insert_field(rd, imm_11_4:4, imm_21_17:4, imm_16_12:4);
+}
 
 }
 

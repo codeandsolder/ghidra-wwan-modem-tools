@@ -39,11 +39,13 @@ import mtk_mddb.core.MddbSearchResult;
 import mtk_mddb.core.MtkTvPackage;
 import mtk_mddb.core.UsipSharedAccessors;
 import mtk_mddb.core.UsipControlFlow;
+import mtk_mddb.core.UsipResidentSymbols;
 import mtk_mddb.core.UsipDiagnosticForms;
 import org.rocksdb.RocksDBException;
 
 /** Standalone entry point for the same decoder and database used by Ghidra. */
 public final class Main {
+    private static final String MODEM_DSP_FLOW = "modem-dsp-flow";
     private static final String USAGE = """
         Usage:
           mtk-mddb extract <input.EDB> -o <new-output-directory> [--keep-datai]
@@ -60,7 +62,7 @@ public final class Main {
           mtk-mddb modem-dsp-extract <md1dsp> <USIP|RAKE|SCQ16> <index> <new-output-file>
           mtk-mddb modem-dsp-vectors <md1dsp> <0|1>
           mtk-mddb modem-dsp-accessors <md1dsp> <0|1>
-          mtk-mddb modem-dsp-flow <md1dsp> <0|1>
+          mtk-mddb modem-dsp-flow <md1dsp> <0|1> [dsp-symbols.txt]
           mtk-mddb modem-dsp-diagnostics <md1dsp> <0|1>
           mtk-mddb mips16-refs <image> <file-start> <file-end> <virtual-start> <le|be> <jal|jalx|lui> <value>
           mtk-mddb lted-info <input.EDB|DATAA.bin>
@@ -95,7 +97,7 @@ public final class Main {
                 case "mips16-refs" -> mips16References(args, out);
                 case "gnss-dsp" -> gnssDsp(args, out);
                 case "modem-dsp", "modem-dsp-extract", "modem-dsp-vectors",
-                    "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> modemDsp(args, out);
+                    "modem-dsp-accessors", MODEM_DSP_FLOW, "modem-dsp-diagnostics" -> modemDsp(args, out);
                 case "gnss-dsp-extract" -> gnssDspExtract(args, out);
                 case "tv-pkg" -> tvPkg(args, out);
                 case "tv-extract" -> tvExtract(args, out);
@@ -225,10 +227,11 @@ public final class Main {
     private static int modemDsp(String[] args, PrintStream out) throws IOException {
         int count = switch (args[0]) {
             case "modem-dsp-extract" -> 5;
-            case "modem-dsp-vectors", "modem-dsp-accessors", "modem-dsp-flow", "modem-dsp-diagnostics" -> 3;
+            case "modem-dsp-vectors", "modem-dsp-accessors", MODEM_DSP_FLOW, "modem-dsp-diagnostics" -> 3;
             default -> 2;
         };
-        if (args.length != count) {
+        boolean correlate = MODEM_DSP_FLOW.equals(args[0]) && args.length == 4;
+        if (args.length != count && !correlate) {
             throw new IllegalArgumentException("Invalid modem DSP command arguments");
         }
         byte[] source = Files.readAllBytes(Path.of(args[1]));
@@ -251,7 +254,18 @@ public final class Main {
             result = switch (args[0]) {
                 case "modem-dsp-vectors" -> ModemDspFirmware.usipVectors(resident);
                 case "modem-dsp-accessors" -> UsipSharedAccessors.scan(resident);
-                case "modem-dsp-flow" -> UsipControlFlow.scan(resident);
+                case MODEM_DSP_FLOW -> {
+                    if (correlate) {
+                        try (var reader = Files.newBufferedReader(Path.of(args[3]))) {
+                            var symbols = UsipResidentSymbols.read(reader, core, resident.length);
+                            if (symbols.isEmpty()) {
+                                throw new IllegalArgumentException("No matching resident USIP symbols");
+                            }
+                            yield UsipControlFlow.correlate(resident, symbols);
+                        }
+                    }
+                    yield UsipControlFlow.scan(resident);
+                }
                 case "modem-dsp-diagnostics" -> UsipDiagnosticForms.scan(resident);
                 default -> throw new IllegalArgumentException("Invalid USIP command");
             };
@@ -331,8 +345,10 @@ public final class Main {
             return 0;
         }
         var image = DbmdxFirmware.parse(source);
+        long resetWord = DbmdxFirmware.resetTarget(source, image);
         var arithmetic = DbmdxArithmetic.inspect(source, image);
-        var report = java.util.Map.of("image", image, "reset_word", DbmdxFirmware.resetTarget(source, image),
+        var imageReport = java.util.Map.of("segments", image.segments(), "checksum_hex", image.checksumHex());
+        var report = java.util.Map.of("image", imageReport, "reset_word", resetWord,
             "candidate_branches", DbmdxFirmware.branchCandidates(source, image),
             "candidate_immediates", DbmdxFirmware.immediateCandidates(source, image),
             "diagnostic_banks", DbmdxFirmware.diagnosticBanks(source, image),

@@ -4,6 +4,11 @@ $(HALF_FIELDS)rel_imm_8_4: target is $(HALF_FIELDS)imm_8_4 [ target = inst_start
 # Another 16-bit NOP.
 $(HALF_TABLE):"nop16.l" is $(HALF_FIELDS)op_14_0=0x2000 {}
 
+# Vendor MS15E30 decoder identifies these trap encodings. Their exception
+# transfer and state-save behavior are not independently established.
+$(HALF_TABLE):"brk16" is scq16=0 & $(HALF_FIELDS)op_14_0=0x2002 unimpl
+$(HALF_TABLE):"brk16.j" is scq16=0 & $(HALF_FIELDS)op_14_0=0x2003 unimpl
+
 # Unconditional absolute jump to register 15 (link register), delayed by 2.
 # Two delay instructions.
 $(HALF_TABLE):"j16.d2" $(HALF_FIELDS)rn is delay2_long_first=0 & $(HALF_FIELDS)op_14_4=0x202 & $(HALF_FIELDS)rn & $(HALF_FIELDS)rn=15 $(READ_PATTERN_rn) {

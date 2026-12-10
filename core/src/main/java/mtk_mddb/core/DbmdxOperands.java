@@ -159,9 +159,14 @@ public final class DbmdxOperands {
         List<DelayPacket> packets = new ArrayList<>();
         List<LiteralChoice> choices = new ArrayList<>();
         List<NamedResult> results = new ArrayList<>();
-        var calls = DbmdxFirmware.branchCandidates(source, image).stream()
-            .filter(b -> b.mapped() && b.effect() == DbmdxFirmware.FlowEffect.CALL
-                && b.candidateDelayInstructions() != null).toList();
+        Map<DbmdxFirmware.Segment, List<DbmdxFirmware.Branch>> calls = new HashMap<>();
+        for (var call : DbmdxFirmware.branchCandidates(source, image)) {
+            if (call.mapped() && call.effect() == DbmdxFirmware.FlowEffect.CALL
+                    && call.candidateDelayInstructions() != null) {
+                var region = image.segmentAt(DbmdxFirmware.Space.PROGRAM, call.sourceWord(), 1);
+                calls.computeIfAbsent(region, ignored -> new ArrayList<>()).add(call);
+            }
+        }
         for (var s : image.segments()) {
             if (s.space() != DbmdxFirmware.Space.PROGRAM) {
                 continue;
@@ -186,10 +191,7 @@ public final class DbmdxOperands {
                     local.put(address, operand);
                 }
             }
-            for (var call : calls) {
-                if (call.sourceWord() < s.wordAddress() || call.sourceWord() >= s.endWordExclusive()) {
-                    continue;
-                }
+            for (var call : calls.getOrDefault(s, List.of())) {
                 var packet = packet(call, local, s.endWordExclusive());
                 packets.add(packet);
                 var choice = choice(packet, local, names);

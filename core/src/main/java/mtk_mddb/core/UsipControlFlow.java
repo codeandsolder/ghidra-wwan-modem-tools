@@ -3,6 +3,7 @@ package mtk_mddb.core;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 /** Direct relative USIP control-transfer forms recovered from symbol-correlated code. */
@@ -18,6 +19,11 @@ public final class UsipControlFlow {
     public enum Kind { CALL, JUMP }
 
     public record Transfer(int imageOffset, long word, Kind kind, long targetOffset) {}
+
+    public record LocatedTransfer(Transfer transfer, UsipPacketLayout.Boundary boundary) {}
+
+    public record Correlation(UsipPacketLayout.Summary layout, int rejectedInterior,
+            List<LocatedTransfer> candidates) {}
 
     private UsipControlFlow() {}
 
@@ -69,6 +75,40 @@ public final class UsipControlFlow {
             }
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * Retain symbol-correlated transfers that start a packet or whose
+     * packet boundary is unknown. A candidate inside a recovered packet
+     * is not a direct slot-zero control transfer. Keep the unbounded
+     * scanner separate for images without the corresponding symbol map.
+     */
+    public static Correlation correlate(byte[] resident, List<UsipResidentSymbols.Symbol> symbols) {
+        var targets = new HashSet<Integer>();
+        for (var symbol : symbols) {
+            targets.add(symbol.imageOffset());
+        }
+        var layout = UsipPacketLayout.recover(resident, targets);
+        if (targets.size() < 2) {
+            return new Correlation(layout.summary(), 0, List.of());
+        }
+        int start = java.util.Collections.min(targets);
+        int end = java.util.Collections.max(targets);
+        List<LocatedTransfer> candidates = new ArrayList<>();
+        int interior = 0;
+        for (var transfer : scan(resident, start, end)) {
+            if (transfer.targetOffset() < 0 || transfer.targetOffset() >= resident.length
+                    || !targets.contains((int) transfer.targetOffset())) {
+                continue;
+            }
+            var boundary = layout.classify(transfer.imageOffset());
+            if (boundary == UsipPacketLayout.Boundary.INTERIOR) {
+                interior++;
+            } else {
+                candidates.add(new LocatedTransfer(transfer, boundary));
+            }
+        }
+        return new Correlation(layout.summary(), interior, List.copyOf(candidates));
     }
 
     public static List<Transfer> scan(byte[] resident) {

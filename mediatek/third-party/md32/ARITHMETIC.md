@@ -76,6 +76,42 @@ clobber does not establish the numeric value or preservation of individual
 flags; in particular this is not sufficient to assign a physical AC bit or
 conclude that compact add/sub can start a carry chain.
 
+## Field operations and packed extrema
+
+The MS15E30-GNU compiler (silicon revision 3.0) folds the public
+`md32_fxtu`, `md32_fxts` and `md32_fup` intrinsics. A matrix of all
+32 widths and 32 positions, with three input pairs for each operation
+(9,216 original constant-expression functions), confirmed the following:
+
+- Valid unsigned extraction returns the selected low-order field;
+  signed extraction sign-extends that field.
+- Width zero returns zero for unsigned extraction. Signed extraction
+  returns the sign extension of the bit just below the position, or zero
+  at position zero.
+- If width plus position exceeds 32, extraction returns zero and
+  insertion preserves the original destination.
+- Otherwise insertion replaces exactly the selected bits with the low
+  bits of the source; width zero preserves the destination. The immediate
+  form uses its unsigned eight-bit source.
+
+Compiler lowering of variable operands to the actual instructions, including
+the eight-bit immediate FUP, confirms the operand order. These boundary
+rules are applied to the vendor-compatible RAKE profile; the separate SCQ16
+field encoding retains its previously recovered behavior.
+
+The `md32_maxd` and `md32_mind` intrinsics fold each signed 16-bit lane
+independently: for inputs 0x80007fff and 0x7fff8000, the extrema are
+0x7fff7fff and 0x80008000 respectively. Variable inputs lower to
+maxd16/mind16, including paired returns. Full-width and compact forms
+snapshot both operands before writing either lane, so an aliased
+destination cannot corrupt the upper lane. Scalar results are modeled;
+condition-code effects remain open.
+
+The full-width OSL computes `a | (b << n)`. All 32 encoded shifts with
+four distinct operand pairs (128 compiler-folded cases) agree; ordinary C
+shifted-OR expressions also lower directly to OSL. The compact OSL16
+form remains unresolved because the tested compiler never selected it.
+
 ## Remaining hardware-specific uncertainties
 
 AC is modeled as a separate normalized logical condition: carry for addition

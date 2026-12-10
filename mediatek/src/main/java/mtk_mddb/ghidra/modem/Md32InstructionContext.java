@@ -63,6 +63,10 @@ public final class Md32InstructionContext {
                 if (!delayed && prefix != 0x1cc && prefix != 0x1ce) {
                     continue;
                 }
+                if (!vectorProfile && (prefix == 0x14e || prefix == 0x1ce)
+                        && (data[offset + 3] & 0xf0) != 0) {
+                    continue; // Reserved register-count nibble in MS15E30.
+                }
                 int end = offset + ((data[offset + 1] & 15) << 8)
                     + Byte.toUnsignedInt(data[offset + 2]);
                 int body = offset + 4;
@@ -144,6 +148,7 @@ public final class Md32InstructionContext {
             return 4;
         }
         int prefix = halfword >>> 4;
-        return prefix == 0x14c || prefix == 0x14e ? 4 : 0;
+        return prefix == 0x14c || (prefix == 0x14e
+            && (vectorProfile || (second & 0xf0) == 0)) ? 4 : 0;
     }
 }
