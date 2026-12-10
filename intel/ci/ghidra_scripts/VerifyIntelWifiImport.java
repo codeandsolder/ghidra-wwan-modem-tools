@@ -10,7 +10,7 @@ public class VerifyIntelWifiImport extends GhidraScript {
             var base = space.getAddress(0);
             require(memory.getBlocks().length == 1, "container remains one block");
             require(!memory.getBlock(base).isExecute(), "container is not executable");
-            require(currentProgram.getSymbolTable().getPrimarySymbol(base).getName().equals("iwl_tlv_container"),
+            require("iwl_tlv_container".equals(currentProgram.getSymbolTable().getPrimarySymbol(base).getName()),
                 "container label");
             boolean pc = false;
             boolean phy = false;

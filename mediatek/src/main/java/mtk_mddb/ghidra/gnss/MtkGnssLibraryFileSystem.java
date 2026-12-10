@@ -47,7 +47,9 @@ public final class MtkGnssLibraryFileSystem implements GFileSystem {
         try {
             images = GnssDspFirmware.scan((int) size, provider::readBytes, monitor::isCancelled);
         } catch (CancellationException e) {
-            throw new CancelledException();
+            var cancelled = new CancelledException();
+            cancelled.initCause(e);
+            throw cancelled;
         }
         long n = 0;
         for (var image : images) {

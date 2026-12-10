@@ -67,7 +67,7 @@ class GnssDspFirmwareTest {
         assertThrows(IllegalArgumentException.class, () -> GnssDspFirmware.parse(data, -1));
         assertThrows(IllegalArgumentException.class, () -> GnssDspFirmware.parse(data, 1));
         assertThrows(IllegalArgumentException.class,
-            () -> GnssDspFirmware.parse(java.util.Arrays.copyOf(data, data.length - 1), 0));
+            () -> GnssDspFirmware.parse(Arrays.copyOf(data, data.length - 1), 0));
         data[4] = 0x40;
         assertThrows(IllegalArgumentException.class, () -> GnssDspFirmware.parse(data, 0));
         assertTrue(GnssDspFirmware.scan(data).isEmpty());
