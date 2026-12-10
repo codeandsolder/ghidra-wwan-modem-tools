@@ -7,7 +7,7 @@ define space CODE    type=ram_space    size=3     wordsize=2        default;
 define space DATA    type=ram_space    size=2     wordsize=2;
 define space register type=register_space size=4;
 
-# 40bit accumulators (a1s, b1s are the context-switch shadows of a1 and b1)
+# 36-bit accumulators in sign-extended 5-byte containers. a1s/b1s are context shadows.
 define register offset=0x0 size=5  [ a0 a1 b0 b1 a1s b1s ];
 define bitrange a0l=a0[0,16]
                 a0h=a0[16,16]
