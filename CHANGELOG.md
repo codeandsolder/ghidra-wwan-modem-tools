@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+### Firmware import and analysis
+
+- Add Intel Wi-Fi TLV microcode inspection, CPU/paging mapping, debug-region
+  descriptors and PNVM SKU analysis.
+- Add MediaTek GNSS DSP additive containers, embedded ELF images, Teak/Oak
+  processor semantics and firmware-based oscillator, carrier, timing and
+  frontend analysis.
+- Import MediaTek modem MD32, SSPM, Cortex-M4 SCP and USIP resident/overlay
+  evidence; recover SCQ16 scalar/vector dataflow and MIPS16e references.
+- Add WMT Bluetooth NDS32 mapping, PICUS diagnostics, FM ASIP candidate
+  analysis, Realtek WLAN/BBMCU/RF metadata, CASIC UBF firmware and MediaTek
+  TV PKG support.
+- Add Unisoc firmware containers, ARM scatter recovery, MTC trace dictionaries,
+  Marlin RF/event analysis, and experimental XDSP, TL420 and GNSS mapping.
+- Add Huawei XMM and Ericsson delta filesystem support; preserve embedded
+  executable headers in Sierra CWE images.
+- Improve Qualcomm Hexagon code/flow recovery, WLAN and legacy DIAG metadata,
+  packed images, MMIO reports and experimental GNSS sequencer decoding.
+- Add legacy LTED database query and trace definition recovery to the CLI.
+- Improve Ghidra microMIPS and RISC-V decoding via separately documented
+  processor patches.
+
+### Build and reliability
+
+- Update the Gradle wrapper, dependencies and shared CI policy.
+- Validate standalone and packaged firmware workflows in Ghidra; add native
+  Linux, Windows and macOS CLI validation.
+- Reject ambiguous RocksDB SST copies consistently across CATD and extracted
+  inputs. Bound GNSS probing and support cancellable chunked ELF scans.
+- Generate MediaTek runtime license metadata from the actual selected JARs.
+- Use version-specific release notes.
+
+
 ## 0.3.0
 
 First consolidated release for Ghidra 12.2 and Java 25.

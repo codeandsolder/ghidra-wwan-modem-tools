@@ -1,4 +1,6 @@
 import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 
 evaluationDependsOn(':core')
 def rocksPlatform = project(':core').rocksPlatform
@@ -38,8 +40,48 @@ for (pattern in [
     buildExtension.exclude pattern
 }
 
+// Declare only the third-party JARs actually shipped in the selected archive.
+// Derive filenames from Gradle resolution so dependency updates and cross-packaging
+// cannot leave a stale or nonexistent license entry.
+def runtimeLicenseEntries = providers.provider {
+    bundledLibraries.incoming.artifacts.artifacts.collect { artifact ->
+        def component = artifact.id.componentIdentifier
+        if (component instanceof ProjectComponentIdentifier && component.projectPath == ':core') {
+            return null // First-party code, covered by the included project licenses.
+        }
+        if (!(component instanceof ModuleComponentIdentifier)) {
+            throw new GradleException("Unclassified extension library: " + artifact.file)
+        }
+        def license = [
+            'org.tukaani:xz': 'BSD Zero Clause License',
+            'org.rocksdb:rocksdbjni': 'Apache License 2.0'
+        ]["${component.group}:${component.module}".toString()]
+        if (license == null) {
+            throw new GradleException("Missing distribution license for " + component.displayName)
+        }
+        "MODULE FILE LICENSE: lib/${artifact.file.name} ${license}".toString()
+    }.findAll { it != null }.sort()
+}
+def runtimeManifest = layout.buildDirectory.file('generated/manifest/Module.manifest')
+def generateRuntimeManifest = tasks.register('generateRuntimeManifest') {
+    inputs.property('licenseEntries', runtimeLicenseEntries)
+    outputs.file(runtimeManifest)
+    doLast {
+        def target = runtimeManifest.get().asFile
+        target.parentFile.mkdirs()
+        target.setText(runtimeLicenseEntries.get().join('\n') + '\n', 'UTF-8')
+    }
+}
+
 def extensionArchive = tasks.named("buildExtension", Zip) {
     from(rootProject.file('licenses')) { into "${project.name}/licenses" }
+    dependsOn generateRuntimeManifest
+    eachFile { details ->
+        if (details.file == project.file('Module.manifest')) {
+            details.exclude()
+        }
+    }
+    from(runtimeManifest) { into project.name }
     archiveBaseName.set("mtk-mddb-tools-${rootProject.version}-ghidra-${project.ext.ghidra_version}-${rocksPlatform}")
 }
 
@@ -63,8 +105,16 @@ tasks.register("packageExtension") {
             }
             def packaged = names.findAll { it.startsWith("${project.name}/lib/") }
                 .collect { it.split("/")[-1] }
-            if (!expected.every { packaged.count(it) == 1 }) {
-                throw new GradleException("Extension is missing or duplicates a selected dependency: " + archive)
+            def expectedJars = expected + [tasks.named('jar').get().archiveFile.get().asFile.name]
+            def packagedJars = packaged.findAll { it.endsWith('.jar') }
+            if (packagedJars.sort() != expectedJars.toList().sort()) {
+                throw new GradleException("Extension JAR inventory differs from resolved dependencies: " + packagedJars)
+            }
+            def manifest = zip.getEntry("${project.name}/Module.manifest")
+            if (manifest == null || zip.getInputStream(manifest).withCloseable {
+                    it.getText('UTF-8').readLines()
+                } != runtimeLicenseEntries.get()) {
+                throw new GradleException("Extension runtime license manifest disagrees with packaged dependencies")
             }
             def rocks = packaged.findAll { it.startsWith("rocksdbjni-") && it.endsWith(".jar") }
             if (rocks.size() != 1 || !expected.contains(rocks[0])) {

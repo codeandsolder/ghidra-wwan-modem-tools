@@ -5,6 +5,7 @@ output=${2:?specify a new output directory}
 shift 2
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^releaseVersion=//p' gradle.properties)
+ci/release-notes.sh "$version" > /dev/null
 sdk=$(sed -n 's/^application.version=//p' "$ghidra/Ghidra/application.properties")
 mkdir -p "$output"
 test -z "$(ls -A "$output")"
