@@ -130,12 +130,13 @@ $(HALF_TABLE):"sw16" $(HALF_FIELDS)rn, #offset^($(HALF_FIELDS)rm_r1_r8_6_4) is $
 
 # Load word from an address in a register between r1 and r8, then offset the address in that register.
 # TODO: Confirm the semantics of this instruction on hardware.
-$(HALF_TABLE):"lw16" $(HALF_FIELDS)rn, ($(HALF_FIELDS)rm_r1_r8_6_4+=#offset) is $(HALF_FIELDS)op_14_10=0b01100 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rm_r1_r8_6_4) [
+$(HALF_TABLE):"lw16" $(HALF_FIELDS)rn, ($(HALF_FIELDS)rm_r1_r8_6_4+=#offset) is $(HALF_FIELDS)op_14_10=0b01100 & $(HALF_FIELDS)simm_9_7 & $(HALF_FIELDS)rm_r1_r8_6_4 & $(HALF_FIELDS)rn $(READ_PATTERN_rm_r1_r8_6_4) & $(HALF_FIELDS)raw_rn & $(HALF_FIELDS)raw_base3 [
 	offset = $(HALF_FIELDS)simm_9_7 * 4;
 ] {
-	local original_base:4 = $(HALF_READS)rm_r1_r8_6_4;
-	$(HALF_FIELDS)rn = *[DMEM](original_base);
-	$(HALF_FIELDS)rm_r1_r8_6_4 = original_base + offset;
+    local original_base:4 = $(HALF_READS)rm_r1_r8_6_4;
+    local loaded:4 = *[DMEM]:4 original_base;
+    finish_post_load($(HALF_FIELDS)rn, $(HALF_FIELDS)rm_r1_r8_6_4, original_base,
+        loaded, offset:4, $(HALF_FIELDS)raw_rn:4, ($(HALF_FIELDS)raw_base3:4 + 1));
 }
 
 # Store word at an address in a register between r1 and r8, then offset the address in that register.
@@ -217,22 +218,24 @@ $(HALF_TABLE):"sh16" $(HALF_FIELDS)rm_6_3, ($(HALF_FIELDS)rn_r1_r8+=#offset) is 
 
 # Load sign-extended half word relative to a register between r1 and r8, then offset the address in that register.
 # TODO: Confirm the semantics of this instruction on hardware.
-$(HALF_TABLE):"lh16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+$(HALF_TABLE):"lh16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) & $(HALF_FIELDS)raw_rn3 & $(HALF_FIELDS)raw_rm3 [
 	offset = $(HALF_FIELDS)simm_8_6 * 2;
 ] {
-	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
-	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:2 (original_base));
-	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+    local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+    local loaded:4 = sext(*[DMEM]:2 original_base);
+    finish_post_load($(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, original_base,
+        loaded, offset:4, $(HALF_FIELDS)raw_rn3:4, $(HALF_FIELDS)raw_rm3:4);
 }
 
 # Load zero-extended half word relative to a register between r1 and r8, then offset the address in that register.
 # TODO: Confirm the semantics of this instruction on hardware.
-$(HALF_TABLE):"lhu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+$(HALF_TABLE):"lhu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b110111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) & $(HALF_FIELDS)raw_rn3 & $(HALF_FIELDS)raw_rm3 [
 	offset = $(HALF_FIELDS)simm_8_6 * 2;
 ] {
-	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
-	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:2 (original_base));
-	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+    local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+    local loaded:4 = zext(*[DMEM]:2 original_base);
+    finish_post_load($(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, original_base,
+        loaded, offset:4, $(HALF_FIELDS)raw_rn3:4, $(HALF_FIELDS)raw_rm3:4);
 }
 
 # Move data from register to register.
@@ -262,20 +265,22 @@ $(HALF_TABLE):"sb16" $(HALF_FIELDS)rm_6_3, ($(HALF_FIELDS)rn_r1_r8+=#offset) is 
 
 # Load sign-extended byte relative to a register between r1 and r8, then offset the address in that register.
 # TODO: Confirm the semantics of this instruction on hardware.
-$(HALF_TABLE):"lb16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+$(HALF_TABLE):"lb16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111110 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) & $(HALF_FIELDS)raw_rn3 & $(HALF_FIELDS)raw_rm3 [
 	offset = $(HALF_FIELDS)simm_8_6 * 1;
 ] {
-	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
-	$(HALF_FIELDS)rn_r1_r8 = sext(*[DMEM]:1 (original_base));
-	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+    local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+    local loaded:4 = sext(*[DMEM]:1 original_base);
+    finish_post_load($(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, original_base,
+        loaded, offset:4, $(HALF_FIELDS)raw_rn3:4, $(HALF_FIELDS)raw_rm3:4);
 }
 
 # Load zero-extended byte relative to a register between r1 and r8, then offset the address in that register.
 # TODO: Confirm the semantics of this instruction on hardware.
-$(HALF_TABLE):"lbu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) [
+$(HALF_TABLE):"lbu16" $(HALF_FIELDS)rn_r1_r8, ($(HALF_FIELDS)rm_r1_r8_5_3+=#offset) is $(HALF_FIELDS)op_14_9=0b111111 & $(HALF_FIELDS)simm_8_6 & $(HALF_FIELDS)rm_r1_r8_5_3 & $(HALF_FIELDS)rn_r1_r8 $(READ_PATTERN_rm_r1_r8_5_3) & $(HALF_FIELDS)raw_rn3 & $(HALF_FIELDS)raw_rm3 [
 	offset = $(HALF_FIELDS)simm_8_6 * 1;
 ] {
-	local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
-	$(HALF_FIELDS)rn_r1_r8 = zext(*[DMEM]:1 (original_base));
-	$(HALF_FIELDS)rm_r1_r8_5_3 = original_base + offset;
+    local original_base:4 = $(HALF_READS)rm_r1_r8_5_3;
+    local loaded:4 = zext(*[DMEM]:1 original_base);
+    finish_post_load($(HALF_FIELDS)rn_r1_r8, $(HALF_FIELDS)rm_r1_r8_5_3, original_base,
+        loaded, offset:4, $(HALF_FIELDS)raw_rn3:4, $(HALF_FIELDS)raw_rm3:4);
 }
