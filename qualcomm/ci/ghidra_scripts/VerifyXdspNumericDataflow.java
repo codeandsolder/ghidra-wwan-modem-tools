@@ -337,6 +337,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         verifyConditionTransitions();
         verifyAlternateFields();
         verifyCyclicIncrement();
+        verifyCyclicPeriod();
         println("XDSP_CONDITION_DATAFLOW_PASS " + (cases - before));
     }
 
@@ -747,11 +748,11 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
                         write("R" + source, modulus);
                         int before = bus.unknownCalls;
                         execute(0x2a40 | destination << 3 | source);
-                        boolean interior = value < 0x80000 && modulus < 0x80000 && value + 1 < modulus;
-                        require(read("R" + destination) == (interior ? value + 1 : UNKNOWN_SCALAR),
+                        boolean valid = modulus < 0x80000 && value < modulus;
+                        require(read("R" + destination) == (valid ? (value + 1) % modulus : UNKNOWN_SCALAR),
                                 "Cyclic increment result");
-                        require(bus.unknownCalls == before + (interior ? 0 : 1), "Cyclic endpoint dispatch");
-                        if (!interior) {
+                        require(bus.unknownCalls == before + (valid ? 0 : 1), "Cyclic endpoint dispatch");
+                        if (!valid) {
                             require(bus.left == value && bus.right == modulus, "Cyclic endpoint lost inputs");
                         }
                         if (source != destination) {
@@ -759,6 +760,19 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private void verifyCyclicPeriod() throws Exception {
+        for (int modulus : new int[]{1, 2, 5, 6, 10, 15, 31, 100, 150, 1280}) {
+            write("R0", 0);
+            write("R1", modulus);
+            int before = bus.unknownCalls;
+            for (int step = 1; step <= 2 * modulus; step++) {
+                execute(0x2a41);
+                require(read("R0") == step % modulus && read("R1") == modulus
+                        && bus.unknownCalls == before, "Cyclic counter period");
             }
         }
     }

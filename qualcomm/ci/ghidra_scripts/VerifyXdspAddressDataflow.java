@@ -56,6 +56,8 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         int ioUpdatedAddress;
         boolean changeIoAddress;
         boolean replay;
+        boolean replayRing;
+        int ringIndex;
         final List<Integer> peripheralTrace = new ArrayList<>();
         final List<Integer> storeTrace = new ArrayList<>();
 
@@ -220,6 +222,10 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
             address = pointer;
             transferAddress = pointer;
             reads++;
+            if (replayRing) {
+                require(space == 0 && pointer == 0x4750, "Original ring read");
+                return ringIndex;
+            }
             return LOAD_VALUE;
         }
 
@@ -232,7 +238,13 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
             transferAddress = pointer;
             transferValue = data;
             writes++;
-            if (replay) {
+            if (replayRing) {
+                require(space == 0, "Original ring store domain");
+                if (pointer == 0x4750) {
+                    ringIndex = data;
+                }
+                storeTrace.add(pointer);
+            } else if (replay) {
                 require(space == 0 && data == 0, "Original clear stored unexpected payload");
                 storeTrace.add(pointer);
             }
@@ -287,7 +299,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         state.setVar(currentProgram.getRegister("COND_STATE"), machine.getArithmetic().fromConst(0, 8));
         String[] args = getScriptArgs();
         if (args.length != 0) {
-            require(args.length == 3, "Usage: --io-pair|--conditional-clear entry-word end-exclusive-word");
+            require(args.length == 3, "Usage: --io-pair|--conditional-clear|--ring-index entry-word end-exclusive-word");
             verifyOriginal(args[0], Integer.parseUnsignedInt(args[1], 16), Integer.parseUnsignedInt(args[2], 16));
             return;
         }
@@ -888,6 +900,20 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                     expected = List.of(0x6014, 0x46c9);
                 }
                 require(bus.storeTrace.equals(expected), "Original conditional clear selected incorrect stores");
+            }
+        } else if ("--ring-index".equals(role)) {
+            bus.replayRing = true;
+            write("I1", 0);
+            write("R4", STORE_VALUE);
+            write("R6", LOAD_VALUE);
+            for (int start = 0; start < 10; start++) {
+                bus.ringIndex = start;
+                bus.storeTrace.clear();
+                replayOriginal(entry, end);
+                int next = (start + 1) % 10;
+                require(bus.ringIndex == next
+                        && bus.storeTrace.equals(List.of(0x4744 + next, 0x676d + next, 0x4750)),
+                        "Original ring must not overwrite adjacent flag");
             }
         } else {
             throw new IllegalArgumentException("Unknown original sequence role " + role);

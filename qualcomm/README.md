@@ -717,7 +717,7 @@ operations, without assigning undocumented status or bank effects.
 
 The optional original-sequence checks in
 `VerifyXdspAddressDataflow.java` accept
-`--io-pair <entry-word> <exclusive-end-word>` or
+`--io-pair <entry-word> <exclusive-end-word>`, `--ring-index <entry-word> <exclusive-end-word>` or
 `--conditional-clear <entry-word> <exclusive-end-word>` (hexadecimal).
 They execute the actual imported words under a test model that
 preserves the peripheral address across an individual transaction and
@@ -897,12 +897,17 @@ not actual hardware execution.
   computations (base+R4*R6+1, 50*index) and Q19 rounding.
 - INC_MOD: 2a40..2a7f, cyclic-increment candidate. Destination5:3,
   modulus source2:0. Used by cyclic counters including 1280, 150,
-  15, 10 and 5, and fixed-size indexing. Both inclusive and exclusive
-  endpoint hypotheses imply the same interior increment: for
-  nonnegative value and positive signed20 modulus, when value+1 is
-  strictly below modulus, return value+1. The endpoint, negative and
-  other out-of-range operands go through an opaque result operation
-  with the original operands; no wrap convention is assumed.
+  15, 10 and 5, and fixed-size indexing. Six original XDSP0 variants
+  use modulus 10 on the persistent index at 0x4750, then store through
+  0x4744+index and 0x676d+index (G4E word 370a..3716). The independent
+  bitfield flag at 0x474e (G4E word 0318) immediately follows the ten-word
+  buffer, so an inclusive endpoint would corrupt it. The ordinary
+  result is (value+1) modulo modulus for a nonnegative index strictly
+  below a positive signed20 modulus. Zero modulus, negative and
+  already out-of-range operands retain opaque results. The packaged
+  test checks two full cycles for representative moduli, and the
+  original ring-index sequence replay tests every valid starting
+  index and both buffers.
 
 Complex rotation helper at G4E 4c74..4c80 (nine variants) uses
 W0=0x40000 as rounding bias and shift count -19. Let a=low(W2),

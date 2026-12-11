@@ -816,15 +816,17 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     <done>
 }
 
-# Candidate cyclic increment, used by WCDMA modulo-1280/15/10/5 counters
-# and fixed-size indexing. Endpoint and unusual operands are unresolved.
+# Exclusive cyclic increment: the ten-word indexed buffer at 0x4744
+# must not overwrite the independently used flag at 0x474e.
+# Negative, zero-modulus and already out-of-range operands remain opaque.
 :INC_MOD reg3,reg0 is high10=0xa9 & reg3 & reg0 {
     local value:4 = reg3 & 0xfffff;
     local modulus:4 = reg0 & 0xfffff;
+    if modulus >= 0x80000 || value >= modulus goto <unknown>;
     local next:4 = value + 1;
-    # Both inclusive and exclusive endpoints agree strictly below the
-    # positive modulus. Preserve the unresolved boundary and other cases.
-    if value >= 0x80000 || modulus >= 0x80000 || next >= modulus goto <unknown>;
+    if next < modulus goto <write>;
+    next = 0;
+    <write>
     reg3 = next;
     goto <done>;
     <unknown>
