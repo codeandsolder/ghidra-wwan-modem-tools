@@ -1,5 +1,4 @@
 // Exercise inferred XDSP bitfield result semantics independently of the listing.
-import ghidra.app.emulator.EmulatorHelper;
 import ghidra.app.script.GhidraScript;
 import java.io.IOException;
 import java.util.Random;
@@ -7,53 +6,49 @@ import java.util.Random;
 public class VerifyXdspPcode extends GhidraScript {
     @Override
     public void run() throws Exception {
-        EmulatorHelper emulator = new EmulatorHelper(currentProgram);
-        try {
-            // Existing smoke fixture: full 20-bit immediate containing an opcode-looking literal.
-            step(emulator, 0x2a);
-            require(emulator.readRegister("R0").intValue() == 0xf017, "LDI20");
-            int word = Integer.parseUnsignedInt(getScriptArgs()[0], 16);
-            Random rng = new Random(0x9820e);
-            int tests = 0;
-            for (int lsb = 0; lsb < 20; lsb++) {
-                for (int width = 1; width <= 20 - lsb; width++) {
-                    int src = (lsb + width) & 7;
-                    int dst = (lsb + 3 * width) & 7;
-                    String srcName = "R" + src;
-                    String dstName = "R" + dst;
-                    int mask = (1 << width) - 1;
-                    require("BFXU".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()),
-                            "BFXU mnemonic at " + word);
-                    for (int value : new int[]{0, 0xfffff, 1 << lsb, rng.nextInt(1 << 20)}) {
-                        emulator.writeRegister(srcName, value);
-                        if (src != dst) {
-                            emulator.writeRegister(dstName, 0xabcde);
-                        }
-                        step(emulator, word);
-                        int expected = (value >>> lsb) & mask;
-                        require(emulator.readRegister(dstName).intValue() == expected,
-                                "BFXU " + lsb + "/" + width + " value " + value);
-                        if (src != dst) {
-                            require(emulator.readRegister(srcName).intValue() == value, "Source clobbered");
-                        }
-                        tests++;
+        XdspResultEmulator emulator = new XdspResultEmulator(currentProgram);
+        // Existing smoke fixture: full 20-bit immediate containing an opcode-looking literal.
+        step(emulator, 0x2a);
+        require(emulator.readRegister("R0").intValue() == 0xf017, "LDI20");
+        int word = Integer.parseUnsignedInt(getScriptArgs()[0], 16);
+        Random rng = new Random(0x9820e);
+        int tests = 0;
+        for (int lsb = 0; lsb < 20; lsb++) {
+            for (int width = 1; width <= 20 - lsb; width++) {
+                int src = (lsb + width) & 7;
+                int dst = (lsb + 3 * width) & 7;
+                String srcName = "R" + src;
+                String dstName = "R" + dst;
+                int mask = (1 << width) - 1;
+                require("BFXU".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()),
+                        "BFXU mnemonic at " + word);
+                for (int value : new int[]{0, 0xfffff, 1 << lsb, rng.nextInt(1 << 20)}) {
+                    emulator.writeRegister(srcName, value);
+                    if (src != dst) {
+                        emulator.writeRegister(dstName, 0xabcde);
                     }
-                    word += 2;
+                    step(emulator, word);
+                    int expected = (value >>> lsb) & mask;
+                    require(emulator.readRegister(dstName).intValue() == expected,
+                            "BFXU " + lsb + "/" + width + " value " + value);
+                    if (src != dst) {
+                        require(emulator.readRegister(srcName).intValue() == value, "Source clobbered");
+                    }
+                    tests++;
                 }
+                word += 2;
             }
-            require("EXT2A".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()),
-                    "Invalid positive-shift field must stay generic");
-            require("EXT2A".equals(getInstructionAt(toAddr(2L * (word + 2))).getMnemonicString()),
-                    "Invalid overwide field must stay generic");
-            println("XDSP p-code verified " + tests + " legal bitfield cases and invalid encoding fallback");
-            verifyArithmetic(emulator, Integer.parseUnsignedInt(getScriptArgs()[1], 16), rng);
-            verifyClamp(emulator, Integer.parseUnsignedInt(getScriptArgs()[2], 16), rng);
-        } finally {
-            emulator.dispose();
         }
+        require("EXT2A".equals(getInstructionAt(toAddr(2L * word)).getMnemonicString()),
+                "Invalid positive-shift field must stay generic");
+        require("EXT2A".equals(getInstructionAt(toAddr(2L * (word + 2))).getMnemonicString()),
+                "Invalid overwide field must stay generic");
+        println("XDSP p-code verified " + tests + " legal bitfield cases and invalid encoding fallback");
+        verifyArithmetic(emulator, Integer.parseUnsignedInt(getScriptArgs()[1], 16), rng);
+        verifyClamp(emulator, Integer.parseUnsignedInt(getScriptArgs()[2], 16), rng);
     }
 
-    private void verifyArithmetic(EmulatorHelper emulator, int start, Random rng) throws Exception {
+    private void verifyArithmetic(XdspResultEmulator emulator, int start, Random rng) throws Exception {
         int word = start;
         int cases = 0;
         int operands = 0;
@@ -77,7 +72,7 @@ public class VerifyXdspPcode extends GhidraScript {
                         emulator.writeRegister(destination, initial);
                         emulator.writeRegister(source, value);
                         emulator.writeRegister(emulator.getPCRegister(), 2L * (word + operation));
-                        require(emulator.step(monitor), "Arithmetic failed: " + emulator.getLastError());
+                        emulator.step(monitor);
                         require(emulator.getExecutionAddress().equals(toAddr(2L * (word + operation + 1))), "Length");
                         int expected = switch (operation) {
                             case 0 -> value;
@@ -116,7 +111,7 @@ public class VerifyXdspPcode extends GhidraScript {
         println("XDSP arithmetic verified " + cases + " result cases, " + operands + " operand checks");
     }
 
-    private void verifyClamp(EmulatorHelper emulator, int start, Random rng) throws Exception {
+    private void verifyClamp(XdspResultEmulator emulator, int start, Random rng) throws Exception {
         int word = start;
         int cases = 0;
         int operands = 0;
@@ -135,7 +130,7 @@ public class VerifyXdspPcode extends GhidraScript {
                             emulator.writeRegister(destination, dst == src ? value : initial);
                             emulator.writeRegister(source, value);
                             emulator.writeRegister(emulator.getPCRegister(), 2L * word);
-                            require(emulator.step(monitor), "Clamp step: " + emulator.getLastError());
+                            emulator.step(monitor);
                             require(emulator.getExecutionAddress().equals(toAddr(2L * (word + 1))), "Clamp length");
                             int left = dst == src ? value : initial;
                             int signedLeft = left << 12 >> 12;
@@ -159,9 +154,9 @@ public class VerifyXdspPcode extends GhidraScript {
         println("XDSP clamp verified " + cases + " result cases, " + operands + " operand checks");
     }
 
-    private void step(EmulatorHelper emulator, int word) throws Exception {
+    private void step(XdspResultEmulator emulator, int word) throws Exception {
         emulator.writeRegister(emulator.getPCRegister(), 2L * word);
-        require(emulator.step(monitor), "Step failed: " + emulator.getLastError());
+        emulator.step(monitor);
         require(emulator.getExecutionAddress().equals(toAddr(2L * (word + 2))), "Instruction length");
     }
 

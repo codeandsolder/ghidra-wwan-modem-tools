@@ -28,6 +28,9 @@ import ghidra.util.LittleEndianDataConverter;
  */
 public class VerifyXdspNumericDataflow extends GhidraScript {
     private static final String SH0 = "SH0";
+    private static final String CONDITION = "COND_STATE";
+    private static final long CONDITION_TOKEN = 0x13579bdf2468ace0L;
+    private static final int UNKNOWN_SCALAR = 0x54321;
     private static final long OPAQUE = 0x0000123400056789L;
     private static final long MASK20 = 0xfffffL;
     private static final int RETURN_SENTINEL = 0x7ffffffc;
@@ -50,21 +53,100 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         int shift1;
         Long overrideNumber;
         boolean replay;
-        int comparison;
+        boolean division;
+        boolean popcount;
+        int popcountLow;
+        int popcountHigh;
+        long conditionInput;
+        int conditionOpcode;
+        long conditionLeft;
+        long conditionRight;
+        long conditionResult;
+        int conditionCalls;
+        int conditionReads;
+        long nextCondition = CONDITION_TOKEN;
+        boolean preserveCondition;
         int repeatCount;
         int repeatEnd;
         int repeatFlag;
         boolean repeatPending;
+        int alternateCalls;
+        int alternatePosition;
+        int alternateWidth;
+        int alternateCandidate;
+        int alternateSource;
+        boolean alternateOverride;
+        int overflowCalls;
 
         @PcodeUserop
-        public int xdsp_condition(int condition) {
+        public int xdsp_bitfield_alt_result(int source, int position, int width, int extracted) {
+            alternateCalls++;
+            alternateSource = source;
+            alternatePosition = position;
+            alternateWidth = width;
+            alternateCandidate = extracted;
+            return alternateOverride ? UNKNOWN_SCALAR : extracted;
+        }
+
+        @PcodeUserop
+        public int xdsp_alu_overflow(int subtract, int lhs, int rhs) {
+            overflowCalls++;
+            return UNKNOWN_SCALAR;
+        }
+
+        @PcodeUserop
+        public long xdsp_condition_scalar(long previous, int opcode, int lhs, int rhs, int result) {
+            conditionInput = previous;
+            conditionOpcode = opcode;
+            conditionLeft = lhs;
+            conditionRight = rhs;
+            conditionResult = result;
+            conditionCalls++;
+            if (replay) {
+                if (division && (opcode & 0xfc00) == 0x8000) {
+                    return Integer.compare(sign20(result), 0);
+                }
+                return previous;
+            }
+            return preserveCondition ? previous : nextCondition;
+        }
+
+        @PcodeUserop
+        public long xdsp_condition_wide(long previous, int opcode, long lhs, long rhs, long result,
+                int firstShift, int secondShift) {
+            conditionInput = previous;
+            conditionOpcode = opcode;
+            conditionLeft = lhs;
+            conditionRight = rhs;
+            conditionResult = result;
+            shift0 = firstShift;
+            shift1 = secondShift;
+            conditionCalls++;
+            if (replay || preserveCondition) {
+                return previous;
+            }
+            return nextCondition;
+        }
+
+        @PcodeUserop
+        public int xdsp_increment_mod_unknown(int value, int modulus) {
+            left = value;
+            right = modulus;
+            unknownCalls++;
+            return UNKNOWN_SCALAR;
+        }
+
+        @PcodeUserop
+        public int xdsp_condition(long current, int condition) {
+            conditionInput = current;
+            conditionReads++;
             return switch (condition) {
-                case 0 -> comparison > 0 ? 1 : 0;
-                case 1 -> comparison < 0 ? 1 : 0;
-                case 2 -> comparison >= 0 ? 1 : 0;
-                case 3 -> comparison <= 0 ? 1 : 0;
-                case 4 -> comparison == 0 ? 1 : 0;
-                case 5 -> comparison != 0 ? 1 : 0;
+                case 0 -> current > 0 ? 1 : 0;
+                case 1 -> current < 0 ? 1 : 0;
+                case 2 -> current >= 0 ? 1 : 0;
+                case 3 -> current <= 0 ? 1 : 0;
+                case 4 -> current == 0 ? 1 : 0;
+                case 5 -> current != 0 ? 1 : 0;
                 default -> throw new IllegalStateException("Unsupported predicate");
             };
         }
@@ -76,6 +158,14 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
 
         @PcodeUserop
         public int xdsp_read_word(int domain, int address) {
+            if (popcount && domain == 0) {
+                if (address == 0x40de) {
+                    return popcountLow;
+                }
+                if (address == 0x40df) {
+                    return popcountHigh;
+                }
+            }
             if (domain == 0 && address >= 0x46a3 && address < 0x46b2) {
                 return (int) Math.round(Math.atan(Math.scalb(1.0, -(address - 0x46a3))) * 16384);
             }
@@ -171,28 +261,30 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             shift0 = count;
             mode = bank;
             if (replay) {
-                return BigInteger.valueOf(raw & MASK20).shiftLeft(count)
-                        .and(BigInteger.valueOf(MASK20)).intValueExact();
+                throw new IllegalStateException("Original routine reached an unresolved scalar shift: "
+                        + raw + ", " + count);
             }
-            return 0x54321;
+            return UNKNOWN_SCALAR;
         }
 
         @PcodeUserop
-        public void xdsp_compare_scalar(int a, int b) {
+        public long xdsp_compare_scalar(long previous, int a, int b) {
             left = a;
             right = b;
-            comparison = Integer.compare(sign20(a), sign20(b));
             unknownCalls++;
+            conditionInput = previous;
+            return Integer.compare(sign20(a), sign20(b));
         }
 
         @PcodeUserop
-        public void xdsp_compare_wide(long a, long b, int lhs, int rhs) {
+        public long xdsp_compare_wide(long previous, long a, long b, int lhs, int rhs) {
             left = a;
             right = b;
             firstSelector = lhs;
             secondSelector = rhs;
-            comparison = Long.compare(unpack(a), unpack(b));
             unknownCalls++;
+            conditionInput = previous;
+            return Long.compare(unpack(a), unpack(b));
         }
 
         @PcodeUserop
@@ -230,6 +322,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         bus = (NumericBus) machine.getUseropLibrary();
         thread = machine.newThread();
         state = thread.getState();
+        write(CONDITION, 0);
         String[] args = getScriptArgs();
         if (args.length == 2 && "--complex".equals(args[0])) {
             verifyOriginalComplex(Integer.parseUnsignedInt(args[1], 16));
@@ -251,6 +344,13 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         verifyComparisons();
         verifyRepeatOperands();
         println("XDSP_NUMERIC_DATAFLOW_PASS " + cases);
+        int before = cases;
+        verifyConditionTransitions();
+        verifyAlternateFields();
+        verifyCyclicIncrement();
+        verifyCyclicPeriod();
+        verifyScalarShifts();
+        println("XDSP_CONDITION_DATAFLOW_PASS " + (cases - before));
     }
 
     private static int sign20(long value) {
@@ -497,7 +597,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
                     before = bus.unknownCalls;
                     execute(0x6000 | left << 5 | right << 2 | bank);
                     require(bus.unknownCalls == before + 1 && bus.left == 0x80000
-                            && bus.shift0 == -19 && bus.mode == bank && read("R" + left) == 0x54321,
+                            && bus.shift0 == -19 && bus.mode == bank && read("R" + left) == UNKNOWN_SCALAR,
                             "Opaque scalar shift lost control or result");
                     write("R" + right, 0x80000);
                 }
@@ -532,6 +632,212 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         }
     }
 
+    private void verifyConditionTransitions() throws Exception {
+        // A comparison produces a token, ordinary movement preserves it,
+        // and every conditional consumer sees that token rather than an
+        // unrelated side-channel variable in the emulator.
+        for (int a : new int[]{-1, 0, 1}) {
+            for (int condition = 0; condition < 6; condition++) {
+                write(CONDITION, CONDITION_TOKEN);
+                write("R0", a & MASK20);
+                write("R1", 0);
+                execute(0x6541);
+                require(bus.conditionInput == CONDITION_TOKEN && read(CONDITION) == a, "Compare token");
+                execute(0x7800 | 7 << 3 | 2);
+                execute(0x5806 | 3 << 6 | 2 << 3);
+                require(read(CONDITION) == a, "Move must preserve compare token");
+                int before = bus.conditionReads;
+                execute(0x5800 | 3 << 6 | 2 << 3 | condition);
+                boolean expected = switch (condition) {
+                    case 0 -> a > 0;
+                    case 1 -> a < 0;
+                    case 2 -> a >= 0;
+                    case 3 -> a <= 0;
+                    case 4 -> a == 0;
+                    default -> a != 0;
+                };
+                require(bus.conditionReads == before + 1 && bus.conditionInput == a, "Predicate token");
+                // Use a distinct destination to observe both predicate outcomes.
+                write("R3", 99);
+                execute(0x5800 | 3 << 6 | 2 << 3 | condition);
+                require(read("R3") == (expected ? 7 : 99) && read(CONDITION) == a,
+                        "Conditional move must consume and preserve comparison");
+                write("R2", 7);
+                int calls = bus.conditionCalls;
+                bus.nextCondition = CONDITION_TOKEN;
+                execute(0x5800 | 2 << 6 | 2 << 3 | condition);
+                require(read("R2") == (expected ? 8 : 7) && bus.conditionCalls == calls + (expected ? 1 : 0),
+                        "Conditional increment must only update condition when executed");
+                require(read(CONDITION) == (expected ? CONDITION_TOKEN : a), "Conditional increment token");
+            }
+        }
+        // Verify operand capture before an aliased write and opaque
+        // preservation/replacement; overflow must deliver the committed result.
+        for (int destination = 0; destination < 8; destination++) {
+            for (int left = 0; left < 8; left++) {
+                for (int right = 0; right < 8; right++) {
+                    int lhs = left == right ? -17 : 30;
+                    int rhs = -17;
+                    for (int subtract = 0; subtract < 2; subtract++) {
+                        int opcode = 0x8000 | destination << 7 | subtract << 6 | left << 3 | right;
+                        for (boolean preserve : new boolean[]{true, false}) {
+                            bus.preserveCondition = preserve;
+                            write(CONDITION, -1);
+                            write("R" + left, lhs & MASK20);
+                            write("R" + right, rhs & MASK20);
+                            int before = bus.conditionCalls;
+                            execute(opcode);
+                            int expected = (subtract == 0 ? lhs + rhs : lhs - rhs) & (int) MASK20;
+                            require(bus.conditionCalls == before + 1 && bus.conditionInput == -1
+                                    && bus.conditionOpcode == opcode && bus.conditionLeft == lhs
+                                    && bus.conditionRight == rhs && bus.conditionResult == expected,
+                                    "ALU condition lost operands or result");
+                            require(read("R" + destination) == expected
+                                    && read(CONDITION) == (preserve ? -1 : CONDITION_TOKEN),
+                                    "ALU condition result must be committed");
+                        }
+                    }
+                }
+            }
+        }
+        bus.preserveCondition = false;
+        write("R0", 0x7ffff);
+        write("R1", 1);
+        write(CONDITION, -1);
+        int before = bus.overflowCalls;
+        execute(0x8001);
+        require(bus.overflowCalls == before + 1 && bus.conditionResult == UNKNOWN_SCALAR
+                && read("R0") == UNKNOWN_SCALAR && read(CONDITION) == CONDITION_TOKEN,
+                "Condition update must see opaque overflow result");
+    }
+
+    private void verifyAlternateFields() throws Exception {
+        for (int position = 0; position < 20; position++) {
+            for (int width = 1; width <= 20 - position; width++) {
+                int extension = (width - 1) << 7 | (-position & 127);
+                for (int source = 0; source < 8; source++) {
+                    for (int destination = 0; destination < 8; destination++) {
+                        int opcode = 0x2ac0 | destination << 3 | source;
+                        var instruction = decode(opcode, extension, 4);
+                        for (int value : new int[]{0, (int) MASK20, 1 << (position + width - 1), 0xabcde}) {
+                            for (boolean override : new boolean[]{false, true}) {
+                                bus.alternateOverride = override;
+                                write("R" + source, value);
+                                write(CONDITION, -1);
+                                int before = bus.alternateCalls;
+                                int updates = bus.conditionCalls;
+                                thread.getExecutor().execute(instruction, bus);
+                                int candidate = (value >>> position) & ((1 << width) - 1);
+                                int expected = override ? UNKNOWN_SCALAR : candidate;
+                                require(bus.alternateCalls == before + 1 && bus.alternateSource == value
+                                        && bus.alternatePosition == position && bus.alternateWidth == width
+                                        && bus.alternateCandidate == candidate, "Alternate bitfield candidate");
+                                require(read("R" + destination) == expected && bus.conditionCalls == updates + 1
+                                        && bus.conditionInput == -1 && bus.conditionOpcode == opcode
+                                        && bus.conditionLeft == value && bus.conditionRight == extension
+                                        && bus.conditionResult == expected && read(CONDITION) == CONDITION_TOKEN,
+                                        "Alternate field result/condition");
+                                if (source != destination) {
+                                    require(read("R" + source) == value, "Alternate extraction changed source");
+                                }
+                                cases++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyCyclicIncrement() throws Exception {
+        for (int destination = 0; destination < 8; destination++) {
+            for (int source = 0; source < 8; source++) {
+                for (int modulus : new int[]{0, 1, 2, 5, 10, 15, 150, 1280, 0x7ffff, 0x80000, 0xfffff}) {
+                    for (int candidate : new int[]{0, 1, Math.max(0, modulus - 2),
+                            Math.max(0, modulus - 1), modulus, 0xfffff}) {
+                        int value = destination == source ? modulus : candidate;
+                        write("R" + destination, value);
+                        write("R" + source, modulus);
+                        int before = bus.unknownCalls;
+                        execute(0x2a40 | destination << 3 | source);
+                        boolean valid = modulus < 0x80000 && value < modulus;
+                        require(read("R" + destination) == (valid ? (value + 1) % modulus : UNKNOWN_SCALAR),
+                                "Cyclic increment result");
+                        require(bus.unknownCalls == before + (valid ? 0 : 1), "Cyclic endpoint dispatch");
+                        if (!valid) {
+                            require(bus.left == value && bus.right == modulus, "Cyclic endpoint lost inputs");
+                        }
+                        if (source != destination) {
+                            require(read("R" + source) == modulus, "Cyclic increment changed modulus");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void verifyCyclicPeriod() throws Exception {
+        for (int modulus : new int[]{1, 2, 5, 6, 10, 15, 31, 100, 150, 1280}) {
+            write("R0", 0);
+            write("R1", modulus);
+            int before = bus.unknownCalls;
+            for (int step = 1; step <= 2 * modulus; step++) {
+                execute(0x2a41);
+                require(read("R0") == step % modulus && read("R1") == modulus
+                        && bus.unknownCalls == before, "Cyclic counter period");
+            }
+        }
+    }
+
+    private void verifyScalarShifts() throws Exception {
+        BigInteger mask = BigInteger.valueOf(MASK20);
+        for (int destination = 0; destination < 8; destination++) {
+            for (int source = 0; source < 8; source++) {
+                for (int bank = 0; bank < 2; bank++) {
+                    for (int count = -33; count <= 32; count++) {
+                        int opcode = 0x6000 | destination << 5 | source << 2 | bank;
+                        for (int value : new int[]{0, 1, 3, 0x7ffff, 0x80000, 0x80001, 0xffffe, 0xfffff,
+                                0x12345, 0xfedcb, 0xf, 0x10}) {
+                            BigInteger mathematical = BigInteger.valueOf(value).shiftLeft(count);
+                            BigInteger signed = BigInteger.valueOf(sign20(value)).shiftLeft(count);
+                            boolean valid = count >= -32 && count <= 31;
+                            if (count < 0) {
+                                valid &= value < 0x80000;
+                            } else {
+                                valid &= mathematical.bitLength() <= 20 || signed.bitLength() <= 19;
+                            }
+                            int expected = valid ? mathematical.and(mask).intValueExact() : UNKNOWN_SCALAR;
+                            write("R" + source, value);
+                            write("SH" + bank, count);
+                            write("SH" + (1 - bank), 13);
+                            write(CONDITION, -1);
+                            int unknown = bus.unknownCalls;
+                            int updates = bus.conditionCalls;
+                            execute(opcode);
+                            require(read("R" + destination) == expected
+                                    && bus.unknownCalls == unknown + (valid ? 0 : 1),
+                                    "Scalar shift result or exceptional dispatch");
+                            if (!valid) {
+                                require(bus.left == value && bus.shift0 == count && bus.mode == bank,
+                                        "Exceptional shift lost inputs");
+                            }
+                            require(bus.conditionCalls == updates + 1 && bus.conditionInput == -1
+                                    && bus.conditionOpcode == opcode && bus.conditionLeft == value
+                                    && bus.conditionRight == count && bus.conditionResult == expected
+                                    && read(CONDITION) == CONDITION_TOKEN,
+                                    "Scalar shift lost condition operands");
+                            if (destination != source) {
+                                require(read("R" + source) == value, "Scalar shift changed source");
+                            }
+                            require((int) read("SH" + bank) == count && read("SH" + (1 - bank)) == 13,
+                                    "Scalar shift changed count control");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private void verifyOriginalComplex(int entry) throws Exception {
         // Original normalized firmware bytes are supplied by the caller;
         // the repository contains no original firmware routine.
@@ -539,6 +845,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         require(currentProgram.getMemory().getBytes(toAddr(2L * entry), code) == code.length,
                 "Incomplete original complex helper");
         require((code[24] & 255) == 0xb7 && (code[25] & 255) == 0xf1, "Original helper return");
+        write("SH1", 0);
         var instructions = new ArrayList<List<PcodeOp>>();
         for (int i = 0; i < 24; i += 2) {
             instructions.add(decode((code[i] & 255) | ((code[i + 1] & 255) << 8)));
@@ -603,7 +910,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
 
     private void resetRoutine() {
         bus.replay = true;
-        bus.comparison = 0;
+        write(CONDITION, 0);
         bus.repeatPending = false;
         for (int register = 0; register < 8; register++) {
             write("R" + register, 0);
@@ -622,7 +929,9 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
      * the independent normal-domain flag and inclusive-repeat hypotheses
      * live here, outside the native processor semantics.
      */
-    private void runRoutine(int entry, int end, int[] words, boolean division) throws Exception {
+    private void runRoutine(int entry, int end, boolean division, boolean popcount) throws Exception {
+        bus.division = division;
+        bus.popcount = popcount;
         thread.overrideCounter(toAddr(2L * entry));
         thread.overrideContextWithDefault();
         long repeatStart = -1;
@@ -631,21 +940,21 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         for (int steps = 0; steps < 1000; steps++) {
             monitor.checkCancelled();
             long pc = thread.getCounter().getOffset();
+            if (popcount && pc == 2L * end) {
+                require(remaining == 0, "Original popcount repeat did not finish");
+                return;
+            }
             if (pc == RETURN_SENTINEL) {
+                require(!popcount, "Unexpected return from original popcount sequence");
                 return;
             }
             require(pc >= 2L * entry && pc <= 2L * end && (pc & 1) == 0,
                     "Original routine escaped at " + Long.toHexString(pc));
-            int opcode = words[(int) (pc / 2) - entry];
             bus.repeatPending = false;
             thread.stepInstruction();
-            if (division && (opcode & 0xfc00) == 0x8000) {
-                // Prior original-code model establishes the scalar ALU
-                // result's predicate in this routine, not physical flags.
-                bus.comparison = Integer.compare(sign20(read("R" + ((opcode >>> 7) & 7))), 0);
-            }
             if (bus.repeatPending) {
-                require(division && remaining == 0 && bus.repeatFlag == -1,
+                require(remaining == 0 && (division && bus.repeatFlag == -1
+                        || popcount && bus.repeatFlag == 1 && bus.repeatCount == 7),
                         "Unsupported original repeat nesting/form");
                 repeatStart = thread.getCounter().getOffset();
                 repeatEnd = 2L * bus.repeatEnd;
@@ -670,21 +979,18 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         require(currentProgram.getMemory().getBytes(toAddr(2L * entry), bytes) == bytes.length,
                 "Incomplete original routine");
         machine.getSharedState().setConcrete(toAddr(2L * entry), bytes);
-        int[] words = new int[bytes.length / 2];
-        for (int i = 0; i < words.length; i++) {
-            words[i] = (bytes[2 * i] & 255) | ((bytes[2 * i + 1] & 255) << 8);
-        }
         switch (role) {
-            case "--cordic" -> replayCordic(entry, end, words, randomCases);
-            case "--divide" -> replayDivision(entry, end, words, randomCases);
-            case "--normalize" -> replayNormalization(entry, end, words, randomCases);
+            case "--cordic" -> replayCordic(entry, end, randomCases);
+            case "--divide" -> replayDivision(entry, end, randomCases);
+            case "--normalize" -> replayNormalization(entry, end, randomCases);
+            case "--popcount" -> replayPopcount(entry, end, randomCases);
             default -> throw new IllegalArgumentException("Unknown original routine role " + role);
         }
     }
 
     private record Point(int x, int y) {}
 
-    private void replayCordic(int entry, int end, int[] words, int randomCases) throws Exception {
+    private void replayCordic(int entry, int end, int randomCases) throws Exception {
         var inputs = new LinkedHashSet<Point>();
         int[] edges = {-1048576, -524288, -8192, 0, 8192, 524288, 1048576};
         for (int x : edges) {
@@ -702,7 +1008,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             resetRoutine();
             writeWide(0, pack(point.y()));
             writeWide(1, pack(point.x()));
-            runRoutine(entry, end, words, false);
+            runRoutine(entry, end, false, false);
             int angle = sign20(read("R0"));
             double expected = Math.atan2(point.y(), point.x()) * 16384;
             maxError = Math.max(maxError, Math.abs(angle - expected));
@@ -720,7 +1026,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         }
     }
 
-    private void replayDivision(int entry, int end, int[] words, int randomCases) throws Exception {
+    private void replayDivision(int entry, int end, int randomCases) throws Exception {
         var inputs = new LinkedHashSet<DivisionCase>();
         long[] edges = {1, 2, 3, 7, 31, 255, 0x7ffff, 0x80000, 0xfffff, 0x100000,
                 0x100001, 0x1fffff, 0x200000, 1L << 25, 1L << 30, (1L << 38) - 1};
@@ -741,14 +1047,14 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             resetRoutine();
             writeWide(0, pack(input.divisor()));
             writeWide(1, pack(input.numerator()));
-            runRoutine(entry, end, words, true);
+            runRoutine(entry, end, true, false);
             long expected = (input.numerator() + input.divisor() / 2) / input.divisor();
             require(read("R4") == expected, "Original rounded division mismatch at " + input);
         }
         println("XDSP_ORIGINAL_DIVISION_PASS " + inputs.size());
     }
 
-    private void replayNormalization(int entry, int end, int[] words, int randomCases) throws Exception {
+    private void replayNormalization(int entry, int end, int randomCases) throws Exception {
         var inputs = new LinkedHashSet<Long>();
         inputs.add(0L);
         inputs.add((1L << 39) - 1);
@@ -764,11 +1070,34 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         for (long value : inputs) {
             resetRoutine();
             writeWide(0, pack(value));
-            runRoutine(entry, end, words, false);
+            runRoutine(entry, end, false, false);
             int expected = -Math.max(0, 64 - Long.numberOfLeadingZeros(value) - 19);
             require((int) read(SH0) == expected, "Original normalization mismatch at " + value);
         }
         println("XDSP_ORIGINAL_NORMALIZATION_PASS " + inputs.size());
+    }
+
+    private void replayPopcount(int entry, int end, int randomCases) throws Exception {
+        var inputs = new LinkedHashSet<Integer>();
+        for (int value = 0; value < 256; value++) {
+            inputs.add(value);
+            inputs.add(value << 8);
+            inputs.add(value | value << 8);
+            inputs.add(value | (255 - value) << 8);
+        }
+        Random rng = new Random(0x9820e);
+        for (int i = 0; i < randomCases; i++) {
+            inputs.add(rng.nextInt(65536));
+        }
+        for (int value : inputs) {
+            resetRoutine();
+            bus.popcountLow = value & 255;
+            bus.popcountHigh = value >>> 8;
+            runRoutine(entry, end, false, true);
+            require(read("R3") == Integer.bitCount(value), "Original two-byte population count mismatch");
+            require(read("R1") == 0, "Original population count failed to consume second byte");
+        }
+        println("XDSP_ORIGINAL_POPCOUNT_PASS " + inputs.size());
     }
 
     private static void require(boolean valid, String message) {
