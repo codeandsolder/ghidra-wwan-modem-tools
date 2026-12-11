@@ -19,6 +19,8 @@ define register offset=0xa0 size=4 [ SH0 SH1 ];
 define register offset=0xd0 size=8 [ IO_LATCH ];
 # Opaque logical condition state, not the physical status register.
 define register offset=0xd8 size=8 [ COND_STATE ];
+# Logical call continuation state; not a physical stack or link register.
+define register offset=0xe0 size=8 [ CALL_STATE ];
 define register offset=0x20 size=4 [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 define register offset=0x40 size=4 [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 define register offset=0x60 size=4 [ PC ];
@@ -26,7 +28,8 @@ define register offset=0x60 size=4 [ PC ];
 define register offset=0x64 size=4 [ SP_UNKNOWN ];
 define pcodeop xdsp_condition;
 define pcodeop xdsp_alu_overflow;
-define pcodeop xdsp_return_target;
+define pcodeop xdsp_call_enter;
+define pcodeop xdsp_call_leave;
 define pcodeop xdsp_interrupt_return_target;
 # Logical word-addressed memory domains, not mapped byte addresses.
 define pcodeop xdsp_read_word;
@@ -299,20 +302,34 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred!=0) goto abstarget;
 }
-:CALL abstarget is raw=0xf177 ; abstarget { call abstarget; }
+:CALL abstarget is raw=0xf177 ; abstarget {
+    local continuation:4 = inst_next;
+    local destination:4 = &abstarget;
+    CALL_STATE = xdsp_call_enter(CALL_STATE, continuation, destination);
+    call abstarget;
+}
 :CALLcc cc_abs,abstarget is high10=0x3c5 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) ; abstarget {
     local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred==0) goto inst_next;
+    local continuation:4 = inst_next;
+    local destination:4 = &abstarget;
+    CALL_STATE = xdsp_call_enter(CALL_STATE, continuation, destination);
     call abstarget;
 }
 :RET is raw=0xf1b7 {
-    local dest:4=xdsp_return_target();
+    local transition:16 = xdsp_call_leave(CALL_STATE);
+    local dest:4 = transition:4;
+    local next_state:16 = transition >> 32;
+    CALL_STATE = next_state:8;
     return [dest];
 }
 :RETcc cc_abs is high10=0x3c6 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) {
     local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred==0) goto inst_next;
-    local dest:4=xdsp_return_target();
+    local transition:16 = xdsp_call_leave(CALL_STATE);
+    local dest:4 = transition:4;
+    local next_state:16 = transition >> 32;
+    CALL_STATE = next_state:8;
     return [dest];
 }
 :IRET is raw=0xf1f7 {

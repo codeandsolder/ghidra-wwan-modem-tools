@@ -249,4 +249,9 @@ if ! rg -q 'XDSP_CONDITION_DATAFLOW_PASS ' "$work/headless.log"; then
     exit 1
 fi
 rg -o 'XDSP_CONDITION_DATAFLOW_PASS [0-9]+' "$work/headless.log"
+if ! rg -q 'XDSP_CALL_DATAFLOW_PASS ' "$work/headless.log"; then
+    cat "$work/headless.log"
+    exit 1
+fi
+rg -o 'XDSP_CALL_DATAFLOW_PASS [0-9]+' "$work/headless.log"
 echo "Packaged XDSP language smoke test passed"

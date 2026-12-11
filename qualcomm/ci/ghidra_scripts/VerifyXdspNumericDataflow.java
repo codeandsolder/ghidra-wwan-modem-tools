@@ -1,4 +1,6 @@
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
@@ -29,6 +31,7 @@ import ghidra.util.LittleEndianDataConverter;
 public class VerifyXdspNumericDataflow extends GhidraScript {
     private static final String SH0 = "SH0";
     private static final String CONDITION = "COND_STATE";
+    private static final String CALL_STATE = "CALL_STATE";
     private static final long CONDITION_TOKEN = 0x13579bdf2468ace0L;
     private static final int UNKNOWN_SCALAR = 0x54321;
     private static final long OPAQUE = 0x0000123400056789L;
@@ -151,9 +154,36 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             };
         }
 
+        private record Frame(long previous, int continuation) {}
+
+        private final Map<Long, Frame> frames = new HashMap<>();
+        long callSequence;
+        int enteredCalls;
+        int returnedCalls;
+        int callDestination;
+        int callContinuation;
+        long callInput;
+
         @PcodeUserop
-        public int xdsp_return_target() {
-            return RETURN_SENTINEL;
+        public long xdsp_call_enter(long previous, int continuation, int destination) {
+            callInput = previous;
+            callDestination = destination;
+            callContinuation = continuation;
+            enteredCalls++;
+            callSequence++;
+            long token = callSequence;
+            frames.put(token, new Frame(previous, continuation));
+            return token;
+        }
+
+        @PcodeUserop
+        public byte[] xdsp_call_leave(long previous) {
+            returnedCalls++;
+            callInput = previous;
+            Frame frame = previous == 0 ? new Frame(0, RETURN_SENTINEL) : frames.remove(previous);
+            require(frame != null, "Unknown call continuation token");
+            return ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(frame.continuation()).putLong(frame.previous()).array();
         }
 
         @PcodeUserop
@@ -323,9 +353,14 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         thread = machine.newThread();
         state = thread.getState();
         write(CONDITION, 0);
+        write(CALL_STATE, 0);
         String[] args = getScriptArgs();
         if (args.length == 2 && "--complex".equals(args[0])) {
             verifyOriginalComplex(Integer.parseUnsignedInt(args[1], 16));
+            return;
+        }
+        if (args.length == 3 && "--call-return".equals(args[0])) {
+            verifyOriginalCall(Integer.parseUnsignedInt(args[1], 16), Integer.parseUnsignedInt(args[2], 16));
             return;
         }
         if (args.length >= 3) {
@@ -351,6 +386,9 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         verifyCyclicPeriod();
         verifyScalarShifts();
         println("XDSP_CONDITION_DATAFLOW_PASS " + (cases - before));
+        before = cases;
+        verifyCalls();
+        println("XDSP_CALL_DATAFLOW_PASS " + (cases - before));
     }
 
     private static int sign20(long value) {
@@ -838,6 +876,123 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         }
     }
 
+    private void installWords(int address, int... words) {
+        byte[] code = new byte[words.length * 2];
+        for (int i = 0; i < words.length; i++) {
+            code[2 * i] = (byte) words[i];
+            code[2 * i + 1] = (byte) (words[i] >> 8);
+        }
+        machine.getSharedState().setConcrete(toAddr(address), code);
+    }
+
+    private void startAt(int address) {
+        thread.overrideCounter(toAddr(address));
+        thread.overrideContextWithDefault();
+    }
+
+    private void stepTo(int address) throws Exception {
+        monitor.checkCancelled();
+        thread.stepInstruction();
+        require(thread.getCounter().equals(toAddr(address)), "Call/return PC mismatch at "
+                + thread.getCounter() + ", expected " + Integer.toHexString(address));
+        cases++;
+    }
+
+    private void verifyCalls() throws Exception {
+        int caller = 0x2000;
+        int first = 0x2100;
+        int second = 0x2200;
+        installWords(caller, 0xf177, first / 2, 0xf1b7);
+        installWords(first, 0xf177, second / 2, 0xf1b7);
+        installWords(second, 0xf1b7);
+        startAt(caller);
+        write(CALL_STATE, 0);
+        stepTo(first);
+        long outer = read(CALL_STATE);
+        require(outer != 0 && bus.callInput == 0 && bus.callContinuation == caller + 4
+                && bus.callDestination == first, "Outer continuation");
+        stepTo(second);
+        long inner = read(CALL_STATE);
+        require(inner != 0 && inner != outer && bus.callInput == outer
+                && bus.callContinuation == first + 4 && bus.callDestination == second,
+                "Nested continuation");
+        stepTo(first + 4);
+        require(read(CALL_STATE) == outer && bus.callInput == inner, "Inner return token");
+        stepTo(caller + 4);
+        require(read(CALL_STATE) == 0 && bus.callInput == outer, "Outer return token");
+        stepTo(RETURN_SENTINEL);
+        require(bus.frames.isEmpty(), "Call token leak");
+
+        for (int condition = 0; condition < 6; condition++) {
+            for (int comparison = -1; comparison <= 1; comparison++) {
+                boolean taken = switch (condition) {
+                    case 0 -> comparison > 0;
+                    case 1 -> comparison < 0;
+                    case 2 -> comparison >= 0;
+                    case 3 -> comparison <= 0;
+                    case 4 -> comparison == 0;
+                    default -> comparison != 0;
+                };
+                write(CONDITION, comparison);
+                write(CALL_STATE, 0);
+                installWords(caller, 0xf147 | condition << 3, first / 2, 0xf1b7);
+                installWords(first, 0xf1b7);
+                startAt(caller);
+                int calls = bus.enteredCalls;
+                int returns = bus.returnedCalls;
+                if (taken) {
+                    stepTo(first);
+                    require(read(CALL_STATE) != 0 && bus.enteredCalls == calls + 1
+                            && bus.callContinuation == caller + 4 && bus.callDestination == first,
+                            "Taken conditional call");
+                    stepTo(caller + 4);
+                    require(bus.returnedCalls == returns + 1, "Taken call did not return");
+                } else {
+                    stepTo(caller + 4);
+                    require(bus.enteredCalls == calls && bus.returnedCalls == returns, "False call changed state");
+                }
+                require(read(CALL_STATE) == 0 && read(CONDITION) == comparison, "Conditional call state");
+                installWords(caller, 0xf177, first / 2, 0xf1b7);
+                installWords(first, 0xf187 | condition << 3, 0xf1b7);
+                startAt(caller);
+                stepTo(first);
+                long token = read(CALL_STATE);
+                returns = bus.returnedCalls;
+                if (taken) {
+                    stepTo(caller + 4);
+                } else {
+                    stepTo(first + 2);
+                    require(read(CALL_STATE) == token && bus.returnedCalls == returns, "False return consumed token");
+                    stepTo(caller + 4);
+                }
+                require(bus.returnedCalls == returns + 1 && read(CALL_STATE) == 0
+                        && read(CONDITION) == comparison && bus.frames.isEmpty(), "Conditional return state");
+            }
+        }
+    }
+
+    private void verifyOriginalCall(int entryWord, int calleeWord) throws Exception {
+        int entry = 2 * entryWord;
+        int callee = 2 * calleeWord;
+        byte[] callerBytes = new byte[6];
+        byte[] calleeBytes = new byte[2];
+        require(currentProgram.getMemory().getBytes(toAddr(entry), callerBytes) == callerBytes.length
+                && currentProgram.getMemory().getBytes(toAddr(callee), calleeBytes) == calleeBytes.length,
+                "Truncated original call/return sequence");
+        machine.getSharedState().setConcrete(toAddr(entry), callerBytes);
+        machine.getSharedState().setConcrete(toAddr(callee), calleeBytes);
+        write(CALL_STATE, 0);
+        startAt(entry);
+        stepTo(callee);
+        require(bus.callDestination == callee && bus.callContinuation == entry + 4 && read(CALL_STATE) != 0,
+                "Original call lost continuation");
+        stepTo(entry + 4);
+        require(read(CALL_STATE) == 0, "Original callee failed to restore caller state");
+        stepTo(RETURN_SENTINEL);
+        require(bus.frames.isEmpty(), "Original call token leak");
+        println("XDSP_ORIGINAL_CALL_PASS " + cases);
+    }
+
     private void verifyOriginalComplex(int entry) throws Exception {
         // Original normalized firmware bytes are supplied by the caller;
         // the repository contains no original firmware routine.
@@ -911,6 +1066,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
     private void resetRoutine() {
         bus.replay = true;
         write(CONDITION, 0);
+        write(CALL_STATE, 0);
         bus.repeatPending = false;
         for (int register = 0; register < 8; register++) {
             write("R" + register, 0);

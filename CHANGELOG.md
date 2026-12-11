@@ -58,6 +58,8 @@
 - Recover ordinary XDSP scalar shifts for lossless field packing and
   signed scaling, including nonnegative right shifts, with independent
   population-count and rounded-division replay.
+- Track XDSP ordinary call continuations and conditional return state
+  explicitly, with nested and original-image control-flow replay.
 
 ### Build and reliability
 

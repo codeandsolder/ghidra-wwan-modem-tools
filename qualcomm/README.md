@@ -1063,7 +1063,8 @@ dependencies on the logical condition state.
 
 All conditional branch/call/return, move and indirect-transfer
 constructors consume that same token. Ordinary moves and immediate
-loads preserve it. This is a partial logical dependency model:
+loads preserve it.
+This is a partial logical dependency model:
 additional state effects, exact status-register mapping, flag timing
 and interrupt restoration are not yet established. In the 18-image
 survey, conditional sites include comparisons and arithmetic
@@ -1086,6 +1087,29 @@ modern PcodeEmulator with an explicitly condition-preserving test bus.
 The original division replay consumes the ALU condition transition
 through the native p-code rather than inspecting the just-executed
 opcode in its control loop.
+
+### Call continuation dataflow
+
+Ordinary CALL and taken CALLcc transfer control to the decoded absolute
+target and pass the previous synthetic CALL_STATE, exact byte-addressed
+continuation (inst_next) and target to the opaque xdsp_call_enter
+operation. RET and taken RETcc invoke xdsp_call_leave with the current
+state and consume its combined return address and successor token.
+The return address occupies bits 0..31 of the operation result and
+the next logical token bits 32..95; this is a p-code userop interface,
+not a physical stack-entry encoding. Untaken conditional calls and
+returns leave the token untouched. Interrupt returns remain separate
+opaque operations; no physical return-stack capacity, link register,
+interrupt restoration or argument ABI is inferred.
+
+The packaged emulator tests execute actual nested calls and returns,
+all six predicates with negative/zero/positive comparisons, exact
+continuations and state preservation on untaken paths. Its opaque
+call bus implements a logical LIFO continuation model, not an
+architectural stack. The optional original-image replay
+`--call-return <entry-word> <callee-word>` checks the actual CALL/RET
+sequence and a leaf RET in the original G4E, Jio and Qin XDSP0
+variants; addresses are hexadecimal word addresses.
 
 `VerifyXdspNumericDataflow.java` executes native p-code with an independent
 normal-range signed40 payload interpretation. It checks full-width
