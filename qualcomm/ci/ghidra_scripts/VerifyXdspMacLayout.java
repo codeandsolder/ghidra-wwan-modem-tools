@@ -1,4 +1,3 @@
-import ghidra.app.emulator.EmulatorHelper;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.listing.Instruction;
 import java.io.IOException;
@@ -16,27 +15,23 @@ public class VerifyXdspMacLayout extends GhidraScript {
     public void run() throws Exception {
         word = Integer.parseUnsignedInt(getScriptArgs()[0], 16);
         Random rng = new Random(0x9820e);
-        EmulatorHelper emulator = new EmulatorHelper(currentProgram);
-        try {
-            for (int dst = 0; dst < 8; dst++) {
-                for (int left = 0; left < 8; left++) {
-                    for (int right = 0; right < 8; right++) {
-                        checkScalar(emulator, dst, left, right, false, rng);
-                        checkScalar(emulator, dst, left, right, true, rng);
-                    }
-                    for (int cond = 0; cond < 6; cond++) {
-                        if (dst == left) {
-                            check("INCcc R" + dst + ",0x" + cond);
-                        } else {
-                            check("MOVcc R" + dst + ",R" + left + ",0x" + cond);
-                        }
-                    }
-                    check("INC_MOD R" + dst + ",R" + left);
-                    check("MOV_WIDE " + WIDE[dst] + "," + WIDE[left]);
+        XdspResultEmulator emulator = new XdspResultEmulator(currentProgram);
+        for (int dst = 0; dst < 8; dst++) {
+            for (int left = 0; left < 8; left++) {
+                for (int right = 0; right < 8; right++) {
+                    checkScalar(emulator, dst, left, right, false, rng);
+                    checkScalar(emulator, dst, left, right, true, rng);
                 }
+                for (int cond = 0; cond < 6; cond++) {
+                    if (dst == left) {
+                        check("INCcc R" + dst + ",0x" + cond);
+                    } else {
+                        check("MOVcc R" + dst + ",R" + left + ",0x" + cond);
+                    }
+                }
+                check("INC_MOD R" + dst + ",R" + left);
+                check("MOV_WIDE " + WIDE[dst] + "," + WIDE[left]);
             }
-        } finally {
-            emulator.dispose();
         }
         for (int dst = 0; dst < 4; dst++) {
             for (int left = 0; left < 4; left++) {
@@ -64,7 +59,7 @@ public class VerifyXdspMacLayout extends GhidraScript {
         println("XDSP MAC layout verified " + checks + " operand checks, " + results + " non-overflow scalar results");
     }
 
-    private void checkScalar(EmulatorHelper emulator, int dst, int left, int right,
+    private void checkScalar(XdspResultEmulator emulator, int dst, int left, int right,
             boolean subtract, Random rng) throws Exception {
         int address = 2 * word;
         check((subtract ? "SUB_R" : "ADD_R") + " R" + dst + ",R" + left + ",R" + right);
@@ -92,7 +87,7 @@ public class VerifyXdspMacLayout extends GhidraScript {
                 emulator.writeRegister("R" + reg, initial[reg] & 0xfffff);
             }
             emulator.writeRegister(emulator.getPCRegister(), address);
-            require(emulator.step(monitor), "Scalar arithmetic: " + emulator.getLastError());
+            emulator.step(monitor);
             require(emulator.getExecutionAddress().equals(toAddr(address + 2L)), "Scalar instruction length");
             for (int reg = 0; reg < 8; reg++) {
                 int value = reg == dst ? expected : initial[reg];

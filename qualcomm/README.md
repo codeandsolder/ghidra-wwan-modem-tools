@@ -547,7 +547,13 @@ bits 5:3 select destination, bits 2:0 source; the second word contains a
 signed 7-bit shift (nonpositive for extraction) and width-minus-one in
 bits 15:7. All 2,587 occurrences across the 18 distinct images have legal
 ranges wholly inside 20 bits. 2A80/2AC0 represent 2,351/236 instances;
-the latter remains an alternate candidate with unknown semantics.
+the latter now exposes an unsigned extraction candidate through an
+explicit result-conversion userop. The comparison against positive
+0xe0 after extracting the low eight bits in the original XDSP1 code
+supports unsigned extraction, not unconditional sign extension.
+All legal fields retain their source, position, width, candidate and
+committed result. The precise alternate result and condition behavior
+remain unresolved.
 The AICH command-2 R5 packer at 0x8b2afd54 uses UBFX/BFI and halfword
 stores matching the inferred extraction fields (time bits 3..18,
 configuration low16 and bit16, signature low4 and Walsh word bits 4..19,
@@ -711,7 +717,7 @@ operations, without assigning undocumented status or bank effects.
 
 The optional original-sequence checks in
 `VerifyXdspAddressDataflow.java` accept
-`--io-pair <entry-word> <exclusive-end-word>` or
+`--io-pair <entry-word> <exclusive-end-word>`, `--ring-index <entry-word> <exclusive-end-word>` or
 `--conditional-clear <entry-word> <exclusive-end-word>` (hexadecimal).
 They execute the actual imported words under a test model that
 preserves the peripheral address across an individual transaction and
@@ -793,8 +799,9 @@ MAX_R (6640..667f), destination bits5:3, source bits2:0. Their candidate
 signed20 result p-code is tested across all register pairs and signed
 boundary values (4608 cases, 137 operand checks including DEC_R).
 58xx mode7 with middle field6 is DEC_R, supported by bidirectional
-CQI search and repeat-count/one-bit test idioms; no p-code until flag,
-overflow and latency behavior are settled. Static-store propagation
+CQI search and repeat-count/one-bit test idioms. Native p-code
+models ordinary signed20 decrement and retains opaque overflow and
+condition effects. Static-store propagation
 still resets on these instructions rather than assuming unverified
 execution behavior. The full DSP multiplier, flags and pipeline
 remain unknown.
@@ -871,8 +878,9 @@ not actual hardware execution.
 - MOVcc: 58xx/59xx low3 0..5, destination bits8:6 and source5:3.
   CORDIC and conditional-copy sequences corroborate shared comparison
   predicates 0 gt, 1 lt, 2 ge, 3 le, 4 eq, 5 ne. P-code uses the
-  same opaque predicate as conditional branches (not an invented
-  flag implementation). Existing low3 6/7 families remain distinct.
+  same predicate as conditional branches, now consuming an explicit
+  logical condition-state token (not a physical flags register).
+  Existing low3 6/7 families remain distinct.
 - ADD_WIDE / SUB_WIDE: high byte 68/69, destination bits7:6,
   left operand5:4, right operand3:2, mode1:0. Mode0 CORDIC
   shifts right operand by shift selector0 before addition/subtraction;
@@ -889,8 +897,17 @@ not actual hardware execution.
   computations (base+R4*R6+1, 50*index) and Q19 rounding.
 - INC_MOD: 2a40..2a7f, cyclic-increment candidate. Destination5:3,
   modulus source2:0. Used by cyclic counters including 1280, 150,
-  15, 10 and 5, and fixed-size indexing. Endpoint, signedness and
-  out-of-range behavior are not yet established.
+  15, 10 and 5, and fixed-size indexing. Six original XDSP0 variants
+  use modulus 10 on the persistent index at 0x4750, then store through
+  0x4744+index and 0x676d+index (G4E word 370a..3716). The independent
+  bitfield flag at 0x474e (G4E word 0318) immediately follows the ten-word
+  buffer, so an inclusive endpoint would corrupt it. The ordinary
+  result is (value+1) modulo modulus for a nonnegative index strictly
+  below a positive signed20 modulus. Zero modulus, negative and
+  already out-of-range operands retain opaque results. The packaged
+  test checks two full cycles for representative moduli, and the
+  original ring-index sequence replay tests every valid starting
+  index and both buffers.
 
 Complex rotation helper at G4E 4c74..4c80 (nine variants) uses
 W0=0x40000 as rounding bias and shift count -19. Let a=low(W2),
@@ -1006,10 +1023,93 @@ back to payload are explicit userops, not a claim about a physical
 `xdsp_wide_result` receives the full candidate, destination selector and
 operation kind (0 multiply, 1 MAC, 2 MSUB, 3 add, 4 subtract, 5 shift,
 6 negate). Unknown ADD/SUB modes and shift counts preserve their inputs
-through separate userops. Scalar shift, wide min/max, comparison state,
-and register/immediate repeat effects likewise retain explicit opaque
-dataflow. Repeat constructors preserve raw count, endpoint and flag
+through separate userops. Wide min/max, comparison state and
+register/immediate repeat effects likewise retain explicit opaque
+dataflow.
+
+Scalar SHIFT_R uses the selected signed shift count. Positive counts
+shift left: all bits of an unsigned field that fits the twenty-bit
+payload, or a signed product that fits signed20, are retained. The
+original field-packing sequence at G4E XDSP0 word 00cd..00d5 masks
+a four-bit input, shifts it left by sixteen and ORs the resulting
+high nibble into a twenty-bit word. This corroborates packing into
+the sign bit rather than signed saturation there. Negative counts
+shift nonnegative operands right, truncating discarded low bits;
+original population-count and division sequences corroborate this
+ordinary case. For negative operands shifted right, overflowing left
+shifts, or unresolved shift counts, the result stays opaque with its
+original operands. Both paths feed the committed payload into the
+logical condition-state transition. The packaged test checks both
+banks, all register aliases, the complete six-bit count domain plus
+out-of-range controls, field packing and signed/unsigned boundaries
+against arbitrary-precision arithmetic. Repeat constructors preserve raw count, endpoint and flag
 without inventing control-flow edges.
+
+### Explicit condition-state dataflow
+
+The native p-code uses a synthetic `COND_STATE` token for the shared
+comparison/condition dependency. Scalar and wide comparisons return
+a new token from the previous state and ordered operands. The
+condition-producing candidates (scalar add/subtract, increment,
+decrement, negate, AND/OR/XOR, bitfield extraction, scalar and wide
+shifts, wide add/subtract, and executed conditional increment)
+pass the previous token, raw opcode, original operands and actual
+committed result to opaque state-transition operations. Wide arithmetic
+also passes both shift controls. This permits either preservation or
+replacement of the earlier condition state without guessing flags.
+The operands are captured before an aliased destination write. The
+special-register read and write operations also preserve explicit
+dependencies on the logical condition state.
+
+All conditional branch/call/return, move and indirect-transfer
+constructors consume that same token. Ordinary moves and immediate
+loads preserve it.
+This is a partial logical dependency model:
+additional state effects, exact status-register mapping, flag timing
+and interrupt restoration are not yet established. In the 18-image
+survey, conditional sites include comparisons and arithmetic
+predecessors: 7,753 scalar comparisons, 567 wide comparisons, 394
+decrements and 98 scalar subtracts as the nearest candidate producer
+within eight instructions without crossing a control-flow boundary.
+These are contextual counts rather than proofs of flag writes.
+For example, the original OR/sign-extension sequence at G4E XDSP0
+14b8..14bc consumes the earlier comparison across a logical OR;
+the alternate-bitfield/equality branch at XDSP1 1b00..1b03
+similarly may consume an earlier condition. The transition userop
+must permit preservation, not always replace the token with result
+sign/zero.
+
+The packaged condition regression exercises both opaque state
+preservation and replacement, all register aliases and predicates,
+overflow result propagation, legal alternate field ranges and cyclic
+increment boundaries. The legacy result-only fixtures now use the
+modern PcodeEmulator with an explicitly condition-preserving test bus.
+The original division replay consumes the ALU condition transition
+through the native p-code rather than inspecting the just-executed
+opcode in its control loop.
+
+### Call continuation dataflow
+
+Ordinary CALL and taken CALLcc transfer control to the decoded absolute
+target and pass the previous synthetic CALL_STATE, exact byte-addressed
+continuation (inst_next) and target to the opaque xdsp_call_enter
+operation. RET and taken RETcc invoke xdsp_call_leave with the current
+state and consume its combined return address and successor token.
+The return address occupies bits 0..31 of the operation result and
+the next logical token bits 32..95; this is a p-code userop interface,
+not a physical stack-entry encoding. Untaken conditional calls and
+returns leave the token untouched. Interrupt returns remain separate
+opaque operations; no physical return-stack capacity, link register,
+interrupt restoration or argument ABI is inferred.
+
+The packaged emulator tests execute actual nested calls and returns,
+all six predicates with negative/zero/positive comparisons, exact
+continuations and state preservation on untaken paths. Its opaque
+call bus implements a logical LIFO continuation model, not an
+architectural stack. The optional original-image replay
+`--call-return <entry-word> <callee-word>` checks the actual CALL/RET
+sequence and a leaf RET in the original G4E, Jio and Qin XDSP0
+variants; addresses are hexadecimal word addresses.
 
 `VerifyXdspNumericDataflow.java` executes native p-code with an independent
 normal-range signed40 payload interpretation. It checks full-width
@@ -1017,7 +1117,13 @@ mathematical candidates, selector aliases, out-of-range results,
 unresolved modes and raw repeat operands. Its optional original-routine
 replay accepts `--complex <entry-word>`, or `--cordic`, `--divide`,
 `--normalize <entry-word> <end-word> [random-cases]` with hexadecimal word
-addresses, on an imported normalized image. For branch/repeat replay,
+addresses, on an imported normalized image. The `--popcount` mode uses
+the same arguments, with the end word denoting the final store (execution
+stops immediately before it). Its two independent eight-bit input words
+at logical 0x40de/0x40df are compared against Java's population count,
+and both inclusive immediate-repeat loops are replayed. The scalar shift
+fallback is forbidden in original arithmetic-routine replay, so the
+division and population-count results depend on native SHIFT_R p-code. For branch/repeat replay,
 the test harness supplies the previously corroborated comparison and
 inclusive repeat behavior, and the known table/constants. These are
 test hypotheses rather than native flag, memory or loop implementations.
