@@ -51,6 +51,10 @@
 - Recover XDSP conditional indirect transfer dataflow, shared A/X address
   selectors, peripheral latch dependencies and special-register transfers,
   retaining opaque address-update and device-specific effects.
+- Thread explicit XDSP condition-state dependencies through comparisons,
+  arithmetic and conditional consumers; expose alternate bitfield
+  candidates and ordinary cyclic increments, retaining unresolved
+  physical flag and boundary behavior.
 
 ### Build and reliability
 
