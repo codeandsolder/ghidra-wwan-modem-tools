@@ -56,13 +56,12 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         int ioUpdatedAddress;
         boolean changeIoAddress;
         boolean replay;
-        int comparison;
         final List<Integer> peripheralTrace = new ArrayList<>();
         final List<Integer> storeTrace = new ArrayList<>();
 
         @PcodeUserop
-        public void xdsp_compare_scalar(int a, int b) {
-            comparison = Integer.compare(a << 12 >> 12, b << 12 >> 12);
+        public long xdsp_compare_scalar(long previous, int a, int b) {
+            return Integer.compare(a << 12 >> 12, b << 12 >> 12);
         }
 
         @PcodeUserop
@@ -140,10 +139,15 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         }
 
         @PcodeUserop
-        public int xdsp_special_read(int selector) {
+        public int xdsp_special_read(long condition, int selector) {
             specialSelector = selector;
             operation = "special read";
             return LOAD_VALUE;
+        }
+
+        @PcodeUserop
+        public long xdsp_condition_special_write(long previous, int selector, int payload) {
+            return previous;
         }
 
         @PcodeUserop
@@ -192,11 +196,11 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         }
 
         @PcodeUserop
-        public int xdsp_condition(int condition) {
+        public int xdsp_condition(long current, int condition) {
             testedPredicate = condition;
             if (replay) {
                 require(condition == 4, "Unexpected comparison in original clear routine");
-                return comparison == 0 ? 1 : 0;
+                return current == 0 ? 1 : 0;
             }
             return predicate;
         }
@@ -280,6 +284,7 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         machine = new PcodeEmulator(currentProgram.getLanguage());
         thread = machine.newThread();
         state = thread.getState();
+        state.setVar(currentProgram.getRegister("COND_STATE"), machine.getArithmetic().fromConst(0, 8));
         String[] args = getScriptArgs();
         if (args.length != 0) {
             require(args.length == 3, "Usage: --io-pair|--conditional-clear entry-word end-exclusive-word");

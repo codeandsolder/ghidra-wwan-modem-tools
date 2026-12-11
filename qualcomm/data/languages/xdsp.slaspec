@@ -17,6 +17,8 @@ define register offset=0xa0 size=4 [ SH0 SH1 ];
 # Peripheral X selectors refer to the same logical address registers A0..A7.
 # Keep a separate opaque latch state, not a physical latch width.
 define register offset=0xd0 size=8 [ IO_LATCH ];
+# Opaque logical condition state, not the physical status register.
+define register offset=0xd8 size=8 [ COND_STATE ];
 define register offset=0x20 size=4 [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 define register offset=0x40 size=4 [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 define register offset=0x60 size=4 [ PC ];
@@ -53,6 +55,11 @@ define pcodeop xdsp_shift_count_unknown;
 define pcodeop xdsp_scalar_shift_unknown;
 define pcodeop xdsp_compare_scalar;
 define pcodeop xdsp_compare_wide;
+define pcodeop xdsp_condition_scalar;
+define pcodeop xdsp_condition_wide;
+define pcodeop xdsp_condition_special_write;
+define pcodeop xdsp_increment_mod_unknown;
+define pcodeop xdsp_bitfield_alt_result;
 define pcodeop xdsp_wide_minmax_unknown;
 define pcodeop xdsp_repeat_register;
 define pcodeop xdsp_repeat_immediate;
@@ -273,7 +280,7 @@ attach variables [ addr0 addr6 ] [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 attach variables [ incr0 step6 ] [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 attach variables [ shift_slot shift_imm_slot shift_reg_slot ] [ SH0 SH1 ];
 # W0..W3 are unnamed wide-register candidates; selectors 4..7 are
-# corroborated GPR pairs. X registers address a separate I/O path.
+# corroborated GPR pairs. X selectors name peripheral uses of A storage.
 attach variables [ wide0 wide3 wide_move_dst wide_move_src ] [ W0 W1 W2 W3 R01 R23 R45 R67 ];
 attach variables [ wide_clear wide_xor_src wide_xor_dst mul_dst lane_src shift_wide_dst shift_wide_src cmp_wide_dst cmp_wide_src mac_acc wide_arith_dst wide_arith_left wide_arith_right wide_neg_dst wide_cond_src ] [ W0 W1 W2 W3 ];
 attach names [ xaddr0 xaddr6 ] [ X0 X1 X2 X3 X4 X5 X6 X7 ];
@@ -289,12 +296,12 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 :NOP is raw=0xf13f {}
 :JMP abstarget is raw=0xf137 ; abstarget { goto abstarget; }
 :JMPcc cc_abs,abstarget is high10=0x3c4 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) ; abstarget {
-    local pred:1=xdsp_condition(cc_abs:1);
+    local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred!=0) goto abstarget;
 }
 :CALL abstarget is raw=0xf177 ; abstarget { call abstarget; }
 :CALLcc cc_abs,abstarget is high10=0x3c5 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) ; abstarget {
-    local pred:1=xdsp_condition(cc_abs:1);
+    local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred==0) goto inst_next;
     call abstarget;
 }
@@ -303,7 +310,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     return [dest];
 }
 :RETcc cc_abs is high10=0x3c6 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) {
-    local pred:1=xdsp_condition(cc_abs:1);
+    local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred==0) goto inst_next;
     local dest:4=xdsp_return_target();
     return [dest];
@@ -313,14 +320,14 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     return [dest];
 }
 :IRETcc cc_abs is high10=0x3c7 & low3=7 & cc_abs & (cond_abs=0 | cond_abs=1 | cond_abs=2 | cond_abs=3 | cond_abs=4 | cond_abs=5) {
-    local pred:1=xdsp_condition(cc_abs:1);
+    local pred:1=xdsp_condition(COND_STATE, cc_abs:1);
     if (pred==0) goto inst_next;
     local dest:4=xdsp_interrupt_return_target();
     return [dest];
 }
 :BRA reltarget is high4=0xe & cc_rel=6 & reltarget { goto reltarget; }
 :Bcc cc_rel,reltarget is high4=0xe & cc_rel & (cond_rel=0 | cond_rel=1 | cond_rel=2 | cond_rel=3 | cond_rel=4 | cond_rel=5) & reltarget {
-    local pred:1=xdsp_condition(cc_rel:1);
+    local pred:1=xdsp_condition(COND_STATE, cc_rel:1);
     if (pred!=0) goto reltarget;
 }
 # Repeat endpoints are not branches. Count convention and flag meaning unknown.
@@ -366,7 +373,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     postmodify_address(addr6, step6);
 }
 :LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 & mode<6 & step6 {
-    local pred:1 = xdsp_condition(low3:1);
+    local pred:1 = xdsp_condition(COND_STATE, low3:1);
     if pred == 0 goto <update>;
     reg3 = xdsp_read_word(0:1, addr6);
     <update>
@@ -378,7 +385,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     postmodify_address(addr6, step6);
 }
 :ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 & mode<6 & step6 {
-    local pred:1 = xdsp_condition(low3:1);
+    local pred:1 = xdsp_condition(COND_STATE, low3:1);
     if pred == 0 goto <update>;
     xdsp_write_word(0:1, addr6, reg3);
     <update>
@@ -392,7 +399,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     postmodify_address(addr6, step6);
 }
 :LD_WIDE_IND wide3,addr6,low3 is high7=0x65 & wide3 & addr6 & low3 & mode<6 & step6 {
-    local pred:1 = xdsp_condition(low3:1);
+    local pred:1 = xdsp_condition(COND_STATE, low3:1);
     if pred == 0 goto <update>;
     wide3 = xdsp_read_wide(0:1, addr6) & $(WIDE_PAYLOAD);
     <update>
@@ -404,7 +411,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     postmodify_address(addr6, step6);
 }
 :ST_WIDE_IND addr6,wide3,low3 is high7=0x67 & wide3 & addr6 & low3 & mode<6 & step6 {
-    local pred:1 = xdsp_condition(low3:1);
+    local pred:1 = xdsp_condition(COND_STATE, low3:1);
     if pred == 0 goto <update>;
     xdsp_write_wide(0:1, addr6, wide3 & $(WIDE_PAYLOAD));
     <update>
@@ -435,8 +442,9 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     addr6 = xdsp_io_address_after(pointer, step6, channel3:1, 0:1);
 }
 # Host AICH configuration packing and 100 one-bit checks corroborate
-# unsigned extraction. The alternate family and flags are still unknown.
-:BFXU reg3,reg0,bitpos,bitwidth is high10=0xaa & reg3 & reg0 ; (
+# unsigned extraction. The alternate family exposes the same candidate
+# but its actual result and condition differences remain opaque.
+:BFXU reg3,reg0,bitpos,bitwidth is high10=0xaa & reg3 & reg0 & raw ; (
     (field_shift_pattern=0 & field_count_pattern<20) |
     (field_shift_pattern=127 & field_count_pattern<19) |
     (field_shift_pattern=126 & field_count_pattern<18) |
@@ -457,11 +465,13 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (field_shift_pattern=111 & field_count_pattern<3) |
     (field_shift_pattern=110 & field_count_pattern<2) |
     (field_shift_pattern=109 & field_count_pattern<1)
-) & bitpos & bitwidth {
+) & bitpos & bitwidth & extension_pattern {
     local mask:4=(1 << bitwidth)-1;
-    reg3=(reg0 >> bitpos) & mask;
+    local source:4 = reg0;
+    reg3=(source >> bitpos) & mask;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, source, extension_pattern:4, reg3);
 }
-:BFX_ALT reg3,reg0,bitpos,bitwidth is high10=0xab & reg3 & reg0 ; (
+:BFX_ALT reg3,reg0,bitpos,bitwidth is high10=0xab & reg3 & reg0 & raw ; (
     (field_shift_pattern=0 & field_count_pattern<20) |
     (field_shift_pattern=127 & field_count_pattern<19) |
     (field_shift_pattern=126 & field_count_pattern<18) |
@@ -482,20 +492,26 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (field_shift_pattern=111 & field_count_pattern<3) |
     (field_shift_pattern=110 & field_count_pattern<2) |
     (field_shift_pattern=109 & field_count_pattern<1)
-) & bitpos & bitwidth unimpl
+) & bitpos & bitwidth & extension_pattern {
+    local source:4 = reg0;
+    local mask:4 = (1:4 << bitwidth) - 1;
+    local candidate:4 = (source >> bitpos) & mask;
+    reg3 = xdsp_bitfield_alt_result(source, bitpos, bitwidth, candidate) & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, source, extension_pattern:4, reg3);
+}
 # Register arithmetic and comparison fields, corroborated by the mirrored ring
 # protocol. Comparison flags and timing remain opaque.
-:CMP reg3,reg0 is high10=0x195 & reg3 & reg0 { xdsp_compare_scalar(reg3, reg0); }
+:CMP reg3,reg0 is high10=0x195 & reg3 & reg0 { COND_STATE = xdsp_compare_scalar(COND_STATE, reg3, reg0); }
 # The two 2-bit selectors overlap the earlier tentative scalar fields.
 # Low two bits are 3 in every observed wide comparison.
 :CMP_WIDE cmp_wide_dst,cmp_wide_src is high10=0x197 & cmp_wide_low=3 & cmp_wide_dst & cmp_wide_src & cmp_wide_dst_index & cmp_wide_src_index {
-    xdsp_compare_wide(cmp_wide_dst, cmp_wide_src, cmp_wide_dst_index:1, cmp_wide_src_index:1);
+    COND_STATE = xdsp_compare_wide(COND_STATE, cmp_wide_dst, cmp_wide_src, cmp_wide_dst_index:1, cmp_wide_src_index:1);
 }
 :CMPX reg3,reg0 is high10=0x197 & reg3 & reg0 unimpl
 # CORDIC quadrant correction and population count establish true three-register
 # layout. Only signed20 non-overflow results are modeled; the overflow
 # convention and condition flags remain unknown.
-:ADD_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=0 & alu_dst & reg3 & reg0 {
+:ADD_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=0 & alu_dst & reg3 & reg0 & raw {
     local left:4=(reg3 << 12) s>> 12;
     local right:4=(reg0 << 12) s>> 12;
     local result:4=left+right;
@@ -505,8 +521,9 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     result=xdsp_alu_overflow(0:1,left,right);
     <done>
     alu_dst=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, left, right, alu_dst);
 }
-:SUB_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=1 & alu_dst & reg3 & reg0 {
+:SUB_R alu_dst,reg3,reg0 is alu_prefix=0x20 & alu_sub=1 & alu_dst & reg3 & reg0 & raw {
     local left:4=(reg3 << 12) s>> 12;
     local right:4=(reg0 << 12) s>> 12;
     local result:4=left-right;
@@ -516,6 +533,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     result=xdsp_alu_overflow(1:1,left,right);
     <done>
     alu_dst=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, left, right, alu_dst);
 }
 :SET_A addr0,reg5 is high8=0xc2 & special_bank=0 & addr0 & reg5 {
     if reg5 > 0xffff goto <unknown>;
@@ -533,8 +551,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     reg5 = xdsp_address_read_unknown(addr0);
     <done>
 }
-:SET_SR special,reg5 is high8=0xc2 & special & reg5 { xdsp_special_write(special:1, reg5 & 0xfffff); }
-:GET_SR reg5,special is high8=0xc3 & reg5 & special { reg5 = xdsp_special_read(special:1) & 0xfffff; }
+:SET_SR special,reg5 is high8=0xc2 & special & reg5 { xdsp_special_write(special:1, reg5 & 0xfffff); COND_STATE = xdsp_condition_special_write(COND_STATE, special:1, reg5 & 0xfffff); }
+:GET_SR reg5,special is high8=0xc3 & reg5 & special { reg5 = xdsp_special_read(COND_STATE, special:1) & 0xfffff; }
 # Copies corroborated by the register dump; identical selectors increment.
 # Only non-overflow results are modeled; flags remain unknown.
 :MOV_R reg6,reg3 is high7=0x2c & reg6 & reg3 & low3=6 { reg6=reg3; }
@@ -543,13 +561,14 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (reg6_index=2 & reg3_index=2) | (reg6_index=3 & reg3_index=3) |
     (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
     (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
-) {
+) & raw {
     local value:4=(reg6 << 12) s>> 12;
     local result:4=value+1;
     if (value!=524287) goto <done>;
     result=xdsp_alu_overflow(0:1,value,1:4);
     <done>
     reg6=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, value, 1:4, reg6);
 }
 # CQI final clamp (1..30), separate 0..30 counter and signed symmetric
 # saturation idioms corroborate these result-only signed20 operations.
@@ -569,19 +588,35 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 }
 # Decrement: division and repeat-count preparation, plus CQI search.
 # Non-overflow result only; flags, latency, and overflow behavior unresolved.
-:DEC_R reg6 is high7=0x2c & reg6 & reg3_index=6 & low3=7 {
+:DEC_R reg6 is high7=0x2c & reg6 & reg3_index=6 & low3=7 & raw {
     local value:4=(reg6 << 12) s>> 12;
     local result:4=value-1;
     if (value!=-524288) goto <done>;
     result=xdsp_alu_overflow(1:1,value,1:4);
     <done>
     reg6=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, value, 1:4, reg6);
 }
 # Bit-mask sequences on peripheral read/write latches corroborate result semantics.
-:AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 { reg3=(reg3 & reg0) & 0xfffff; }
-:OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 { reg3=(reg3 | reg0) & 0xfffff; }
+:AND_R reg3,reg0 is high10=0x16c & reg3 & reg0 & raw {
+    local left:4 = reg3;
+    local right:4 = reg0;
+    reg3 = (left & right) & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, left, right, reg3);
+}
+:OR_R reg3,reg0 is high10=0x16d & reg3 & reg0 & raw {
+    local left:4 = reg3;
+    local right:4 = reg0;
+    reg3 = (left | right) & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, left, right, reg3);
+}
 # Rising-edge detection: old ^= new; old &= new, and field toggles.
-:XOR_R reg3,reg0 is high10=0x16e & reg3 & reg0 { reg3=(reg3 ^ reg0) & 0xfffff; }
+:XOR_R reg3,reg0 is high10=0x16e & reg3 & reg0 & raw {
+    local left:4 = reg3;
+    local right:4 = reg0;
+    reg3 = (left ^ right) & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, left, right, reg3);
+}
 # The division/normalization helpers require leading-zero count on 20-bit
 # lanes and a negative sentinel for zero. Normalization of low-only values
 # above 0x7ffff specifically supports -1. Flags remain unspecified.
@@ -664,10 +699,14 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     shift_reg_slot = xdsp_shift_count_unknown(reg0, shift_reg_bank:1);
     <done>
 }
-:SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank & shift_slot {
-    shift_scalar_dst = xdsp_scalar_shift_unknown(shift_scalar_src, shift_slot, shift_bank:1) & 0xfffff;
+:SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank & shift_slot & raw {
+    local source:4 = shift_scalar_src;
+    local count:4 = shift_slot;
+    shift_scalar_dst = xdsp_scalar_shift_unknown(source, count, shift_bank:1) & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, source, count, shift_scalar_dst);
 }
-:SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_wide_dst_index & shift_wide_src_index & shift_bank & shift_slot {
+:SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_wide_dst_index & shift_wide_src_index & shift_bank & shift_slot & raw {
+    local source:8 = shift_wide_src;
     if shift_slot s< -32 || shift_slot s> 31 goto <unknown>;
     local number:8 = xdsp_wide_number(shift_wide_src, shift_wide_src_index:1);
     local candidate:16;
@@ -678,27 +717,35 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     shift_wide_dst = xdsp_wide_shift_unknown(shift_wide_src, shift_wide_dst_index:1,
         shift_wide_src_index:1, shift_slot, shift_bank:1) & $(WIDE_PAYLOAD);
     <done>
+    COND_STATE = xdsp_condition_wide(COND_STATE, raw:2, source, 0:8, shift_wide_dst, SH0, SH1);
 }
 # MOV, unary negation, MAX is the absolute-value idiom. Overflow at signed
 # minimum remains opaque; non-overflow result is modeled.
-:NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 {
+:NEG_R reg6 is high7=0x2c & reg6 & reg3_index=7 & low3=7 & raw {
     local value:4=(reg6 << 12) s>> 12;
     local result:4=0-value;
     if (value!=-524288) goto <done>;
     result=xdsp_alu_overflow(1:1,0:4,value);
     <done>
     reg6=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, value, 0:4, reg6);
 }
 # CORDIC vectoring and repeated energy accumulation corroborate the
 # three-wide-selector layout. Mode 0 uses shift selector 0 on the right
 # operand; mode 3 is used for unshifted accumulation. Other modes unresolved.
-:ADD_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x68 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index {
+:ADD_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x68 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index & raw {
+    local left:8 = wide_arith_left;
+    local right:8 = wide_arith_right;
     wide_add_sub(wide_arith_dst, wide_arith_left, wide_arith_right, wide_arith_dst_index:1,
         wide_arith_left_index:1, wide_arith_right_index:1, wide_arith_mode:1, 0:1);
+    COND_STATE = xdsp_condition_wide(COND_STATE, raw:2, left, right, wide_arith_dst, SH0, SH1);
 }
-:SUB_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x69 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index {
+:SUB_WIDE wide_arith_dst,wide_arith_left,wide_arith_right,wide_arith_mode is high8=0x69 & wide_arith_dst & wide_arith_left & wide_arith_right & wide_arith_mode & wide_arith_dst_index & wide_arith_left_index & wide_arith_right_index & raw {
+    local left:8 = wide_arith_left;
+    local right:8 = wide_arith_right;
     wide_add_sub(wide_arith_dst, wide_arith_left, wide_arith_right, wide_arith_dst_index:1,
         wide_arith_left_index:1, wide_arith_right_index:1, wide_arith_mode:1, 1:1);
+    COND_STATE = xdsp_condition_wide(COND_STATE, raw:2, left, right, wide_arith_dst, SH0, SH1);
 }
 :MOV_WIDE wide_move_dst,wide_move_src is high10=0x168 & wide_move_dst & wide_move_src { wide_move_dst = wide_move_src & $(WIDE_PAYLOAD); }
 # Exact self-negation forms in CORDIC and abs-wide construction.
@@ -727,7 +774,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 # Conditional moves share the branch predicate encoding; actual flags and
 # pipeline behavior remain unresolved, as with conditional branches.
 :MOVcc reg6,reg3,move_cond is high7=0x2c & reg6 & reg3 & move_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) {
-    local pred:1=xdsp_condition(move_cond:1);
+    local pred:1=xdsp_condition(COND_STATE, move_cond:1);
     if (pred==0) goto <done>;
     reg6=reg3;
     <done>
@@ -739,8 +786,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (reg6_index=2 & reg3_index=2) | (reg6_index=3 & reg3_index=3) |
     (reg6_index=4 & reg3_index=4) | (reg6_index=5 & reg3_index=5) |
     (reg6_index=6 & reg3_index=6) | (reg6_index=7 & reg3_index=7)
-) {
-    local pred:1=xdsp_condition(move_cond:1);
+) & raw {
+    local pred:1=xdsp_condition(COND_STATE, move_cond:1);
     if (pred==0) goto <done>;
     local value:4=(reg6 << 12) s>> 12;
     local result:4=value+1;
@@ -748,11 +795,12 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     result=xdsp_alu_overflow(0:1,value,1:4);
     <write>
     reg6=result & 0xfffff;
+    COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, value, 1:4, reg6);
     <done>
 }
 # Conditional wide copy candidate, distinct from unconditional self-negation.
 :MOV_WIDEcc wide_neg_dst,wide_cond_src,wide_cond is high9=0xbc & wide_neg_dst & wide_cond_src & wide_cond & (low3=0 | low3=1 | low3=2 | low3=3 | low3=4 | low3=5) {
-    local pred:1 = xdsp_condition(wide_cond:1);
+    local pred:1 = xdsp_condition(COND_STATE, wide_cond:1);
     if pred == 0 goto <done>;
     wide_neg_dst = wide_cond_src & $(WIDE_PAYLOAD);
     <done>
@@ -762,7 +810,7 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     (wide_cond_dst_index=0 & wide_cond_src_index=0) | (wide_cond_dst_index=1 & wide_cond_src_index=1) |
     (wide_cond_dst_index=2 & wide_cond_src_index=2) | (wide_cond_dst_index=3 & wide_cond_src_index=3)
 ) {
-    local pred:1 = xdsp_condition(wide_cond:1);
+    local pred:1 = xdsp_condition(COND_STATE, wide_cond:1);
     if pred == 0 goto <done>;
     wide_neg_dst = xdsp_wide_self_unknown(wide_neg_dst, wide_cond:1) & $(WIDE_PAYLOAD);
     <done>
@@ -770,7 +818,19 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
 
 # Candidate cyclic increment, used by WCDMA modulo-1280/15/10/5 counters
 # and fixed-size indexing. Endpoint and unusual operands are unresolved.
-:INC_MOD reg3,reg0 is high10=0xa9 & reg3 & reg0 unimpl
+:INC_MOD reg3,reg0 is high10=0xa9 & reg3 & reg0 {
+    local value:4 = reg3 & 0xfffff;
+    local modulus:4 = reg0 & 0xfffff;
+    local next:4 = value + 1;
+    # Both inclusive and exclusive endpoints agree strictly below the
+    # positive modulus. Preserve the unresolved boundary and other cases.
+    if value >= 0x80000 || modulus >= 0x80000 || next >= modulus goto <unknown>;
+    reg3 = next;
+    goto <done>;
+    <unknown>
+    reg3 = xdsp_increment_mod_unknown(value, modulus) & 0xfffff;
+    <done>
+}
 # Preserve the known two-word widths even when the opcode is not understood.
 :EXTA raw,extension is high6=0x28 & raw ; extension unimpl
 :EXT2A raw,extension is high9=0x55 & raw ; extension unimpl
