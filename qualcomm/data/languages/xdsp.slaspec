@@ -686,9 +686,9 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     wide_xor_dst = xdsp_wide_minmax_unknown(wide_xor_dst, wide_xor_src,
         wide_xor_dst_index:1, wide_xor_src_index:1, 1:1) & $(WIDE_PAYLOAD);
 }
-# Two logical shift selectors; keep uncorroborated count conversions and
-# scalar shift behavior opaque. The wide candidate uses signed arithmetic
-# scaling as corroborated by the normal-range routines.
+# Two logical shift selectors. Ordinary scalar scaling and packing have
+# native results; uncorroborated count conversions, signed right shifts
+# and overflow remain opaque.
 :SET_SHIFT_I shift_imm_bank,shift_imm is high9=0xbd & shift_imm_bank & shift_imm_slot & shift_imm { shift_imm_slot = shift_imm; }
 :SET_SHIFT_R shift_reg_bank,reg0 is wide_logic=0x5f6 & shift_reg_bank & shift_reg_slot & reg0 {
     local count:4 = (reg0 << 12) s>> 12;
@@ -700,9 +700,33 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     <done>
 }
 :SHIFT_R shift_scalar_dst,shift_scalar_src,shift_bank is shift_scalar_prefix=0x60 & shift_reserved=0 & shift_scalar_dst & shift_scalar_src & shift_bank & shift_slot & raw {
-    local source:4 = shift_scalar_src;
+    local source:4 = shift_scalar_src & 0xfffff;
     local count:4 = shift_slot;
-    shift_scalar_dst = xdsp_scalar_shift_unknown(source, count, shift_bank:1) & 0xfffff;
+    local result:4;
+    if count s< -32 || count s> 31 goto <unknown>;
+    if count s< 0 goto <right>;
+    # Field packing corroborates lossless shifts into all 20 payload bits.
+    # Signed scaling also permits negative operands that fit signed20.
+    local unsigned_product:8 = zext(source) << count;
+    if unsigned_product <= 0xfffff goto <unsigned>;
+    local signed_source:4 = (source << 12) s>> 12;
+    local signed_product_value:8 = sext(signed_source) << count;
+    if signed_product_value s< -524288 || signed_product_value s> 524287 goto <unknown>;
+    result = signed_product_value:4;
+    goto <commit>;
+    <unsigned>
+    result = unsigned_product:4;
+    goto <commit>;
+    <right>
+    # The positive integer division and bit iteration idioms support
+    # floor division. Sign extension and negative rounding stay opaque.
+    if source >= 0x80000 goto <unknown>;
+    result = source >> (0-count);
+    goto <commit>;
+    <unknown>
+    result = xdsp_scalar_shift_unknown(source, count, shift_bank:1);
+    <commit>
+    shift_scalar_dst = result & 0xfffff;
     COND_STATE = xdsp_condition_scalar(COND_STATE, raw:2, source, count, shift_scalar_dst);
 }
 :SHIFT_WIDE shift_wide_dst,shift_wide_src,shift_bank is shift_wide_prefix=0x190 & shift_reserved=0 & shift_wide_dst & shift_wide_src & shift_wide_dst_index & shift_wide_src_index & shift_bank & shift_slot & raw {

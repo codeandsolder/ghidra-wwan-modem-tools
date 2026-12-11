@@ -55,6 +55,9 @@
   arithmetic and conditional consumers; expose alternate bitfield
   candidates and ordinary cyclic increments, retaining unresolved
   physical flag and boundary behavior.
+- Recover ordinary XDSP scalar shifts for lossless field packing and
+  signed scaling, including nonnegative right shifts, with independent
+  population-count and rounded-division replay.
 
 ### Build and reliability
 

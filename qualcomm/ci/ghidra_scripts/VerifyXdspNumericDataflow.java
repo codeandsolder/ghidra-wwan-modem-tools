@@ -54,6 +54,9 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         Long overrideNumber;
         boolean replay;
         boolean division;
+        boolean popcount;
+        int popcountLow;
+        int popcountHigh;
         long conditionInput;
         int conditionOpcode;
         long conditionLeft;
@@ -155,6 +158,14 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
 
         @PcodeUserop
         public int xdsp_read_word(int domain, int address) {
+            if (popcount && domain == 0) {
+                if (address == 0x40de) {
+                    return popcountLow;
+                }
+                if (address == 0x40df) {
+                    return popcountHigh;
+                }
+            }
             if (domain == 0 && address >= 0x46a3 && address < 0x46b2) {
                 return (int) Math.round(Math.atan(Math.scalb(1.0, -(address - 0x46a3))) * 16384);
             }
@@ -250,8 +261,8 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             shift0 = count;
             mode = bank;
             if (replay) {
-                return BigInteger.valueOf(raw & MASK20).shiftLeft(count)
-                        .and(BigInteger.valueOf(MASK20)).intValueExact();
+                throw new IllegalStateException("Original routine reached an unresolved scalar shift: "
+                        + raw + ", " + count);
             }
             return UNKNOWN_SCALAR;
         }
@@ -338,6 +349,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         verifyAlternateFields();
         verifyCyclicIncrement();
         verifyCyclicPeriod();
+        verifyScalarShifts();
         println("XDSP_CONDITION_DATAFLOW_PASS " + (cases - before));
     }
 
@@ -777,6 +789,55 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         }
     }
 
+    private void verifyScalarShifts() throws Exception {
+        BigInteger mask = BigInteger.valueOf(MASK20);
+        for (int destination = 0; destination < 8; destination++) {
+            for (int source = 0; source < 8; source++) {
+                for (int bank = 0; bank < 2; bank++) {
+                    for (int count = -33; count <= 32; count++) {
+                        int opcode = 0x6000 | destination << 5 | source << 2 | bank;
+                        for (int value : new int[]{0, 1, 3, 0x7ffff, 0x80000, 0x80001, 0xffffe, 0xfffff,
+                                0x12345, 0xfedcb, 0xf, 0x10}) {
+                            BigInteger mathematical = BigInteger.valueOf(value).shiftLeft(count);
+                            BigInteger signed = BigInteger.valueOf(sign20(value)).shiftLeft(count);
+                            boolean valid = count >= -32 && count <= 31;
+                            if (count < 0) {
+                                valid &= value < 0x80000;
+                            } else {
+                                valid &= mathematical.bitLength() <= 20 || signed.bitLength() <= 19;
+                            }
+                            int expected = valid ? mathematical.and(mask).intValueExact() : UNKNOWN_SCALAR;
+                            write("R" + source, value);
+                            write("SH" + bank, count);
+                            write("SH" + (1 - bank), 13);
+                            write(CONDITION, -1);
+                            int unknown = bus.unknownCalls;
+                            int updates = bus.conditionCalls;
+                            execute(opcode);
+                            require(read("R" + destination) == expected
+                                    && bus.unknownCalls == unknown + (valid ? 0 : 1),
+                                    "Scalar shift result or exceptional dispatch");
+                            if (!valid) {
+                                require(bus.left == value && bus.shift0 == count && bus.mode == bank,
+                                        "Exceptional shift lost inputs");
+                            }
+                            require(bus.conditionCalls == updates + 1 && bus.conditionInput == -1
+                                    && bus.conditionOpcode == opcode && bus.conditionLeft == value
+                                    && bus.conditionRight == count && bus.conditionResult == expected
+                                    && read(CONDITION) == CONDITION_TOKEN,
+                                    "Scalar shift lost condition operands");
+                            if (destination != source) {
+                                require(read("R" + source) == value, "Scalar shift changed source");
+                            }
+                            require((int) read("SH" + bank) == count && read("SH" + (1 - bank)) == 13,
+                                    "Scalar shift changed count control");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private void verifyOriginalComplex(int entry) throws Exception {
         // Original normalized firmware bytes are supplied by the caller;
         // the repository contains no original firmware routine.
@@ -868,8 +929,9 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
      * the independent normal-domain flag and inclusive-repeat hypotheses
      * live here, outside the native processor semantics.
      */
-    private void runRoutine(int entry, int end, boolean division) throws Exception {
+    private void runRoutine(int entry, int end, boolean division, boolean popcount) throws Exception {
         bus.division = division;
+        bus.popcount = popcount;
         thread.overrideCounter(toAddr(2L * entry));
         thread.overrideContextWithDefault();
         long repeatStart = -1;
@@ -878,7 +940,12 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         for (int steps = 0; steps < 1000; steps++) {
             monitor.checkCancelled();
             long pc = thread.getCounter().getOffset();
+            if (popcount && pc == 2L * end) {
+                require(remaining == 0, "Original popcount repeat did not finish");
+                return;
+            }
             if (pc == RETURN_SENTINEL) {
+                require(!popcount, "Unexpected return from original popcount sequence");
                 return;
             }
             require(pc >= 2L * entry && pc <= 2L * end && (pc & 1) == 0,
@@ -886,7 +953,8 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             bus.repeatPending = false;
             thread.stepInstruction();
             if (bus.repeatPending) {
-                require(division && remaining == 0 && bus.repeatFlag == -1,
+                require(remaining == 0 && (division && bus.repeatFlag == -1
+                        || popcount && bus.repeatFlag == 1 && bus.repeatCount == 7),
                         "Unsupported original repeat nesting/form");
                 repeatStart = thread.getCounter().getOffset();
                 repeatEnd = 2L * bus.repeatEnd;
@@ -915,6 +983,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             case "--cordic" -> replayCordic(entry, end, randomCases);
             case "--divide" -> replayDivision(entry, end, randomCases);
             case "--normalize" -> replayNormalization(entry, end, randomCases);
+            case "--popcount" -> replayPopcount(entry, end, randomCases);
             default -> throw new IllegalArgumentException("Unknown original routine role " + role);
         }
     }
@@ -939,7 +1008,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             resetRoutine();
             writeWide(0, pack(point.y()));
             writeWide(1, pack(point.x()));
-            runRoutine(entry, end, false);
+            runRoutine(entry, end, false, false);
             int angle = sign20(read("R0"));
             double expected = Math.atan2(point.y(), point.x()) * 16384;
             maxError = Math.max(maxError, Math.abs(angle - expected));
@@ -978,7 +1047,7 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
             resetRoutine();
             writeWide(0, pack(input.divisor()));
             writeWide(1, pack(input.numerator()));
-            runRoutine(entry, end, true);
+            runRoutine(entry, end, true, false);
             long expected = (input.numerator() + input.divisor() / 2) / input.divisor();
             require(read("R4") == expected, "Original rounded division mismatch at " + input);
         }
@@ -1001,11 +1070,34 @@ public class VerifyXdspNumericDataflow extends GhidraScript {
         for (long value : inputs) {
             resetRoutine();
             writeWide(0, pack(value));
-            runRoutine(entry, end, false);
+            runRoutine(entry, end, false, false);
             int expected = -Math.max(0, 64 - Long.numberOfLeadingZeros(value) - 19);
             require((int) read(SH0) == expected, "Original normalization mismatch at " + value);
         }
         println("XDSP_ORIGINAL_NORMALIZATION_PASS " + inputs.size());
+    }
+
+    private void replayPopcount(int entry, int end, int randomCases) throws Exception {
+        var inputs = new LinkedHashSet<Integer>();
+        for (int value = 0; value < 256; value++) {
+            inputs.add(value);
+            inputs.add(value << 8);
+            inputs.add(value | value << 8);
+            inputs.add(value | (255 - value) << 8);
+        }
+        Random rng = new Random(0x9820e);
+        for (int i = 0; i < randomCases; i++) {
+            inputs.add(rng.nextInt(65536));
+        }
+        for (int value : inputs) {
+            resetRoutine();
+            bus.popcountLow = value & 255;
+            bus.popcountHigh = value >>> 8;
+            runRoutine(entry, end, false, true);
+            require(read("R3") == Integer.bitCount(value), "Original two-byte population count mismatch");
+            require(read("R1") == 0, "Original population count failed to consume second byte");
+        }
+        println("XDSP_ORIGINAL_POPCOUNT_PASS " + inputs.size());
     }
 
     private static void require(boolean valid, String message) {

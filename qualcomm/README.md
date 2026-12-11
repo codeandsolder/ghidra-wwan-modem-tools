@@ -1023,9 +1023,26 @@ back to payload are explicit userops, not a claim about a physical
 `xdsp_wide_result` receives the full candidate, destination selector and
 operation kind (0 multiply, 1 MAC, 2 MSUB, 3 add, 4 subtract, 5 shift,
 6 negate). Unknown ADD/SUB modes and shift counts preserve their inputs
-through separate userops. Scalar shift, wide min/max, comparison state,
-and register/immediate repeat effects likewise retain explicit opaque
-dataflow. Repeat constructors preserve raw count, endpoint and flag
+through separate userops. Wide min/max, comparison state and
+register/immediate repeat effects likewise retain explicit opaque
+dataflow.
+
+Scalar SHIFT_R uses the selected signed shift count. Positive counts
+shift left: all bits of an unsigned field that fits the twenty-bit
+payload, or a signed product that fits signed20, are retained. The
+original field-packing sequence at G4E XDSP0 word 00cd..00d5 masks
+a four-bit input, shifts it left by sixteen and ORs the resulting
+high nibble into a twenty-bit word. This corroborates packing into
+the sign bit rather than signed saturation there. Negative counts
+shift nonnegative operands right, truncating discarded low bits;
+original population-count and division sequences corroborate this
+ordinary case. For negative operands shifted right, overflowing left
+shifts, or unresolved shift counts, the result stays opaque with its
+original operands. Both paths feed the committed payload into the
+logical condition-state transition. The packaged test checks both
+banks, all register aliases, the complete six-bit count domain plus
+out-of-range controls, field packing and signed/unsigned boundaries
+against arbitrary-precision arithmetic. Repeat constructors preserve raw count, endpoint and flag
 without inventing control-flow edges.
 
 ### Explicit condition-state dataflow
@@ -1076,7 +1093,13 @@ mathematical candidates, selector aliases, out-of-range results,
 unresolved modes and raw repeat operands. Its optional original-routine
 replay accepts `--complex <entry-word>`, or `--cordic`, `--divide`,
 `--normalize <entry-word> <end-word> [random-cases]` with hexadecimal word
-addresses, on an imported normalized image. For branch/repeat replay,
+addresses, on an imported normalized image. The `--popcount` mode uses
+the same arguments, with the end word denoting the final store (execution
+stops immediately before it). Its two independent eight-bit input words
+at logical 0x40de/0x40df are compared against Java's population count,
+and both inclusive immediate-repeat loops are replayed. The scalar shift
+fallback is forbidden in original arithmetic-routine replay, so the
+division and population-count results depend on native SHIFT_R p-code. For branch/repeat replay,
 the test harness supplies the previously corroborated comparison and
 inclusive repeat behavior, and the known table/constants. These are
 test hypotheses rather than native flag, memory or loop implementations.
