@@ -48,6 +48,9 @@
   comparisons and raw repeat operands with explicit opaque representation
   boundaries; exercise the original complex, CORDIC, division and
   normalization routines under a separately documented normal-range model.
+- Recover XDSP conditional indirect transfer dataflow, shared A/X address
+  selectors, peripheral latch dependencies and special-register transfers,
+  retaining opaque address-update and device-specific effects.
 
 ### Build and reliability
 

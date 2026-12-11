@@ -1,4 +1,6 @@
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 
 import ghidra.app.script.GhidraScript;
 import ghidra.app.util.PseudoDisassemblerContext;
@@ -12,6 +14,7 @@ import ghidra.program.model.pcode.PcodeOp;
 
 /** Check logical word addresses and dataflow without guessing physical banks. */
 public class VerifyXdspAddressDataflow extends GhidraScript {
+    private static final String LATCH = "IO_LATCH";
     private static final String ADJUST = "adjust";
     private static final int UNKNOWN_RESULT = 0x12345;
     private static final int LOAD_VALUE = 0xabcde;
@@ -37,6 +40,118 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         int nextCalls;
         int nextMask;
         boolean msbFirst;
+        int conditionalCalls;
+        int conditionalKind;
+        int conditionalMode;
+        int conditionalPredicate;
+        int conditionalStep;
+        long latchInput;
+        int ioChannel;
+        int ioAddress;
+        int ioCalls;
+        int specialSelector;
+        int ioUpdateCalls;
+        int ioUpdateStep;
+        int ioUpdateKind;
+        int ioUpdatedAddress;
+        boolean changeIoAddress;
+        boolean replay;
+        int comparison;
+        final List<Integer> peripheralTrace = new ArrayList<>();
+        final List<Integer> storeTrace = new ArrayList<>();
+
+        @PcodeUserop
+        public void xdsp_compare_scalar(int a, int b) {
+            comparison = Integer.compare(a << 12 >> 12, b << 12 >> 12);
+        }
+
+        @PcodeUserop
+        public int xdsp_io_address_after(int pointer, int step, int channel, int kind) {
+            require(pointer == ioAddress && channel == ioChannel, "I/O address update lost transaction operands");
+            ioUpdateCalls++;
+            ioUpdateStep = step;
+            ioUpdateKind = kind;
+            ioUpdatedAddress = pointer;
+            return changeIoAddress ? UNKNOWN_RESULT : pointer;
+        }
+
+        @PcodeUserop
+        public int xdsp_conditional_address(int original, int increment, int condition, int pred, int kind) {
+            conditionalCalls++;
+            conditionalMode = condition;
+            conditionalPredicate = pred;
+            conditionalKind = kind;
+            conditionalStep = increment;
+            address = original;
+            return UNKNOWN_RESULT;
+        }
+
+        @PcodeUserop
+        public int xdsp_latch_word_read(long token) {
+            latchInput = token;
+            operation = "latch read";
+            return LOAD_VALUE;
+        }
+
+        @PcodeUserop
+        public long xdsp_latch_word_write(long token, int payload) {
+            latchInput = token;
+            transferValue = payload;
+            operation = "latch write";
+            return WIDE_STORE;
+        }
+
+        @PcodeUserop
+        public long xdsp_latch_wide_read(long token) {
+            latchInput = token;
+            operation = "wide latch read";
+            return WIDE_LOAD;
+        }
+
+        @PcodeUserop
+        public long xdsp_latch_wide_write(long token, long payload) {
+            latchInput = token;
+            wideValue = payload;
+            operation = "wide latch write";
+            return WIDE_STORE;
+        }
+
+        @PcodeUserop
+        public long xdsp_io_read(long token, int pointer, int channel) {
+            latchInput = token;
+            ioAddress = pointer;
+            ioChannel = channel;
+            ioCalls++;
+            operation = "IO read";
+            return WIDE_LOAD;
+        }
+
+        @PcodeUserop
+        public long xdsp_io_write(long token, int pointer, int channel) {
+            latchInput = token;
+            ioAddress = pointer;
+            ioChannel = channel;
+            ioCalls++;
+            operation = "IO write";
+            if (replay) {
+                peripheralTrace.add(pointer);
+            }
+            return 0x123456789abcdef0L;
+        }
+
+        @PcodeUserop
+        public int xdsp_special_read(int selector) {
+            specialSelector = selector;
+            operation = "special read";
+            return LOAD_VALUE;
+        }
+
+        @PcodeUserop
+        public void xdsp_special_write(int selector, int payload) {
+            specialSelector = selector;
+            transferValue = payload;
+            operation = "special write";
+        }
 
         @PcodeUserop
         public int xdsp_next_bit_index(int mask) {
@@ -79,6 +194,10 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         @PcodeUserop
         public int xdsp_condition(int condition) {
             testedPredicate = condition;
+            if (replay) {
+                require(condition == 4, "Unexpected comparison in original clear routine");
+                return comparison == 0 ? 1 : 0;
+            }
             return predicate;
         }
 
@@ -109,6 +228,10 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
             transferAddress = pointer;
             transferValue = data;
             writes++;
+            if (replay) {
+                require(space == 0 && data == 0, "Original clear stored unexpected payload");
+                storeTrace.add(pointer);
+            }
         }
 
         @PcodeUserop
@@ -157,6 +280,12 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         machine = new PcodeEmulator(currentProgram.getLanguage());
         thread = machine.newThread();
         state = thread.getState();
+        String[] args = getScriptArgs();
+        if (args.length != 0) {
+            require(args.length == 3, "Usage: --io-pair|--conditional-clear entry-word end-exclusive-word");
+            verifyOriginal(args[0], Integer.parseUnsignedInt(args[1], 16), Integer.parseUnsignedInt(args[2], 16));
+            return;
+        }
         for (int register = 0; register < 8; register++) {
             verifyImmediate(register);
             verifyDirect(register);
@@ -173,6 +302,8 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         println("XDSP_WIDE_DATAFLOW_PASS");
         verifyDestructiveBitScan();
         println("XDSP_BIT_SCAN_DATAFLOW_PASS");
+        verifyPeripheralAndSpecial();
+        println("XDSP_CONDITIONAL_IO_PASS");
     }
 
     private void write(String register, int value) {
@@ -233,6 +364,9 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
         for (int domain = 0; domain < 2; domain++) {
             int bank = domain * 0x78;
             for (int address : new int[]{0, 0x1234, 0xfffe, 0xffff}) {
+                if (domain == 1 && address == 0xfffe) {
+                    continue;
+                }
                 execute(0xa000 | bank | register, address, 4);
                 require("read".equals(bus.operation) && bus.domain == domain && bus.address == address
                         && read(scalar) == LOAD_VALUE, "Direct logical read");
@@ -346,13 +480,75 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                         "Unresolved post-write update lost the preceding write");
             }
         }
+        verifyConditionalTransfers(address, register, false);
+        var operations = decode(0xcc07 | address << 6 | register << 3, 0, 2);
+        require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
+                "Unresolved mode-7 scalar store");
+    }
+
+    private void verifyConditionalTransfers(int address, int selector, boolean wide) throws Exception {
+        String pointer = "A" + address;
+        String increment = "I" + address;
+        String scalar = "R" + selector;
         for (int mode = 0; mode < 6; mode++) {
-            for (int operation : new int[]{0xc800, 0xcc00}) {
-                var operations = decode(operation | address << 6 | register << 3 | mode, 0, 2);
-                require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
-                        "Unresolved indirect mode must not pretend to execute");
+            for (int predicate = 0; predicate <= 1; predicate++) {
+                for (int step : new int[]{0, 1, 0x2001}) {
+                    bus.predicate = predicate;
+                    write(pointer, 0x1234);
+                    write(increment, step);
+                    if (wide) {
+                        writeWide(selector, WIDE_STORE);
+                    } else {
+                        write(scalar, STORE_VALUE);
+                    }
+                    int before = bus.conditionalCalls;
+                    int reads = bus.reads;
+                    int writes = bus.writes;
+                    int encoding = (wide ? 0xca00 : 0xc800) | address << 6 | selector << 3 | mode;
+                    execute(encoding, 0, 2);
+                    require(bus.reads == reads + predicate && bus.writes == writes, "Conditional load side effects");
+                    if (predicate != 0) {
+                        require(bus.transferAddress == 0x1234 && bus.domain == 0, "Conditional load address");
+                    }
+                    if (wide) {
+                        checkWide(selector, predicate == 0 ? WIDE_STORE : WIDE_LOAD, "Conditional wide load");
+                        writeWide(selector, WIDE_STORE);
+                    } else {
+                        require(read(scalar) == (predicate == 0 ? STORE_VALUE : LOAD_VALUE), "Conditional scalar load");
+                        write(scalar, STORE_VALUE);
+                    }
+                    checkConditionalAddress(pointer, increment, mode, predicate, step, wide ? 2 : 0, before);
+                    write(pointer, 0x1234);
+                    before = bus.conditionalCalls;
+                    reads = bus.reads;
+                    writes = bus.writes;
+                    execute(encoding | 0x0400, 0, 2);
+                    require(bus.writes == writes + predicate && bus.reads == reads, "Conditional store side effects");
+                    if (predicate != 0) {
+                        require(bus.transferAddress == 0x1234 && bus.domain == 0, "Conditional store address");
+                        if (wide) {
+                            require(bus.wideValue == WIDE_STORE, "Conditional wide store value");
+                        } else {
+                            require(bus.transferValue == STORE_VALUE, "Conditional scalar store value");
+                        }
+                    }
+                    if (wide) {
+                        checkWide(selector, WIDE_STORE, "Conditional wide store changed source");
+                    } else {
+                        require(read(scalar) == STORE_VALUE, "Conditional scalar store changed source");
+                    }
+                    checkConditionalAddress(pointer, increment, mode, predicate, step, wide ? 3 : 1, before);
+                }
             }
         }
+    }
+
+    private void checkConditionalAddress(String pointer, String increment, int mode, int predicate,
+            int step, int kind, int before) {
+        require(bus.conditionalCalls == before + 1 && bus.conditionalMode == mode
+                && bus.testedPredicate == mode && bus.conditionalPredicate == predicate
+                && bus.conditionalKind == kind && bus.conditionalStep == step && bus.address == 0x1234
+                && read(pointer) == UNKNOWN_RESULT && read(increment) == step, "Opaque conditional pointer update");
     }
 
     private void writeWide(int selector, long value) {
@@ -447,6 +643,9 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
             for (int domain = 0; domain < 2; domain++) {
                 int bank = domain * 0x78;
                 for (int address : new int[]{0, 0x2411, 0xfffe, 0xffff}) {
+                    if (domain == 1 && address == 0xfffe) {
+                        continue;
+                    }
                     int reads = bus.reads;
                     execute(0xa080 | bank | selector, address, 4);
                     checkWide(selector, WIDE_LOAD, "Direct wide load");
@@ -481,15 +680,11 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                             && bus.wideValue == WIDE_STORE && read(pointer) == next, "Indirect wide store");
                     checkWide(selector, WIDE_STORE, "Indirect wide store changed source");
                 }
-                for (int mode = 0; mode < 8; mode++) {
-                    if (mode == 6) {
-                        continue;
-                    }
-                    for (int opcode : new int[]{0xca00, 0xce00}) {
-                        var operations = decode(opcode | address << 6 | selector << 3 | mode, 0, 2);
-                        require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
-                                "Unresolved wide mode");
-                    }
+                verifyConditionalTransfers(address, selector, true);
+                for (int opcode : new int[]{0xca07, 0xce07}) {
+                    var operations = decode(opcode | address << 6 | selector << 3, 0, 2);
+                    require(operations.length == 1 && operations[0].getOpcode() == PcodeOp.UNIMPLEMENTED,
+                            "Unresolved mode-7 wide transfer");
                 }
             }
         }
@@ -564,6 +759,135 @@ public class VerifyXdspAddressDataflow extends GhidraScript {
                 }
             }
         }
+    }
+
+    private void writeLatch(long token) {
+        state.setVar(currentProgram.getRegister(LATCH), machine.getArithmetic().fromConst(token, 8));
+    }
+
+    private long readLatch() {
+        return state.inspectRegisterValue(currentProgram.getRegister(LATCH)).getUnsignedValue().longValue();
+    }
+
+    private void verifyPeripheralAndSpecial() throws Exception {
+        for (int selector = 0; selector < 8; selector++) {
+            for (int address : new int[]{0, 0x5200, 0xffff}) {
+                execute(0xa3c0 | selector, address, 4);
+                String pointer = "A" + selector;
+                String increment = "I" + selector;
+                require(read(pointer) == address, "Peripheral setup aliases ordinary address register");
+                write(increment, 0x2001);
+                for (int channel = 0; channel < 8; channel++) {
+                    write("R" + selector, STORE_VALUE);
+                    writeLatch(0x76543210L);
+                    execute(0xa178 | selector, 0xfffe, 4);
+                    require(bus.latchInput == 0x76543210L && bus.transferValue == STORE_VALUE
+                            && readLatch() == WIDE_STORE, "Scalar latch write");
+                    int before = bus.ioCalls;
+                    int updates = bus.ioUpdateCalls;
+                    // Independent register indexing must reach the same
+                    // peripheral selector (corroborated by original code).
+                    write("R" + selector, 1);
+                    write(pointer, address);
+                    int indexed = address;
+                    if (address < 0xffff) {
+                        execute(0xc807 | selector << 6 | selector << 3, 0, 2);
+                        indexed++;
+                    }
+                    execute(0xf407 | selector << 6 | channel << 3, 0, 2);
+                    require(bus.ioCalls == before + 1 && "IO write".equals(bus.operation)
+                            && bus.latchInput == WIDE_STORE && bus.ioAddress == indexed && bus.ioChannel == channel
+                            && readLatch() == 0x123456789abcdef0L, "Peripheral write consumes logical latch");
+                    execute(0xf607 | selector << 6 | channel << 3, 0, 2);
+                    require(bus.ioCalls == before + 2 && "IO read".equals(bus.operation)
+                            && bus.latchInput == 0x123456789abcdef0L && bus.ioAddress == indexed
+                            && bus.ioChannel == channel && readLatch() == WIDE_LOAD, "Peripheral read updates latch");
+                    execute(0xa078 | selector, 0xfffe, 4);
+                    require(bus.latchInput == WIDE_LOAD && read("R" + selector) == LOAD_VALUE,
+                            "Scalar latch read uses peripheral result");
+                    writeWide(selector, WIDE_LOAD);
+                    execute(0xa1f8 | selector, 0xfffe, 4);
+                    require(bus.latchInput == WIDE_LOAD && bus.wideValue == WIDE_LOAD
+                            && readLatch() == WIDE_STORE, "Wide latch write");
+                    execute(0xf407 | selector << 6 | channel << 3, 0, 2);
+                    require(bus.latchInput == WIDE_STORE, "Wide latch write reaches peripheral");
+                    execute(0xf607 | selector << 6 | channel << 3, 0, 2);
+                    execute(0xa0f8 | selector, 0xfffe, 4);
+                    require(bus.latchInput == WIDE_LOAD, "Wide latch read uses peripheral result");
+                    checkWide(selector, WIDE_LOAD, "Wide latch payload");
+                    require(bus.ioUpdateCalls == updates + 4 && bus.ioUpdateStep == 0x2001
+                            && bus.ioUpdateKind == 0 && bus.ioUpdatedAddress == indexed
+                            && read(pointer) == indexed, "I/O pointer effects preserve the opaque update");
+                    bus.changeIoAddress = true;
+                    execute(0xf407 | selector << 6 | channel << 3, 0, 2);
+                    require(read(pointer) == UNKNOWN_RESULT && bus.ioUpdateKind == 1
+                            && bus.ioUpdatedAddress == indexed, "Peripheral address update result is not discarded");
+                    bus.changeIoAddress = false;
+                    write(pointer, address);
+                }
+            }
+            for (int special = 8; special < 32; special++) {
+                write("R" + selector, STORE_VALUE);
+                execute(0xc200 | selector << 5 | special, 0, 2);
+                require("special write".equals(bus.operation) && bus.specialSelector == special
+                        && bus.transferValue == STORE_VALUE && read("R" + selector) == STORE_VALUE,
+                        "Special register write");
+                execute(0xc300 | selector << 5 | special, 0, 2);
+                require("special read".equals(bus.operation) && bus.specialSelector == special
+                        && read("R" + selector) == LOAD_VALUE, "Special register read");
+            }
+        }
+    }
+
+    private void replayOriginal(int entry, int end) throws Exception {
+        require(entry >= 0 && end > entry && end - entry <= 32, "Invalid original sequence extent");
+        var language = currentProgram.getLanguage();
+        int word = entry;
+        while (word < end) {
+            monitor.checkCancelled();
+            var address = toAddr(2L * word);
+            var context = new PseudoDisassemblerContext(currentProgram.getProgramContext());
+            context.flowStart(address);
+            byte[] bytes = new byte[4];
+            int available = Math.min(4, (end - word) * 2);
+            require(currentProgram.getMemory().getBytes(address, bytes, 0, available) == available,
+                    "Truncated original sequence");
+            var buffer = new ByteMemBufferImpl(address, bytes, language.isBigEndian());
+            var prototype = language.parse(buffer, context, false);
+            var instruction = new PseudoInstruction(currentProgram, address, prototype, buffer, context);
+            int length = instruction.getLength();
+            require(length <= available && (length == 2 || length == 4) && instruction.getFlowType().isFallthrough(),
+                    "Unexpected original sequence instruction");
+            thread.getExecutor().execute(Arrays.asList(instruction.getPcode()), bus);
+            word += length / 2;
+        }
+    }
+
+    private void verifyOriginal(String role, int entry, int end) throws Exception {
+        bus.replay = true;
+        write("I0", 0);
+        if ("--io-pair".equals(role)) {
+            writeLatch(WIDE_STORE);
+            replayOriginal(entry, end);
+            require(bus.peripheralTrace.equals(List.of(0x6348, 0x6349)),
+                    "Original I/O pair must reach adjacent logical addresses");
+            require(read("A0") == 0x6349, "Original I/O pair lost shared A selector");
+        } else if ("--conditional-clear".equals(role)) {
+            for (int value : new int[]{0, 1, 0xfffff}) {
+                bus.storeTrace.clear();
+                write("R1", 0);
+                write("R2", value);
+                replayOriginal(entry, end);
+                List<Integer> expected = List.of();
+                if (value == 0) {
+                    expected = List.of(0x6014, 0x46c9);
+                }
+                require(bus.storeTrace.equals(expected), "Original conditional clear selected incorrect stores");
+            }
+        } else {
+            throw new IllegalArgumentException("Unknown original sequence role " + role);
+        }
+        println("XDSP_ORIGINAL_IO_PASS " + role);
     }
 
     private static void require(boolean valid, String message) {

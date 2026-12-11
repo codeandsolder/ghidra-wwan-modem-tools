@@ -14,6 +14,9 @@ define register offset=0 size=8 [ R01 R23 R45 R67 ];
 define register offset=0x80 size=8 [ W0 W1 W2 W3 ];
 # Logical shift controls; physical system-register mapping is unknown.
 define register offset=0xa0 size=4 [ SH0 SH1 ];
+# Peripheral X selectors refer to the same logical address registers A0..A7.
+# Keep a separate opaque latch state, not a physical latch width.
+define register offset=0xd0 size=8 [ IO_LATCH ];
 define register offset=0x20 size=4 [ A0 A1 A2 A3 A4 A5 A6 A7 ];
 define register offset=0x40 size=4 [ I0 I1 I2 I3 I4 I5 I6 I7 ];
 define register offset=0x60 size=4 [ PC ];
@@ -53,6 +56,16 @@ define pcodeop xdsp_compare_wide;
 define pcodeop xdsp_wide_minmax_unknown;
 define pcodeop xdsp_repeat_register;
 define pcodeop xdsp_repeat_immediate;
+define pcodeop xdsp_conditional_address;
+define pcodeop xdsp_latch_word_read;
+define pcodeop xdsp_latch_word_write;
+define pcodeop xdsp_latch_wide_read;
+define pcodeop xdsp_latch_wide_write;
+define pcodeop xdsp_io_read;
+define pcodeop xdsp_io_write;
+define pcodeop xdsp_io_address_after;
+define pcodeop xdsp_special_read;
+define pcodeop xdsp_special_write;
 
 # The two observed payload lanes are independent 20-bit fields.
 # Upper host-slot bits are not architectural guard bits.
@@ -246,6 +259,7 @@ define token longword (32)
 ;
 define token extra (16)
     extension=(0,15) hex
+    extension_pattern=(0,15)
     repeat_end=(0,14) hex
     repeat_flag=(15,15)
     field_shift=(0,6) signed
@@ -351,10 +365,24 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     reg3 = xdsp_read_word(0:1, addr6);
     postmodify_address(addr6, step6);
 }
+:LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 & mode<6 & step6 {
+    local pred:1 = xdsp_condition(low3:1);
+    if pred == 0 goto <update>;
+    reg3 = xdsp_read_word(0:1, addr6);
+    <update>
+    addr6 = xdsp_conditional_address(addr6, step6, low3:1, pred, 0:1);
+}
 :LD_IND reg3,addr6,low3 is high7=0x64 & reg3 & addr6 & low3 unimpl
 :ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & mode=6 & low3 & step6 {
     xdsp_write_word(0:1, addr6, reg3);
     postmodify_address(addr6, step6);
+}
+:ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 & mode<6 & step6 {
+    local pred:1 = xdsp_condition(low3:1);
+    if pred == 0 goto <update>;
+    xdsp_write_word(0:1, addr6, reg3);
+    <update>
+    addr6 = xdsp_conditional_address(addr6, step6, low3:1, pred, 1:1);
 }
 :ST_IND addr6,reg3,low3 is high7=0x66 & reg3 & addr6 & low3 unimpl
 # Wide indirect and direct families, including independently regenerated Q19
@@ -363,23 +391,49 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     wide3 = xdsp_read_wide(0:1, addr6) & $(WIDE_PAYLOAD);
     postmodify_address(addr6, step6);
 }
+:LD_WIDE_IND wide3,addr6,low3 is high7=0x65 & wide3 & addr6 & low3 & mode<6 & step6 {
+    local pred:1 = xdsp_condition(low3:1);
+    if pred == 0 goto <update>;
+    wide3 = xdsp_read_wide(0:1, addr6) & $(WIDE_PAYLOAD);
+    <update>
+    addr6 = xdsp_conditional_address(addr6, step6, low3:1, pred, 2:1);
+}
 :LD_WIDE_IND wide3,addr6,low3 is high7=0x65 & wide3 & addr6 & low3 unimpl
 :ST_WIDE_IND addr6,wide3,low3 is high7=0x67 & wide3 & addr6 & mode=6 & low3 & step6 {
     xdsp_write_wide(0:1, addr6, wide3 & $(WIDE_PAYLOAD));
     postmodify_address(addr6, step6);
 }
+:ST_WIDE_IND addr6,wide3,low3 is high7=0x67 & wide3 & addr6 & low3 & mode<6 & step6 {
+    local pred:1 = xdsp_condition(low3:1);
+    if pred == 0 goto <update>;
+    xdsp_write_wide(0:1, addr6, wide3 & $(WIDE_PAYLOAD));
+    <update>
+    addr6 = xdsp_conditional_address(addr6, step6, low3:1, pred, 3:1);
+}
 :ST_WIDE_IND addr6,wide3,low3 is high7=0x67 & wide3 & addr6 & low3 unimpl
 :LD_WIDE wide0,extension is high13=0x1410 & wide0 ; extension { wide0 = xdsp_read_wide(0:1, extension:4) & $(WIDE_PAYLOAD); }
 :ST_WIDE extension,wide0 is high13=0x1430 & wide0 ; extension { xdsp_write_wide(0:1, extension:4, wide0 & $(WIDE_PAYLOAD)); }
+:LD_ALT reg0,extension is high13=0x140f & reg0 ; extension & extension_pattern=0xfffe { reg0 = xdsp_latch_word_read(IO_LATCH) & 0xfffff; }
 :LD_ALT reg0,extension is high13=0x140f & reg0 ; extension { reg0 = xdsp_read_word(1:1, extension:4); }
+:ST_ALT extension,reg0 is high13=0x142f & reg0 ; extension & extension_pattern=0xfffe { IO_LATCH = xdsp_latch_word_write(IO_LATCH, reg0 & 0xfffff); }
 :ST_ALT extension,reg0 is high13=0x142f & reg0 ; extension { xdsp_write_word(1:1, extension:4, reg0); }
+:LD_WIDE_ALT wide0,extension is high13=0x141f & wide0 ; extension & extension_pattern=0xfffe { wide0 = xdsp_latch_wide_read(IO_LATCH) & $(WIDE_PAYLOAD); }
 :LD_WIDE_ALT wide0,extension is high13=0x141f & wide0 ; extension { wide0 = xdsp_read_wide(1:1, extension:4) & $(WIDE_PAYLOAD); }
+:ST_WIDE_ALT extension,wide0 is high13=0x143f & wide0 ; extension & extension_pattern=0xfffe { IO_LATCH = xdsp_latch_wide_write(IO_LATCH, wide0 & $(WIDE_PAYLOAD)); }
 :ST_WIDE_ALT extension,wide0 is high13=0x143f & wide0 ; extension { xdsp_write_wide(1:1, extension:4, wide0 & $(WIDE_PAYLOAD)); }
 # Separate peripheral transaction address selector and channel. Data latch
 # accesses correlate with alternate direct memory word 0xfffe.
-:IO_ADDR xaddr0,extension is high13=0x1478 & xaddr0 ; extension unimpl
-:IO_WRITE xaddr6,channel3 is high7=0x7a & low3=7 & xaddr6 & channel3 unimpl
-:IO_READ xaddr6,channel3 is high7=0x7b & low3=7 & xaddr6 & channel3 unimpl
+:IO_ADDR xaddr0,extension is high13=0x1478 & xaddr0 & addr0 ; extension { addr0 = extension; }
+:IO_WRITE xaddr6,channel3 is high7=0x7a & low3=7 & xaddr6 & channel3 & addr6 & step6 {
+    local pointer:4 = addr6;
+    IO_LATCH = xdsp_io_write(IO_LATCH, pointer, channel3:1);
+    addr6 = xdsp_io_address_after(pointer, step6, channel3:1, 1:1);
+}
+:IO_READ xaddr6,channel3 is high7=0x7b & low3=7 & xaddr6 & channel3 & addr6 & step6 {
+    local pointer:4 = addr6;
+    IO_LATCH = xdsp_io_read(IO_LATCH, pointer, channel3:1);
+    addr6 = xdsp_io_address_after(pointer, step6, channel3:1, 0:1);
+}
 # Host AICH configuration packing and 100 one-bit checks corroborate
 # unsigned extraction. The alternate family and flags are still unknown.
 :BFXU reg3,reg0,bitpos,bitwidth is high10=0xaa & reg3 & reg0 ; (
@@ -479,8 +533,8 @@ bitwidth: value is field_count [ value=field_count+1; ] { export *[const]:4 valu
     reg5 = xdsp_address_read_unknown(addr0);
     <done>
 }
-:SET_SR special,reg5 is high8=0xc2 & special & reg5 unimpl
-:GET_SR reg5,special is high8=0xc3 & reg5 & special unimpl
+:SET_SR special,reg5 is high8=0xc2 & special & reg5 { xdsp_special_write(special:1, reg5 & 0xfffff); }
+:GET_SR reg5,special is high8=0xc3 & reg5 & special { reg5 = xdsp_special_read(special:1) & 0xfffff; }
 # Copies corroborated by the register dump; identical selectors increment.
 # Only non-overflow results are modeled; flags remain unknown.
 :MOV_R reg6,reg3 is high7=0x2c & reg6 & reg3 & low3=6 { reg6=reg3; }

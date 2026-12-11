@@ -667,15 +667,62 @@ Scalar direct primary/alternate reads and writes preserve their
 logical word address and source/result through distinct-domain
 userops, not a guessed physical memory space. Mode-6 indirect scalar
 transfers use the original address, then update the corresponding A
-register by the corresponding I register (observed steps 0/1);
-other addressing modes, wrapping, and increment representations remain
-unresolved. The userops do not establish physical bank mapping or
-peripheral ordering. The corresponding wide transfers use separate
-two-lane logical userops, preserving lane order without assuming
-physical word packing.
-The packaged smoke test exercises the inferred scalar operations,
-logical memory domains and address boundaries, including all register
-selectors, without claiming physical DSP execution.
+register by the corresponding I register (observed steps 0/1).
+The corresponding wide transfers use separate two-lane logical
+userops, preserving lane order without assuming physical word packing.
+Modes 0..5 are inferred conditional transfers: 232 of the 244
+non-mode-6 indirect transfer sites across 18 images have a comparison
+within the preceding five instructions; 27 are immediately followed
+by a branch with the same predicate. The original routines include
+conditional stores to logical 0x6014 and 0x46c9 after an equality
+comparison and conditional replacement of a previously loaded value.
+The native p-code evaluates the same opaque predicate as the branch
+and transfers only when it is true. Both outcomes pass the original
+address, increment state, predicate, selector and access kind to an
+opaque address-update operation; automatic modification on either
+outcome remains unverified. Mode 7 scalar indexing retains its
+previous semantics, while other mode-7 transfers remain unimplemented.
+Wrapping, physical banks, and increment representations remain open.
+
+### Peripheral address and latch dataflow
+
+The X selector is a display name for the peripheral use of the
+corresponding A address register, not independent register storage.
+Across the 18-image corpus, 250 straight-line sequences contain an
+`IO_ADDR Xn,base`, an `INDEX_A An,Rm` or `ADD_ADDR An,delta`,
+and a subsequent `IO_READ/WRITE Xn,channel`, without intervening
+address setup or control-flow instructions (180 reads, 70 writes).
+Repeated writes also use explicit A increments between transactions.
+Native `IO_ADDR` therefore assigns the logical A register, and
+`IO_READ/WRITE` consumes the current indexed A value and channel.
+Implicit pointer changes are retained by a separate opaque userop
+with the original address, I state, channel and transfer direction.
+
+The alternate direct logical word 0xfffe is the observed peripheral
+data latch. Scalar and wide accesses at this address use a shared
+opaque `IO_LATCH` state; writes feed the token consumed by peripheral
+transactions and reads consume the token produced by them. This is
+a dataflow representation, not a claim about physical latch width,
+lane packing, channel semantics or transaction latency. The primary
+logical address 0xfffe and other alternate addresses retain their
+ordinary memory-domain operations. SET_SR/GET_SR preserve the raw
+special-register selector and scalar input/output through opaque
+operations, without assigning undocumented status or bank effects.
+
+The optional original-sequence checks in
+`VerifyXdspAddressDataflow.java` accept
+`--io-pair <entry-word> <exclusive-end-word>` or
+`--conditional-clear <entry-word> <exclusive-end-word>` (hexadecimal).
+They execute the actual imported words under a test model that
+preserves the peripheral address across an individual transaction and
+uses the corroborated equality predicate. The paired I/O writes must
+reach consecutive logical addresses 0x6348 and 0x6349; the conditional
+clear must write zero to both destinations only on equality. This
+tests the recovered dataflow, not physical hardware behavior.
+The packaged smoke test exercises all scalar and wide selector pairs,
+both predicate outcomes, logical memory domains, address boundaries,
+opaque update results and every peripheral channel, without claiming
+physical DSP execution.
 
 `ExportUnisocXdspStaticStores.java snapshot.raw report.tsv [--annotate]`
 
