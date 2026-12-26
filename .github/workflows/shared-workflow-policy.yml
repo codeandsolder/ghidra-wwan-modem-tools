@@ -14,13 +14,13 @@ permissions:
 
 jobs:
   validate:
-    uses: codeandsolder/ci-workflows/.github/workflows/workflow-concurrency.yml@37dbc8958722824a50f54a67a0685c0dff65174c # main
+    uses: codeandsolder/ci-workflows/.github/workflows/workflow-concurrency.yml@736961f4e98ba796ae0d317296476434da4c1db8 # main
 
   merge-gate:
     name: Ghidra workflow policy merge gate
     needs: [validate]
     if: ${{ always() }}
-    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@37dbc8958722824a50f54a67a0685c0dff65174c # main
+    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@736961f4e98ba796ae0d317296476434da4c1db8 # main
     with:
       needs-json: ${{ toJSON(needs) }}
       expected-results: |
